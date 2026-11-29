@@ -21,10 +21,10 @@ async function refresh() {
   try {
     const state = await api('/api/state', { cache: 'no-store', signal: AbortSignal.timeout(5000) });
     renderBill(state?.shop, state?.bill);
-    updateQr(state?.shop, state?.bill, state?.features?.upi);
+    updateQr(state);
   } catch {
     renderBill(null, null);
-    updateQr(null, null, null);
+    updateQr(null);
   } finally {
     loading = false;
     if (!document.hidden) timer = setTimeout(refresh, 1500);
@@ -50,11 +50,16 @@ function renderBill(shop, bill) {
   status.textContent = bill ? 'Bill mein abhi koi saamaan nahi.' : 'Bill nahi dikh raha. Phir se connect kar rahe hain…';
 }
 
-function updateQr(shop, bill, upi) {
+function qrStateKey(state) {
+  const upi = state?.features?.upi;
+  const bill = state?.bill;
   const amount = bill?.total_paise;
-  const note = bill?.id ? `Bill ${bill.id}` : 'BolDukaan bill';
-  const key = upi?.configured && Number.isInteger(amount) && amount > 0
-    ? JSON.stringify([shop?.id, upi.upi_id, upi.payee, amount, note]) : null;
+  return upi?.configured && Number.isInteger(amount) && amount > 0
+    ? JSON.stringify([state.shop?.id, upi.upi_id, upi.payee, amount, bill.id]) : null;
+}
+
+async function updateQr(state) {
+  const key = qrStateKey(state);
   if (key === qrKey) return;
   qrKey = key;
   qrRequest?.abort();
@@ -64,13 +69,24 @@ function updateQr(shop, bill, upi) {
 
   const controller = new AbortController();
   qrRequest = controller;
+  const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]);
   const image = h('div', { class: 'upi-qr', hidden: true });
   qr.append(h('h2', { class: 'card-title' }, 'Pay by UPI'), image);
-  loadQr(image, qrPath(amount, note), controller.signal).then((loaded) => {
-    if (controller.signal.aborted) return;
-    qr.hidden = !loaded;
-    if (!loaded) qrKey = undefined;
-  });
+  const { id, total_paise: amount } = state.bill;
+  const note = id ? `Bill ${id}` : 'BolDukaan bill';
+  let show = false;
+  try {
+    if (await loadQr(image, qrPath(amount, note), signal)) {
+      // Check that the shop cookie and active bill still match after loading the QR.
+      const latest = await api('/api/state', { cache: 'no-store', signal });
+      show = qrStateKey(latest) === key;
+    }
+  } catch {
+    // Leave the QR hidden until the next refresh.
+  }
+  if (controller.signal.aborted) return;
+  qr.hidden = !show;
+  if (!show) qrKey = undefined;
 }
 
 document.addEventListener('visibilitychange', () => {

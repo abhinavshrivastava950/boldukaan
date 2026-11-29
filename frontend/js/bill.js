@@ -85,7 +85,8 @@ export function renderBill(bill, highlight, firstPaint, asking) {
   els.billHint.hidden = items.length === 0 || asking;
   els.billCount.textContent = countLabel(bill?.count ?? items.length, 'item');
 
-  if (setMoney(els.billTotal, rupees(bill?.total_paise, bill?.total)) && !firstPaint) replay(els.billTotal, 'is-bump');
+  const total = rupees(bill?.total_paise, bill?.total);
+  if (setMoney(els.billTotal, total, !firstPaint) && !firstPaint) replay(els.billTotal, 'is-bump');
   // On the tall desktop layout the bill list scrolls by itself; keep the new
   // row in sight there without ever moving the page.
   if (newest) scrollWithin(els.billItems, newest);

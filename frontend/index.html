@@ -22,6 +22,7 @@
         <div class="brand-text">
           <span class="wordmark"><span class="wordmark-bol">Bol</span>Dukaan</span>
           <span class="shop-name" id="shop-name">Counter</span>
+          <select class="shop-name shop-picker" id="shop-picker" aria-label="Switch shop" hidden></select>
         </div>
       </div>
 
@@ -49,7 +50,7 @@
     <p class="pop-sub">Voice-first counter assistant</p>
     <dl class="config" id="config-list"></dl>
     <p class="pop-note">Hold <kbd>Space</kbd> to talk whenever you are not typing. Tap it once to keep listening until you pause.</p>
-    <button type="button" class="btn btn--danger" id="reset-btn">Reset demo</button>
+    <button type="button" class="btn btn--danger" id="reset-btn" data-demo-reset>Reset demo</button>
   </div>
 
   <div class="app-shell">
@@ -157,7 +158,7 @@
       <section class="card khata" id="khata" aria-labelledby="khata-title">
         <header class="card-head">
           <div>
-            <h2 class="card-title" id="khata-title">Khata</h2>
+            <h2 class="card-title" id="khata-title" tabindex="-1">Khata</h2>
             <p class="card-sub">Kiska kitna baaki</p>
           </div>
           <div class="khata-total">
@@ -167,6 +168,7 @@
         </header>
         <ul class="khata-list" id="khata-list"></ul>
         <p class="empty" id="khata-empty" hidden>Sab hisaab saaf. Kisi ka udhaar baaki nahi.</p>
+        <div id="khata-unlock" hidden></div>
       </section>
 
       <section class="card stock" id="stock" aria-labelledby="stock-title" hidden>

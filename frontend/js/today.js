@@ -10,11 +10,13 @@ const els = {
   totalUdhaar: $('#today-total-udhaar'),
 };
 
-export function renderToday({ today, khata, low_stock: lowStock }, flashAll, firstPaint) {
+export function renderToday({ today, khata, low_stock: lowStock, shop }, flashAll, firstPaint) {
   els.lowStock.parentElement.hidden = !Array.isArray(lowStock);
   els.lowStock.textContent = lowStock?.length ?? '';
-  els.totalUdhaar.parentElement.hidden = khata?.total_outstanding_paise == null && khata?.total_outstanding == null;
-  setMoney(els.totalUdhaar, rupees(khata?.total_outstanding_paise, khata?.total_outstanding));
+  const showUdhaar = !shop?.locked && (khata?.total_outstanding_paise != null || khata?.total_outstanding != null);
+  els.totalUdhaar.parentElement.hidden = !showUdhaar;
+  setMoney(els.totalUdhaar, showUdhaar ? rupees(khata?.total_outstanding_paise, khata?.total_outstanding) : 0,
+    showUdhaar && !firstPaint);
 
   if (!today) return;
   els.todayBills.textContent = countLabel(today.bills_count ?? 0, 'bill');
@@ -25,7 +27,7 @@ export function renderToday({ today, khata, low_stock: lowStock }, flashAll, fir
     [els.todayCollected, 'collected'],
   ];
   for (const [el, key] of tiles) {
-    const changed = setMoney(el, rupees(today[`${key}_paise`], today[key]));
+    const changed = setMoney(el, rupees(today[`${key}_paise`], today[key]), !firstPaint);
     if (!firstPaint && (changed || flashAll)) replay(el.parentElement, 'is-flash');
   }
 }

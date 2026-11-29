@@ -2,10 +2,11 @@ import { api, endpoints, post } from './api.js';
 import { renderOpenBills } from './bill.js';
 import './bill-cards.js';
 import { renderCounter } from './counter.js';
-import { renderKhata, wireKhata } from './khata.js';
+import { clearCustomerDrawer, renderKhata, wireKhata } from './khata.js';
 import { renderCard } from './registry.js';
 import { createScreen } from './screen.js';
 import { updateSalesChart } from './sales-chart.js';
+import { createShopControls } from './shops.js';
 import { prefs, ui } from './state.js';
 import { $, desktop, errorText, finePointer, h, icon, langOf, replay, safeUrl, scrollBehavior, setLang } from './ui.js';
 import { VoiceInput, Speaker } from '../speech.js';
@@ -133,6 +134,7 @@ export const ctx = {
   state: () => ui.state,
 };
 const screen = createScreen(ctx, renderSettings);
+const shopControls = createShopControls(changeShop, toast);
 
 /** Send one command and redraw from the reply. Resolves true on success. */
 async function sendCommand(text, { source = 'text', language = ui.lang, id } = {}) {
@@ -207,6 +209,47 @@ function createBill() {
   changeBill('/api/bills');
 }
 
+async function changeShop(path, body, failureMessage) {
+  if (ui.busy) return false;
+  speaker.cancel();
+  voice.abort();
+  setBusy(true);
+  let reload = false;
+  try {
+    let saved = false;
+    try {
+      const result = await post(path, body);
+      saved = result?.ok !== false;
+    } catch (error) {
+      if (error.status && error.status < 500) {
+        toast(failureMessage, 'error');
+        return false;
+      }
+      // A lost response can still have changed the current shop or lock.
+    }
+
+    try {
+      const state = await endpoints.state();
+      if (!state?.shop) throw new Error('Missing shop state');
+      applyState(state);
+      paintWelcome();
+    } catch {
+      reload = true;
+      window.location.reload();
+      return false;
+    }
+
+    if (path === '/api/shops' || path.endsWith('/select')) {
+      shopControls.refresh();
+      screen.navigate('counter');
+    }
+    if (!saved) toast(failureMessage, 'error');
+    return saved;
+  } finally {
+    if (!reload) setBusy(false);
+  }
+}
+
 async function loadEverything() {
   const [state, config] = await Promise.allSettled([endpoints.state(), endpoints.config()]);
   if (config.status === 'fulfilled') ui.config = config.value;
@@ -215,6 +258,7 @@ async function loadEverything() {
     ui.state = null; // a first paint: nothing flashes as "new"
     applyState(state.value);
     paintWelcome();
+    shopControls.refresh();
   } else {
     paintReply({
       tone: 'error',
@@ -226,7 +270,7 @@ async function loadEverything() {
 }
 
 async function resetDemo() {
-  if (ui.busy) return;
+  if (ui.busy || !canResetDemo(ui.state?.shop)) return;
   const ok = window.confirm('Reset the demo? Bills, udhaar and activity go back to the starting data.');
   if (!ok) return;
 
@@ -316,7 +360,7 @@ function paintThinking(phrase) {
 }
 
 function paintWelcome() {
-  const pending = ui.state?.pending;
+  const pending = ui.state?.shop?.locked ? null : ui.state?.pending;
   if (pending) {
     paintReply({
       tone: 'ask',
@@ -456,13 +500,25 @@ function setMuted(muted) {
 
 function applyState(state, highlight = null) {
   if (!state) return;
-  const firstPaint = !ui.state;
+  const previous = ui.state;
+  const shopChanged = Boolean(previous) && state.shop?.id !== previous.shop?.id;
+  const newlyLocked = state.shop?.locked && !previous?.shop?.locked;
+  const firstPaint = !previous || shopChanged;
   ui.state = state;
 
+  if (shopChanged || newlyLocked) {
+    clearCustomerDrawer();
+    speaker.cancel();
+    voice.abort();
+    showTranscript('');
+    paintWelcome();
+  }
+  if (shopChanged) els.input.value = '';
   renderShop(state.shop);
+  shopControls.sync(state.shop);
   renderOpenBills(state.bills, selectBill, createBill);
   renderCounter(state, highlight, firstPaint);
-  renderKhata(state.khata, highlight?.type === 'customer' ? highlight.id : null, ctx);
+  renderKhata(state.khata, highlight?.type === 'customer' ? highlight.id : null, ctx, firstPaint);
   screen.render();
   updateSalesChart(state.shop?.id);
   updateVoiceStatus();
@@ -472,6 +528,11 @@ function renderShop(shop) {
   if (!shop?.name) return;
   els.shopName.textContent = shop.name;
   document.title = `BolDukaan · ${shop.name}`;
+  for (const reset of document.querySelectorAll('[data-demo-reset]')) reset.hidden = !canResetDemo(shop);
+}
+
+function canResetDemo(shop) {
+  return !shop?.locked && (shop?.is_demo ?? (shop?.id == null || String(shop.id) === '1'));
 }
 
 const popoverSupported = Object.prototype.hasOwnProperty.call(HTMLElement.prototype, 'popover');
@@ -489,7 +550,7 @@ function renderConfig(target = els.configList) {
   const config = ui.config;
   const rows = [];
   if (config) {
-    rows.push(['Shop', config.shop_name]);
+    rows.push(['Shop', ui.state?.shop?.name ?? config.shop_name]);
     rows.push(['Speech', config.speech?.browser ? 'browser (free)' : 'off']);
     rows.push(['AI fallback', config.ai_fallback_key_set ? 'on' : 'not set — built-in parser']);
   } else {
@@ -508,10 +569,12 @@ function renderSettings() {
       h('header', { class: 'card-head' }, h('h1', { class: 'card-title', id: 'settings-title' }, 'Settings')),
       h('dl', { class: 'config' }),
       h('p', { class: 'pop-note' }, 'Hold ', h('kbd', {}, 'Space'), ' to talk whenever you are not typing.'),
-      h('button', { type: 'button', class: 'btn btn--danger', onclick: resetDemo }, 'Reset demo'),
+      h('button', { type: 'button', class: 'btn btn--danger', 'data-demo-reset': true, onclick: resetDemo }, 'Reset demo'),
+      shopControls.settings,
     );
   }
   renderConfig(settingsCard.querySelector('.config'));
+  settingsCard.querySelector('[data-demo-reset]').hidden = !canResetDemo(ui.state?.shop);
   return settingsCard;
 }
 
@@ -615,7 +678,10 @@ function wire() {
     try {
       const previous = ui.state;
       const state = await endpoints.state();
-      if (!ui.busy && ui.state === previous) applyState(state);
+      if (!ui.busy && ui.state === previous) {
+        applyState(state);
+        shopControls.refresh();
+      }
     } catch {
       /* keep what is on screen */
     }
