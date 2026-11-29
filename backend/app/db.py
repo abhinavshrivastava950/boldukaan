@@ -1,4 +1,4 @@
-"""SQLite storage for one shop.
+"""Shop-scoped SQLite storage.
 
 History is append-only: a mistake is fixed with a reversal entry, never by
 editing or deleting the original record, so the khata can always be audited.
@@ -15,76 +15,141 @@ from pathlib import Path
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
+SCHEMA_VERSION = 2
+
 SCHEMA = """
-CREATE TABLE IF NOT EXISTS shop (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
+CREATE TABLE IF NOT EXISTS meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS shops (
+    id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
-    owner TEXT NOT NULL
+    owner TEXT NOT NULL,
+    slug TEXT NOT NULL UNIQUE,
+    upi_id TEXT,
+    upi_name TEXT,
+    pin_hash TEXT,
+    language TEXT NOT NULL DEFAULT 'hi-IN',
+    is_demo INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS products (
     id INTEGER PRIMARY KEY,
+    shop_id INTEGER NOT NULL REFERENCES shops(id),
     name TEXT NOT NULL,
     name_hi TEXT NOT NULL,
     aliases TEXT NOT NULL DEFAULT '[]',
     unit TEXT NOT NULL CHECK (unit IN ('kg', 'litre', 'packet', 'piece')),
-    price REAL NOT NULL CHECK (price >= 0),
+    price_paise INTEGER NOT NULL CHECK (typeof(price_paise) = 'integer' AND price_paise >= 0),
+    cost_paise INTEGER CHECK (cost_paise IS NULL OR (typeof(cost_paise) = 'integer' AND cost_paise >= 0)),
     stock REAL NOT NULL DEFAULT 0,
     reorder_level REAL NOT NULL DEFAULT 0,
     pack_size REAL,
-    pack_unit TEXT
+    pack_unit TEXT,
+    UNIQUE (shop_id, id)
 );
 CREATE TABLE IF NOT EXISTS customers (
     id INTEGER PRIMARY KEY,
+    shop_id INTEGER NOT NULL REFERENCES shops(id),
     name TEXT NOT NULL,
     name_hi TEXT NOT NULL,
     phone TEXT,
-    created_at TEXT NOT NULL
+    credit_limit_paise INTEGER CHECK (credit_limit_paise IS NULL OR (typeof(credit_limit_paise) = 'integer' AND credit_limit_paise >= 0)),
+    public_token TEXT UNIQUE,
+    created_at TEXT NOT NULL,
+    UNIQUE (shop_id, id)
 );
 CREATE TABLE IF NOT EXISTS bills (
     id INTEGER PRIMARY KEY,
-    customer_id INTEGER REFERENCES customers(id),
-    status TEXT NOT NULL CHECK (status IN ('paid', 'udhaar', 'void')),
-    pay_mode TEXT,
-    total REAL NOT NULL,
+    shop_id INTEGER NOT NULL REFERENCES shops(id),
+    customer_id INTEGER,
+    status TEXT NOT NULL CHECK (status IN ('closed', 'void')),
+    total_paise INTEGER NOT NULL CHECK (typeof(total_paise) = 'integer' AND total_paise >= 0),
+    label TEXT,
     created_at TEXT NOT NULL,
-    voided_at TEXT
+    voided_at TEXT,
+    UNIQUE (shop_id, id),
+    FOREIGN KEY (shop_id, customer_id) REFERENCES customers(shop_id, id)
 );
 CREATE TABLE IF NOT EXISTS bill_items (
     id INTEGER PRIMARY KEY,
-    bill_id INTEGER NOT NULL REFERENCES bills(id),
-    product_id INTEGER NOT NULL REFERENCES products(id),
+    shop_id INTEGER NOT NULL REFERENCES shops(id),
+    bill_id INTEGER NOT NULL,
+    product_id INTEGER NOT NULL,
     qty REAL NOT NULL CHECK (qty > 0),
-    unit_price REAL NOT NULL,
-    line_total REAL NOT NULL
+    unit_price_paise INTEGER NOT NULL CHECK (typeof(unit_price_paise) = 'integer' AND unit_price_paise >= 0),
+    line_paise INTEGER NOT NULL CHECK (typeof(line_paise) = 'integer' AND line_paise >= 0),
+    FOREIGN KEY (shop_id, bill_id) REFERENCES bills(shop_id, id),
+    FOREIGN KEY (shop_id, product_id) REFERENCES products(shop_id, id)
+);
+CREATE TABLE IF NOT EXISTS bill_payments (
+    id INTEGER PRIMARY KEY,
+    shop_id INTEGER NOT NULL REFERENCES shops(id),
+    bill_id INTEGER NOT NULL,
+    mode TEXT NOT NULL CHECK (mode IN ('cash', 'upi', 'udhaar')),
+    amount_paise INTEGER NOT NULL CHECK (typeof(amount_paise) = 'integer' AND amount_paise >= 0),
+    ref TEXT,
+    FOREIGN KEY (shop_id, bill_id) REFERENCES bills(shop_id, id)
 );
 CREATE TABLE IF NOT EXISTS ledger (
     id INTEGER PRIMARY KEY,
-    customer_id INTEGER NOT NULL REFERENCES customers(id),
+    shop_id INTEGER NOT NULL REFERENCES shops(id),
+    customer_id INTEGER NOT NULL,
     type TEXT NOT NULL CHECK (type IN ('credit', 'payment', 'reversal')),
-    amount REAL NOT NULL CHECK (amount > 0),
-    delta REAL NOT NULL,               -- signed effect on the balance
-    bill_id INTEGER REFERENCES bills(id),
+    amount_paise INTEGER NOT NULL CHECK (typeof(amount_paise) = 'integer' AND amount_paise > 0),
+    delta_paise INTEGER NOT NULL CHECK (typeof(delta_paise) = 'integer'),
+    pay_mode TEXT CHECK (pay_mode IS NULL OR pay_mode IN ('cash', 'upi', 'udhaar')),
+    bill_id INTEGER,
     note TEXT NOT NULL DEFAULT '',
-    reverses_id INTEGER REFERENCES ledger(id),
+    reverses_id INTEGER,
     reversed INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    UNIQUE (shop_id, id),
+    FOREIGN KEY (shop_id, customer_id) REFERENCES customers(shop_id, id),
+    FOREIGN KEY (shop_id, bill_id) REFERENCES bills(shop_id, id),
+    FOREIGN KEY (shop_id, reverses_id) REFERENCES ledger(shop_id, id)
 );
-CREATE TABLE IF NOT EXISTS voice_log (
+CREATE TABLE IF NOT EXISTS stock_movements (
     id INTEGER PRIMARY KEY,
-    at TEXT NOT NULL,
+    shop_id INTEGER NOT NULL REFERENCES shops(id),
+    product_id INTEGER NOT NULL,
+    type TEXT NOT NULL CHECK (type IN ('sale', 'stock_in', 'adjust', 'reversal')),
+    qty REAL NOT NULL CHECK (qty != 0),
+    ref_type TEXT,
+    ref_id INTEGER,
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (shop_id, product_id) REFERENCES products(shop_id, id)
+);
+CREATE TABLE IF NOT EXISTS voice_commands (
+    id INTEGER PRIMARY KEY,
+    shop_id INTEGER NOT NULL REFERENCES shops(id),
+    request_id TEXT,
     heard TEXT NOT NULL,
+    source TEXT NOT NULL,
+    language TEXT,
     intent TEXT NOT NULL,
     confidence REAL NOT NULL,
+    status TEXT NOT NULL,
     reply TEXT NOT NULL,
-    status TEXT NOT NULL
+    result_json TEXT,
+    created_at TEXT NOT NULL,
+    UNIQUE (shop_id, request_id)
 );
 CREATE TABLE IF NOT EXISTS kv (
-    key TEXT PRIMARY KEY,
-    value TEXT NOT NULL
+    shop_id INTEGER NOT NULL REFERENCES shops(id),
+    key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    PRIMARY KEY (shop_id, key)
 );
-CREATE INDEX IF NOT EXISTS ledger_customer ON ledger(customer_id);
-CREATE INDEX IF NOT EXISTS bills_created ON bills(created_at);
+CREATE INDEX IF NOT EXISTS ledger_customer ON ledger(shop_id, customer_id);
+CREATE INDEX IF NOT EXISTS bills_created ON bills(shop_id, created_at);
+CREATE INDEX IF NOT EXISTS bill_items_bill ON bill_items(shop_id, bill_id);
+CREATE INDEX IF NOT EXISTS bill_payments_bill ON bill_payments(shop_id, bill_id);
+CREATE INDEX IF NOT EXISTS stock_movements_ref ON stock_movements(shop_id, ref_type, ref_id);
 """
+
 
 def now() -> datetime:
     return datetime.now(IST)
@@ -106,7 +171,7 @@ def default_path() -> Path:
 
 
 class Database:
-    """A single SQLite connection guarded by a lock (one shop, one counter)."""
+    """A single SQLite connection guarded by a lock."""
 
     def __init__(self, path: Path | str | None = None):
         from . import features
@@ -118,13 +183,42 @@ class Database:
             self.path.parent.mkdir(parents=True, exist_ok=True)
         self.conn = sqlite3.connect(str(self.path), check_same_thread=False, isolation_level=None)
         self.conn.row_factory = sqlite3.Row
-        self.conn.execute("PRAGMA foreign_keys = ON")
-        self.conn.execute("PRAGMA journal_mode = WAL") if str(self.path) != ":memory:" else None
-        self.conn.executescript(SCHEMA)
-        for feature in features.FEATURES:
-            if feature.schema:
-                self.conn.executescript(feature.schema)
         self.lock = threading.RLock()
+        if str(self.path) != ":memory:":
+            self.conn.execute("PRAGMA journal_mode = WAL")
+        try:
+            self._initialize([feature.schema for feature in features.FEATURES if feature.schema])
+        finally:
+            self.conn.execute("PRAGMA foreign_keys = ON")
+
+    def _initialize(self, feature_schemas: list[str]) -> None:
+        with self.transaction():
+            tables = self._tables()
+            version = self.one("SELECT value FROM meta WHERE key = 'schema_version'") if "meta" in tables else None
+            version_number = int(version["value"]) if version else 0
+            if version_number > SCHEMA_VERSION:
+                raise ValueError(f"Unsupported database schema version {version_number}")
+            if version_number < SCHEMA_VERSION and tables:
+                for table in tables:
+                    self.run(f"DROP TABLE {_identifier(table)}")
+            for schema in [SCHEMA, *feature_schemas]:
+                self._apply_schema(schema)
+            self.run("INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?)", (SCHEMA_VERSION,))
+
+    def _apply_schema(self, schema: str) -> None:
+        # executescript would commit the migration before executing statements.
+        statement = ""
+        for char in schema:
+            statement += char
+            if char == ";" and sqlite3.complete_statement(statement):
+                self.run(statement)
+                statement = ""
+        if statement.strip():
+            self.run(statement)
+
+    def _tables(self) -> list[str]:
+        return [row["name"] for row in self.q(
+            "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT GLOB 'sqlite_*'")]
 
     # -- helpers -------------------------------------------------------------
     def q(self, sql: str, args: tuple = ()) -> list[sqlite3.Row]:
@@ -141,25 +235,31 @@ class Database:
         return _Tx(self.conn)
 
     def is_empty(self) -> bool:
-        return self.one("SELECT COUNT(*) AS n FROM shop")["n"] == 0
+        return self.one("SELECT id FROM shops WHERE id = 1") is None
 
-    def wipe(self) -> None:
+    def wipe(self, shop_id: int) -> None:
         with self.transaction():
-            self.conn.execute("PRAGMA defer_foreign_keys = ON")
-            for row in self.q("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"):
-                name = row["name"].replace('"', '""')
-                self.conn.execute(f'DELETE FROM "{name}"')
+            self.run("PRAGMA defer_foreign_keys = ON")
+            for table in self._tables():
+                name = _identifier(table)
+                columns = self.q(f"PRAGMA table_info({name})")
+                if any(column["name"] == "shop_id" for column in columns):
+                    self.run(f"DELETE FROM {name} WHERE shop_id = ?", (shop_id,))
 
-    # -- key/value session state -----------------------------------------------
-    def get_kv(self, key: str, default=None):
-        row = self.one("SELECT value FROM kv WHERE key = ?", (key,))
+    def get_kv(self, key: str, default=None, *, shop_id: int = 1):
+        row = self.one("SELECT value FROM kv WHERE shop_id = ? AND key = ?", (shop_id, key))
         return json.loads(row["value"]) if row else default
 
-    def set_kv(self, key: str, value) -> None:
+    def set_kv(self, key: str, value, *, shop_id: int = 1) -> None:
         self.run(
-            "INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            (key, json.dumps(value, ensure_ascii=False)),
+            "INSERT INTO kv (shop_id, key, value) VALUES (?, ?, ?)"
+            " ON CONFLICT(shop_id, key) DO UPDATE SET value = excluded.value",
+            (shop_id, key, json.dumps(value, ensure_ascii=False)),
         )
+
+
+def _identifier(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
 
 
 class _Tx:
@@ -178,5 +278,12 @@ class _Tx:
 
     def __exit__(self, exc_type, exc, tb):
         if self.owner:
-            self.conn.execute("ROLLBACK" if exc_type else "COMMIT")
+            if exc_type:
+                self.conn.rollback()
+            else:
+                try:
+                    self.conn.commit()
+                except BaseException:
+                    self.conn.rollback()
+                    raise
         return False

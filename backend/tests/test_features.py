@@ -15,13 +15,13 @@ class DemoFeature(features.Feature):
     name = "test"
     priority = 20
     concepts = {"TEST_PROBE": ["नमूना", "sample"]}
-    schema = "CREATE TABLE IF NOT EXISTS test_log (delta INTEGER NOT NULL)"
+    schema = "CREATE TABLE IF NOT EXISTS test_log (shop_id INTEGER REFERENCES shops(id), delta INTEGER NOT NULL)"
 
     def seed(self, ctx, t0):
-        ctx.db.run("INSERT INTO test_log VALUES (1)")
+        ctx.db.run("INSERT INTO test_log VALUES (?, 1)", (ctx.shop_id,))
 
     def state(self, ctx):
-        return {"count": ctx.db.one("SELECT SUM(delta) AS n FROM test_log")["n"]}
+        return {"count": ctx.db.one("SELECT SUM(delta) AS n FROM test_log WHERE shop_id = ?", (ctx.shop_id,))["n"]}
 
     def detect(self, u):
         if "TEST_PROBE" not in u.tags and u.text != "ek Maggi":
@@ -43,13 +43,13 @@ class DemoFeature(features.Feature):
         return Reply(f"Mila {p.heard}", f"मिला {p.heard}")
 
     def confirmed(self, ctx, action):
-        ctx.db.run("INSERT INTO test_log VALUES (1)")
+        ctx.db.run("INSERT INTO test_log VALUES (?, 1)", (ctx.shop_id,))
         ctx.shop.push_undo({"feature": self.name, "label": "test"})
         ctx.shop.emit("test_written")
         return Reply("Jod diya.", "जोड़ दिया।", card={"type": "test.done"})
 
     def undo(self, ctx, entry):
-        ctx.db.run("INSERT INTO test_log VALUES (-1)")
+        ctx.db.run("INSERT INTO test_log VALUES (?, -1)", (ctx.shop_id,))
         return Reply("Hata diya.", "हटा दिया।")
 
     def on_event(self, ctx, event, data):

@@ -8,7 +8,8 @@
   <meta name="theme-color" content="#FAF7F2">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23B4321F'/%3E%3Cpath d='M9 13.5v5M13 10.5v11M17 8v16M21 11.5v9M25 14.5v3' stroke='white' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./styles.css">
-  <script type="module" src="./app.js"></script>
+  <link rel="stylesheet" href="./css/shell.css">
+  <script type="module" src="./js/app.js"></script>
 </head>
 <body>
   <header class="topbar">
@@ -51,7 +52,10 @@
     <button type="button" class="btn btn--danger" id="reset-btn">Reset demo</button>
   </div>
 
-  <main class="layout">
+  <div class="app-shell">
+  <nav class="view-nav" id="view-nav" aria-label="Shop screens"></nav>
+  <main id="view-root" tabindex="-1" aria-label="Counter">
+  <div class="layout" id="counter-view">
     <!-- The counter: voice in, reply, current bill -->
     <section class="counter" aria-label="Counter">
       <div class="console card" id="console">
@@ -63,11 +67,13 @@
             <span class="speaking" aria-hidden="true"><i></i><i></i><i></i></span>
           </div>
           <div class="reply-meta" id="reply-meta" hidden></div>
+          <div class="reply-card" id="reply-card" hidden></div>
           <div class="reply-actions" id="reply-actions" hidden></div>
         </div>
 
         <!-- On phones this group docks to the bottom of the screen -->
         <div class="dock" id="dock">
+          <div id="voice-root"></div>
           <button type="button" class="mic" id="mic" aria-pressed="false" aria-label="Speak a command" aria-describedby="voice-status">
             <span class="mic-halo" aria-hidden="true"></span>
             <span class="mic-ring" aria-hidden="true"></span>
@@ -121,6 +127,7 @@
           <p class="bill-hint" id="bill-hint" hidden>Ab boliye <q>paise mil gaye</q> ya <q>Ramesh ke khaate mein daal do</q></p>
         </footer>
       </section>
+      <div class="feature-panels" id="counter-panels" hidden></div>
     </section>
 
     <!-- The books: today, khata, low stock, activity -->
@@ -170,8 +177,17 @@
         <ol class="activity-list" id="activity-list"></ol>
         <p class="empty" id="activity-empty">Abhi tak kuch nahi. Pehla bill boliye.</p>
       </section>
+      <div class="feature-panels" id="home-panels" hidden></div>
     </div>
+  </div>
+  <div class="layout secondary-view" id="secondary-view" hidden>
+    <div id="view-content"></div>
+  </div>
   </main>
+  </div>
+
+  <div id="voice-bubble-root"></div>
+  <div class="shell-toast" id="shell-toast" role="status"></div>
 
   <!-- One customer's khata, opened from the Khata list -->
   <dialog class="drawer" id="drawer" aria-labelledby="drawer-title">
