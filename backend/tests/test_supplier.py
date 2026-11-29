@@ -183,6 +183,7 @@ def test_detect_bonus_deal(text):
     ("Sharma ka hisaab clear", "close", {}),
     ("Sharma ko message bhejo", "follow_up", {}),
     ("Sharma se kya lena baaki hai?", "pending", {}),
+    ("supplier pending", "pending", {}),
 ])
 def test_detect_supplier_phrases(text, intent, expected):
     parsed = supplier.detect(utterance(text))
@@ -261,6 +262,35 @@ def test_empty_product_catalog_asks_for_unit_and_accepts_free_text(ctx):
     assert preview["item"] == "Surf"
     assert preview["product_id"] is None
     assert shop.handle("haan")["card"]["issue"]["pending_qty"] == 2
+
+
+def test_new_shop_supplier_empty_state_and_pending_command_are_guided():
+    from app.services.shops import create
+
+    db = Database(":memory:")
+    try:
+        Shop(db)
+        shop_id = create(db, "Nayi Dukaan", "Owner")
+        shop = Shop(db, shop_id)
+        state = shop.state()
+        assert shop.products() == []
+        assert shop.customers() == []
+        assert state["features"]["supplier"] == {"suppliers": [], "issues": []}
+
+        reply = shop.handle("supplier pending")
+        assert reply["intent"] == "supplier.pending"
+        assert "Koi supplier ka baaki note nahi hai" in reply["reply"]["text"]
+        assert "Sharma se 12 packet" in reply["reply"]["text"]
+        assert "सप्लायर" in reply["reply"]["say"]
+
+        shop.handle("Sharma Traders se 12 Surf aane the, 10 aaye")
+        assert shop.handle("haan")["reply"]["text"] == "Ginti kis mein hai, packet, kilo ya piece?"
+        assert shop.handle("packet")["card"]["type"] == "supplier.review"
+        saved = shop.handle("haan")
+        assert saved["card"]["type"] == "supplier.saved"
+        assert saved["card"]["issue"]["pending_qty"] == 2
+    finally:
+        db.conn.close()
 
 
 def test_whatsapp_draft_records_score_only_for_open_issues_and_replays_once(ctx):

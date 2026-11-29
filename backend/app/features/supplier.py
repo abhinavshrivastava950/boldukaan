@@ -524,6 +524,8 @@ def _reference_and_date(words):
 def detect(u: Utterance) -> Parse | None:
     """Propose supplier commands from the registry's Utterance fields."""
     words = u.words
+    if _marker(words, "supplier pending", "supplier baki", "supplier baaki"):
+        return Parse("supplier.pending", 0.95, u.text, extra={"strong": True})
     if len(words) == 4 and _marker(words, "supplier follow up") == (0, 3):
         supplier_id = words[3].raw
         if supplier_id.isdecimal() and 0 < int(supplier_id) < 2**63:
@@ -728,12 +730,13 @@ def _advance(ctx, action):
         if not name and supplier is None:
             return _ask(ctx, "supplier_name", action)
         return _review_report(ctx, action, supplier or {"name": name, "name_hi": action.get("name_hi")})
-    if supplier is None and op != "correction":
+    if supplier is None and op not in ("correction", "pending"):
         return _ask(ctx, "supplier_name", action)
     issues = list_issues(ctx, supplier["id"] if supplier else None, open_only=True)
     if op in ("pending", "follow_up"):
         if not issues:
-            return _reply("Kuch baaki nahi hai.", "कुछ बाकी नहीं है।")
+            return _reply("Koi supplier ka baaki note nahi hai. Naya note boliye: Sharma se 12 packet aane the, 10 aaye.",
+                          "\u0915\u093f\u0938\u0940 \u0938\u092a\u094d\u0932\u093e\u092f\u0930 \u0915\u093e \u092c\u093e\u0915\u0940 \u0928\u094b\u091f \u0928\u0939\u0940\u0902 \u0939\u0948\u0964 \u0928\u092f\u093e \u0928\u094b\u091f \u092c\u094b\u0932\u093f\u090f: \u0936\u0930\u094d\u092e\u093e \u0938\u0947 12 \u092a\u0948\u0915\u0947\u091f \u0906\u0928\u0947 \u0925\u0947, 10 \u0906\u090f\u0964")
         link = follow_up(ctx, issues) if op == "follow_up" else None
         if link:
             for issue in issues:

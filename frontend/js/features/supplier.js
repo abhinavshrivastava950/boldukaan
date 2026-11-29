@@ -129,7 +129,9 @@ function byDue(a, b) {
 
 function renderSuppliers(state, ctx) {
   const open = openIssues(state).sort(byDue);
-  const history = (state.features?.supplier?.issues ?? []).filter(({ status }) => status !== 'open');
+  const allIssues = state.features?.supplier?.issues ?? [];
+  const suppliers = state.features?.supplier?.suppliers ?? [];
+  const history = allIssues.filter(({ status }) => status !== 'open');
   const groups = new Map();
   for (const issue of open) {
     if (!groups.has(issue.supplier_id)) groups.set(issue.supplier_id, []);
@@ -142,7 +144,9 @@ function renderSuppliers(state, ctx) {
       h('span', { class: 'pill' }, `${open.length} open`),
     ),
     h('div', { class: 'supplier-groups' },
-      open.length === 0 ? h('p', { class: 'empty' }, 'Supplier se kuch lena baaki nahi hai.') : null,
+      open.length === 0 ? h('p', { class: 'empty' }, suppliers.length === 0 && allIssues.length === 0
+        ? 'Abhi supplier ya baaki note nahi hai. Boliye: “Sharma se 12 packet aane the, 10 aaye”.'
+        : 'Supplier se kuch lena baaki nahi hai.') : null,
       [...groups].map(([id, issues]) => h('section', { class: 'supplier-group' },
         h('h2', { class: 'card-title' }, issues[0].supplier_name),
         h('ul', { class: 'supplier-issues' }, issues.map((issue) => h('li', {}, issueSummary(issue)))),
@@ -160,6 +164,7 @@ function renderSuppliers(state, ctx) {
 
 function renderHome(state, ctx) {
   const open = openIssues(state);
+  const supplierState = state.features?.supplier ?? {};
   const overdue = open.filter(({ overdue }) => overdue).length;
   return h('section', { class: 'card supplier-home', 'aria-labelledby': 'supplier-home-title' },
     h('header', { class: 'card-head' },
@@ -167,6 +172,8 @@ function renderHome(state, ctx) {
       h('span', { class: 'pill' }, `${open.length} open`),
     ),
     overdue ? h('p', { class: 'supplier-home-overdue' }, `${overdue} overdue`) : null,
+    open.length === 0 && (supplierState.suppliers ?? []).length === 0 && (supplierState.issues ?? []).length === 0
+      ? h('p', { class: 'card-sub' }, 'Boliye: “Sharma se 12 packet aane the, 10 aaye”.') : null,
     h('button', { type: 'button', class: 'btn', onclick: () => ctx.navigate('suppliers') }, 'View suppliers'),
   );
 }

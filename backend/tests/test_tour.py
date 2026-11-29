@@ -12,6 +12,7 @@ from app.engine import Shop
 def test_tour_demo_reset_preserves_examples_and_starts_without_todays_bills(monkeypatch):
     evening = datetime(2026, 11, 29, 19, tzinfo=IST)
     monkeypatch.setattr(engine, "now", lambda: evening)
+    monkeypatch.setattr("app.features.now", lambda: evening)
     db = Database(":memory:")
     try:
         shop = Shop(db)
@@ -45,6 +46,7 @@ def test_tour_demo_reset_preserves_examples_and_starts_without_todays_bills(monk
 def test_default_reset_reseeds_the_same_demo_sales(monkeypatch):
     evening = datetime(2026, 11, 29, 19, tzinfo=IST)
     monkeypatch.setattr(engine, "now", lambda: evening)
+    monkeypatch.setattr("app.features.now", lambda: evening)
     db = Database(":memory:")
     try:
         shop = Shop(db)
