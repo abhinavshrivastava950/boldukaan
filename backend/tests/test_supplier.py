@@ -6,6 +6,8 @@ import pytest
 
 from app.db import Database
 from app.features import supplier
+from app.lang.normalize import tokenize
+from app.lang.parse import Matcher, parse
 
 
 @pytest.fixture
@@ -121,3 +123,55 @@ def test_shortage_only_and_reversible_reference_and_date(ctx):
     supplier.reverse_event(ctx, "undo", correction["id"])
     assert supplier.get_issue(ctx, issue_id)["reference"] is None
     assert supplier.get_issue(ctx, issue_id)["undated"]
+
+
+def utterance(text, matcher=None):
+    matcher = matcher or Matcher([
+        {"id": 1, "name": "Surf", "name_hi": "सर्फ", "unit": "packet"},
+        {"id": 2, "name": "Aata", "name_hi": "आटा", "unit": "kg", "aliases": ["atta"]},
+    ], [])
+    tokens = tokenize(text)
+    core = parse(text, matcher)
+    return SimpleNamespace(text=text, tokens=tokens, words=[t for t in tokens if not t.sep],
+                           tags=core.tags, core=core, m=matcher, language="hi-IN")
+
+
+@pytest.mark.parametrize("text", [
+    "Sharma wale ne Surf ke das ke saath do free bole the. ₹960 ka bill hai, lekin das hi aaye.",
+    "शर्मा वाले ने सर्फ के दस के साथ दो free बोले थे। ₹960 का बिल है, लेकिन दस ही आए।",
+])
+def test_detect_bonus_deal(text):
+    parsed = supplier.detect(utterance(text))
+    assert parsed.intent == "supplier.report"
+    assert parsed.extra["product_id"] == 1
+    assert (parsed.extra["promised_qty"], parsed.extra["received_qty"]) == (12, 10)
+    assert parsed.extra["total_paise"] == 96000
+
+
+@pytest.mark.parametrize(("text", "intent", "expected"), [
+    ("Sharma se 12 Surf aane the, 10 aaye", "report",
+     {"product_id": 1, "promised_qty": 12, "received_qty": 10}),
+    ("Sharma se Surf aane the, das aaye", "report", {"promised_qty": None, "received_qty": 10}),
+    ("Gupta wale ne 5 kilo aata kam bheja", "report", {"shortage_qty": 5, "unit": "kg"}),
+    ("Gupta ne 5 kilo aata aane the, 250 gram aaye", "report",
+     {"promised_qty": 5, "received_qty": 0.25, "unit": "kg"}),
+    ("Gupta ne 5 kilo aata aane the, 2 packet aaye", "report", {"unit_conflict": True}),
+    ("bill number 432", "correction", {"reference": "432"}),
+    ("kal tak denge bola", "correction", {"due_in_days": 1}),
+    ("Sharma ne ek packet de diya", "replacement", {"qty": 1, "unit": "packet"}),
+    ("Sharma ne 96 rupaye kam kar diye", "credit", {"amount_paise": 9600}),
+    ("Sharma ka hisaab clear", "close", {}),
+    ("Sharma ko message bhejo", "follow_up", {}),
+    ("Sharma se kya lena baaki hai?", "pending", {}),
+])
+def test_detect_supplier_phrases(text, intent, expected):
+    parsed = supplier.detect(utterance(text))
+    assert parsed.intent == f"supplier.{intent}"
+    assert parsed.extra["strong"]
+    assert parsed.extra | expected == parsed.extra
+
+
+@pytest.mark.parametrize("text", ["Ramesh ne 200 rupaye de diye", "galat ho gaya",
+                                  "ek packet Surf", "Ramesh ko reminder bhej do"])
+def test_detect_leaves_core_commands_alone(text):
+    assert supplier.detect(utterance(text)) is None

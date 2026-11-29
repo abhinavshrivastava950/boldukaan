@@ -8,7 +8,10 @@ from math import isfinite
 from urllib.parse import urlencode
 
 from ..db import iso
-from ..lang.normalize import tokenize
+from ..lang.lexicon import UNIT_KEYS
+from ..lang.normalize import pkey, tokenize
+from ..lang.numbers import read_number
+from ..lang.parse import Parse, pretty_name
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS suppliers (
@@ -388,3 +391,156 @@ def follow_up(ctx, issues):
     phone_path = digits if 11 <= len(digits) <= 15 else ""
     return {"label": "WhatsApp draft", "url": f"https://wa.me/{phone_path}?"
             + urlencode({"text": "\n".join(lines)})}
+
+
+def _marker(words, *phrases):
+    """Find a whole phrase and return the bounds of its matching token span."""
+    keys = [word.key for word in words]
+    for start in range(len(words)):
+        for phrase in phrases:
+            sequence = [pkey(word) for word in phrase.split()]
+            end = start + len(sequence)
+            if keys[start:end] == sequence:
+                return start, end
+    return None
+
+
+def _quantity_span(words, start=0):
+    if start >= len(words) or words[start].raw.startswith("-"):
+        return None, None, start
+    number = read_number(words, start)
+    if number is None:
+        return None, None, start
+    value, end = number
+    unit, factor = UNIT_KEYS.get(words[end].key, (None, 1)) if end < len(words) else (None, 1)
+    return value * factor, unit, end + bool(unit)
+
+
+def _price(words):
+    for start in range(len(words)):
+        amount, unit, end = _quantity_span(words, start)
+        if amount is not None and unit is None and end < len(words):
+            marker = _marker(words[end:end + 1], "rupaye", "rupay", "rupees", "rupee", "rs")
+            if marker and isfinite(amount) and 0 <= amount < 2**63 / 100:
+                return int((Decimal(str(amount)) * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    return None
+
+
+def _item_details(words, matcher, *, exclude=None):
+    if not words:
+        return {}
+    keys = [word.key for word in words]
+    matches = []
+    for product in matcher.products.values():
+        for alias in (product["name"], product.get("name_hi") or "", *(product.get("aliases") or [])):
+            alias_keys = list(_name_keys(alias))
+            if keys == alias_keys:
+                matches.append(product["id"])
+                break
+    if len(matches) > 1:
+        return {}
+    if matches:
+        return {"product_id": matches[0]}
+    if exclude or any(_quantity_span(words, i)[0] is not None for i in range(len(words))):
+        return {}
+    return {"item": pretty_name(words)}
+
+
+def _report_fields(words, matcher):
+    """Recognize a bonus deal, expected versus received, or shortage alone."""
+    free = _marker(words, "free bole the", "free kaha tha", "free bole")
+    expected = _marker(words, "aane the", "aane tha", "aana tha", "milne the")
+    shortage = _marker(words, "kam bheja", "kam bheje", "kam bheji")
+    if free:
+        with_bonus = _marker(words[:free[0]], "ke saath", "ke sath")
+        first = _marker(words[:free[0]], "ke")
+        if not with_bonus or not first or first[0] == with_bonus[0]:
+            return {}
+        base, unit, base_end = _quantity_span(words, first[1])
+        bonus, bonus_unit, bonus_end = _quantity_span(words, with_bonus[1])
+        if base_end != with_bonus[0] or bonus_end != free[0]:
+            return {}
+        item = _item_details(words[:first[0]], matcher)
+        promised = base + bonus if base is not None and bonus is not None else None
+        units = [unit, bonus_unit]
+        rest = words[free[1]:]
+    elif expected:
+        promised, unit, end = _quantity_span(words)
+        item = _item_details(words[end:expected[0]], matcher)
+        units = [unit]
+        rest = words[expected[1]:]
+    elif shortage:
+        missing, unit, end = _quantity_span(words)
+        return _item_details(words[end:shortage[0]], matcher) | {"shortage_qty": missing, "unit": unit}
+    else:
+        return {}
+    contrast = _marker(rest, "lekin", "sirf", "par")
+    received_words = rest[contrast[1]:] if contrast else rest
+    arrived = _marker(received_words, "hi aaye", "hi aae", "hi aaya", "hi aayaa",
+                      "aaye", "aae", "aaya", "aayaa", "mila", "mile")
+    received, unit, end = _quantity_span(received_words)
+    if not arrived or end != arrived[0]:
+        received = None
+    units = set(filter(None, [*units, unit]))
+    return item | {"promised_qty": promised, "received_qty": received,
+                   "unit": next(iter(units)) if len(units) == 1 else None,
+                   "unit_conflict": len(units) > 1, "total_paise": _price(rest)}
+
+
+def _reference_and_date(words):
+    fields = {}
+    reference = _marker(words, "bill number", "bill no", "bill nambar", "reference")
+    if reference:
+        _, end = reference
+        stop = _marker(words[end:], "aaj tak", "kal tak", "parson tak", "parso tak")
+        ref_words = words[end:end + stop[0]] if stop else words[end:]
+        if ref_words:
+            fields["reference"] = " ".join(word.raw for word in ref_words)
+    for phrase, days in (("aaj tak", 0), ("kal tak", 1), ("parso tak", 2), ("parson tak", 2)):
+        if _marker(words, phrase):
+            fields["due_in_days"] = days
+            break
+    return fields
+
+
+def detect(u):
+    """Propose supplier commands from the registry's Utterance fields."""
+    words = u.words
+    markers = _marker(words, "wale ne", "wala ne", "ne", "se", "ko", "ka")
+    start, end = markers if markers else (0, 0)
+    name_words = words[:start]
+    if _marker(name_words[:1], "supplier"):
+        name_words = name_words[1:]
+    rest = words[end:]
+    if (_marker(rest, "free bole", "free kaha tha", "aane the", "aane tha", "aana tha",
+                "milne the", "kam bheja", "kam bheje", "kam bheji")):
+        op, fields = "report", _report_fields(rest, u.m) | _reference_and_date(rest)
+    elif name_words and _marker(rest, "kya lena baaki", "kya lena baki", "kya baaki lena"):
+        op, fields = "pending", {}
+    elif name_words and _marker(rest, "message bhejo", "whatsapp bhejo", "message bhej do"):
+        op, fields = "follow_up", {}
+    elif name_words and _marker(rest, "hisaab clear", "hisaab band"):
+        op, fields = "close", {}
+    elif name_words and _marker(rest, "kam kar diye", "kam kar diya", "credit diya"):
+        op, fields = "credit", {"amount_paise": _price(rest)}
+    elif name_words and _marker(rest, "refund diya", "refund kar diya", "paise wapas diye"):
+        op, fields = "refund", {"amount_paise": _price(rest)}
+    elif name_words and _marker(rest, "de diya", "de diye", "wapas bheja"):
+        marker = _marker(rest, "de diya", "de diye", "wapas bheja")
+        qty, unit, qty_end = _quantity_span(rest)
+        item = _item_details(rest[qty_end:marker[0]], u.m, exclude=_price(rest) is not None)
+        if not unit and not item:
+            return None
+        op, fields = "replacement", item | {"qty": qty, "unit": unit}
+    else:
+        fields = _reference_and_date(rest)
+        if not fields:
+            return None
+        op = "correction"
+    if name_words:
+        fields["supplier_name"] = pretty_name(name_words)
+        fields["name_hi"] = " ".join(word.raw for word in name_words)
+    parse = Parse(f"supplier.{op}", 0.95, u.text)
+    # Standalone mode still supports the pre-registry Parse shape.
+    parse.extra = fields | {"strong": True}
+    return parse
