@@ -279,7 +279,8 @@ export function mountVoice(ctx, {
   };
 
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && !controls.bubble.hidden) {
+    if (event.key === 'Escape' && !controls.bubble.hidden && !event.target.closest?.('#reply-sheet')) {
+      event.preventDefault();
       stop();
       hide();
       return;

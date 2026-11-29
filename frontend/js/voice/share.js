@@ -1,47 +1,99 @@
-export function mountSharedCommand(root, send) {
-  const params = new URLSearchParams(location.hash.slice(1));
-  if (!params.has('share')) return;
-  const form = document.createElement('form');
-  form.className = 'voice-share card';
-  form.innerHTML = '<strong>Shared command</strong>'
-    + '<label>Check what we received<textarea name="command" rows="3" maxlength="500" required></textarea></label>'
-    + '<p role="status"></p><div><button class="btn btn--primary" type="submit">Run command</button> '
-    + '<button class="btn" type="button">Cancel</button></div>';
-  const field = form.elements.namedItem('command');
-  const status = form.querySelector('[role="status"]');
-  const submit = form.querySelector('[type="submit"]');
-  const cancel = form.querySelector('[type="button"]');
-  field.value = params.get('share').trim();
-  function validate() {
-    const length = field.value.trim().length;
-    status.textContent = length > 500 ? 'Shorten this to 500 characters before running it.'
-      : length === 0 ? 'Type a command or share text from another app.' : '';
-    submit.disabled = length === 0 || length > 500;
-  }
-  field.addEventListener('input', validate);
-  function close() {
-    history.replaceState(null, '', location.pathname + location.search);
-    form.remove();
-  }
-  cancel.addEventListener('click', close);
-  form.addEventListener('submit', async (event) => {
-    event.preventDefault();
-    if (submit.disabled) return;
-    submit.disabled = true;
-    cancel.disabled = true;
-    field.readOnly = true;
-    try {
-      if (await send(field.value.trim(), { source: 'share' })) {
-        close();
-        return;
+const MAX_COMMAND = 500;
+const MAX_UPI_TEXT = 32000;
+
+function looksLikeUpi(text) {
+  return /\b(?:upi|bhim|phonepe|paytm|gpay|google pay|you received)\b/i.test(text)
+    && /\b(?:credited|received|has paid|paid you|deposited)\b/i.test(text)
+    && /(?:₹|\b(?:inr|rs)\.?)\s*\d/i.test(text);
+}
+
+export function mountSharedCommand(root, { send, reviewUpi }) {
+  let draft;
+  function offer(text, { bulk = false, shared = false } = {}) {
+    if (draft) {
+      if (!draft.field.readOnly) {
+        draft.add(text, bulk);
+        draft.field.focus();
       }
-      status.textContent = 'Command could not be sent. Try again.';
-    } finally {
-      submit.disabled = false;
-      cancel.disabled = false;
-      field.readOnly = false;
+      return;
     }
+    const form = document.createElement('form');
+    form.className = 'voice-share card';
+    form.innerHTML = '<strong></strong>'
+      + '<label>Check what we received<textarea name="command" rows="4" required></textarea></label>'
+      + '<p role="status"></p><div><button class="btn btn--primary" type="submit"></button> '
+      + '<button class="btn" type="button">Cancel</button></div>';
+    const title = form.querySelector('strong');
+    const field = form.elements.namedItem('command');
+    const status = form.querySelector('[role="status"]');
+    const submit = form.querySelector('[type="submit"]');
+    const cancel = form.querySelector('[type="button"]');
+    let forceUpi = bulk;
+    field.value = text.trim();
+
+    function validate() {
+      const value = field.value.trim();
+      const upi = forceUpi || looksLikeUpi(value);
+      const limit = upi ? MAX_UPI_TEXT : MAX_COMMAND;
+      title.textContent = upi ? 'UPI messages' : 'Shared command';
+      submit.textContent = upi ? 'Review UPI payments' : 'Run command';
+      status.textContent = value.length > limit
+        ? (upi ? 'Share up to 32,000 characters of UPI messages at a time.' : 'Shorten this to 500 characters before running it.')
+        : value ? '' : 'Type or paste text to continue.';
+      submit.disabled = !value || value.length > limit;
+      return upi;
+    }
+    function close() {
+      draft = null;
+      form.remove();
+    }
+
+    draft = { field, add(value, isUpi) {
+      field.value = [field.value.trim(), value.trim()].filter(Boolean).join('\n');
+      forceUpi ||= isUpi;
+      validate();
+    } };
+    field.addEventListener('input', validate);
+    cancel.addEventListener('click', close);
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (submit.disabled) return;
+      const upi = validate();
+      submit.disabled = true;
+      cancel.disabled = true;
+      field.readOnly = true;
+      try {
+        const value = field.value.trim();
+        const accepted = upi ? await reviewUpi(value) : await send(value, { source: 'share' });
+        if (accepted) {
+          close();
+          return;
+        }
+        status.textContent = upi && !navigator.onLine ? 'Reconnect to review these UPI messages.'
+          : 'Could not send this text. Try again.';
+      } finally {
+        submit.disabled = false;
+        cancel.disabled = false;
+        field.readOnly = false;
+      }
+    });
+    root.append(form);
+    validate();
+    if (!shared) field.focus();
+  }
+
+  const params = new URLSearchParams(location.hash.slice(1));
+  if (params.has('share')) {
+    const text = params.getAll('share').join('\n');
+    history.replaceState(null, '', location.pathname + location.search);
+    offer(text, { shared: true });
+  }
+
+  document.addEventListener('paste', (event) => {
+    if (!event.target.matches?.('#cmd-input, [data-voice="draft"]')) return;
+    const text = event.clipboardData?.getData('text/plain')?.trim();
+    if (!text || !looksLikeUpi(text)) return;
+    event.preventDefault();
+    offer(text, { bulk: true });
   });
-  root.append(form);
-  validate();
 }

@@ -100,17 +100,6 @@
           </div>
         </div>
 
-        <div class="reply" id="reply" data-tone="idle" aria-live="polite">
-          <p class="reply-heard" id="reply-heard" hidden><span class="reply-heard-label">Suna</span> <q id="reply-heard-text"></q></p>
-          <div class="reply-main">
-            <span class="reply-icon" id="reply-icon" aria-hidden="true"></span>
-            <p class="reply-text" id="reply-text">Namaste! Udhaar, jama ya aaj ka hisaab boliye.</p>
-            <span class="speaking" aria-hidden="true"><i></i><i></i><i></i></span>
-          </div>
-          <div class="reply-meta" id="reply-meta" hidden></div>
-          <div class="reply-card" id="reply-card" hidden></div>
-          <div class="reply-actions" id="reply-actions" hidden></div>
-        </div>
       </div>
       <div id="voice-root"></div>
     </section>
@@ -206,6 +195,23 @@
   </div>
 
   <div id="voice-bubble-root"></div>
+  <section class="reply-sheet" id="reply-sheet" popover="manual" role="dialog" aria-labelledby="reply-sheet-title" hidden>
+    <header class="reply-sheet-header">
+      <h2 id="reply-sheet-title" tabindex="-1">BolDukaan ka jawab</h2>
+      <button class="btn" type="button" aria-label="Close reply">×</button>
+    </header>
+    <div class="reply" id="reply" data-tone="idle" aria-live="polite">
+      <p class="reply-heard" id="reply-heard" hidden><span class="reply-heard-label">Suna</span> <q id="reply-heard-text"></q></p>
+      <div class="reply-main">
+        <span class="reply-icon" id="reply-icon" aria-hidden="true"></span>
+        <p class="reply-text" id="reply-text"></p>
+        <span class="speaking" aria-hidden="true"><i></i><i></i><i></i></span>
+      </div>
+      <div class="reply-meta" id="reply-meta" hidden></div>
+      <div class="reply-card" id="reply-card" hidden></div>
+      <div class="reply-actions" id="reply-actions" hidden></div>
+    </div>
+  </section>
   <div class="shell-toast" id="shell-toast" role="status"></div>
 
   <dialog class="drawer view-more" id="view-more" aria-labelledby="view-more-title">
