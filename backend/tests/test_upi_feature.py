@@ -5,7 +5,7 @@ from fastapi import HTTPException, Request
 
 from app.db import Database
 from app.engine import Shop
-from app.features.upi import _InboxBody, _StatementBody, _post_inbox, _post_statement, _webhook
+from app.features.upi import _InboxBody, _StatementBody, _post_inbox, _post_statement, _qr_svg, _webhook
 from app.main import app
 
 
@@ -23,12 +23,15 @@ def test_configure_vpa_read_back_qr_pay_and_undo(counter):
     assert counter.handle("ek maggi")["status"] == "done"
     result = counter.handle("QR dikhao")
     card = result["card"]
-    assert card["type"] == "upi.qr" and card["qr"].startswith("data:image/svg+xml")
+    assert card["type"] == "upi.qr" and card["svg_url"].startswith("/api/upi/qr.svg?")
     total = counter._bill_total()
-    assert parse_qs(urlsplit(card["url"]).query) == {
+    assert parse_qs(urlsplit(card["upi_url"]).query) == {
         "pa": ["demo-store@upi"], "pn": ["Gupta General Store"],
-        "am": [f"{total // 100}.{total % 100:02d}"], "cu": ["INR"], "tn": ["Bill"],
+        "am": [f"{total // 100}.{total % 100:02d}"], "cu": ["INR"], "tn": ["Bill b1"],
     }
+    request = Request({"type": "http", "app": app})
+    svg = _qr_svg(request, amount_paise=total, note="Bill b1")
+    assert svg.media_type == "image/svg+xml" and b"<svg " in svg.body
     assert counter.handle("UPI se aa gaye")["status"] == "asked"
     assert counter._bill_total() == total
     assert counter.handle("haan")["status"] == "done"
@@ -74,6 +77,23 @@ def test_inbox_bill_payment_joins_book_reconciliation_and_void(counter):
     assert counter.handle("galat ho gaya")["status"] == "done"
     assert counter.handle("UPI milao")["card"]["statement_only"][0]["reference"] == "DEMO0005"
     assert len(counter.db.q("SELECT id FROM upi_statements")) == 1
+
+
+def test_inbox_can_choose_a_nonactive_bill_without_switching_the_counter(counter):
+    counter.handle("ek maggi")
+    total = counter._bill_total()
+    counter.handle("naya bill")
+    counter.handle("ek maggi")
+    text = f"You received ₹{total // 100}.{total % 100:02d} from Demo Payer. UPI Ref: DEMO1234"
+    received = counter.handle(text)
+    assert [action["label"] for action in received["actions"]] == ["Bill 1", "Bill 2"]
+    assert counter.handle(received["actions"][0]["send"])["status"] == "asked"
+    assert counter.handle("haan")["status"] == "done"
+    assert counter.state()["bill"]["id"] == "b2"
+    assert counter._bill_total() == total
+    assert counter.db.one("SELECT ref FROM bill_payments WHERE mode = 'upi'")["ref"] == "DEMO1234"
+    assert counter.handle("galat ho gaya")["status"] == "done"
+    assert [bill["id"] for bill in counter.state()["open_bills"]] == ["b1", "b2"]
 
 
 def test_webhook_without_key(monkeypatch):

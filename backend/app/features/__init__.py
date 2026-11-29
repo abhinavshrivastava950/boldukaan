@@ -103,6 +103,8 @@ def get(name: str) -> Feature | None:
 BUILTIN: tuple[str, ...] = (
     "supplier",
     "upi",
+    "online",
+    "score",
     "stock",
     "requests",
 )

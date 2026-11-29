@@ -87,6 +87,9 @@ def test_unknown_product_asks_price_and_is_saved(shop):
     r = say(shop, "do kurkure")
     assert r["state"]["pending"]["kind"] == "price"
     r = say(shop, "bees rupaye")
+    assert r["status"] == "asked"
+    assert r["state"]["bill"]["total"] == 0
+    r = say(shop, "haan")
     assert r["state"]["bill"]["total"] == 40
     assert shop.db.one("SELECT price_paise FROM products WHERE name = 'Kurkure'")["price_paise"] == 2000
 

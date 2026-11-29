@@ -1,0 +1,100 @@
+@import url("../styles.css");
+
+.public-page main {
+  width: min(100% - 2rem, 42rem);
+  margin: 2rem auto;
+}
+
+.public-heading,
+.public-section {
+  margin-block-end: 1rem;
+  padding: clamp(1rem, 4vw, 1.75rem);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+}
+
+.public-heading p,
+.public-item small {
+  color: var(--ink-2);
+}
+
+.public-heading h1 {
+  font: 700 clamp(1.75rem, 7vw, 2.75rem)/1.1 var(--font-display);
+  overflow-wrap: anywhere;
+}
+
+.public-heading .public-balance {
+  color: var(--green-deep);
+  font-size: 1.25rem;
+  font-weight: 700;
+  margin-block-start: .5rem;
+}
+
+.public-section h2 {
+  font-size: 1.15rem;
+  margin-block-end: .55rem;
+}
+
+.public-item {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: .7rem;
+  padding: .72rem 0;
+  border-block-end: 1px solid var(--line);
+  cursor: pointer;
+}
+
+.public-item small,
+.public-qr {
+  display: block;
+}
+
+.public-item input {
+  width: 1rem;
+  height: 1rem;
+  accent-color: var(--green);
+}
+
+.public-qr {
+  margin-block: .55rem;
+  width: 10rem;
+  height: auto;
+}
+
+.public-button {
+  display: inline-block;
+  margin-block-start: .8rem;
+  padding: .6rem .95rem;
+  font: inherit;
+  font-weight: 650;
+  text-decoration: none;
+  color: var(--card);
+  background: var(--green-deep);
+  border: 0;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.public-table {
+  overflow-x: auto;
+}
+
+.public-table table {
+  width: 100%;
+  border-collapse: collapse;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.public-table :is(th, td) {
+  padding: .65rem .45rem;
+  border-block-end: 1px solid var(--line);
+  text-align: start;
+}
+
+.public-table :is(th, td):nth-last-child(-n+2) {
+  text-align: end;
+}
