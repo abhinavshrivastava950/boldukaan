@@ -76,9 +76,11 @@ def test_drawer_reconciliation_traces_and_undo(db):
         galla.register_cash(db, 1, NOW, "count", None)
     db.run("INSERT INTO bills VALUES (1,1,NULL,'closed',70000,NULL,?,NULL)", (iso(EARLIER),))
     db.run("INSERT INTO bill_payments VALUES (1,1,1,'cash',60000,NULL), (2,1,1,'upi',10000,NULL)")
-    db.run("INSERT INTO ledger VALUES (1,1,1,'payment',10000,-10000,'cash',NULL,'',NULL,0,?)",
+    db.run("INSERT INTO ledger (id,shop_id,customer_id,type,amount_paise,delta_paise,pay_mode,created_at)"
+           " VALUES (1,1,1,'payment',10000,-10000,'cash',?)",
            (iso(EARLIER),))
-    db.run("INSERT INTO ledger VALUES (2,1,1,'payment',1000,-1000,'upi',NULL,'',NULL,0,?)",
+    db.run("INSERT INTO ledger (id,shop_id,customer_id,type,amount_paise,delta_paise,pay_mode,created_at)"
+           " VALUES (2,1,1,'payment',1000,-1000,'upi',?)",
            (iso(EARLIER),))
     count = galla.register_cash(db, 1, NOW, "count", 90000)
     report = galla.drawer_report(db, 1, NOW)
@@ -108,8 +110,10 @@ def test_daily_summary_and_void_bill_trace(db):
     db.run("""INSERT INTO bill_payments (shop_id,bill_id,mode,amount_paise)
         VALUES (1,1,'cash',20000),(1,1,'upi',15000),(1,1,'udhaar',15000),(2,2,'cash',50000)""")
     db.run("INSERT INTO bill_items VALUES (1,1,1,1,2,25000,50000)")
-    db.run("INSERT INTO ledger VALUES (1,1,1,'credit',15000,15000,'udhaar',1,'',NULL,0,?)", (iso(EARLIER),))
-    db.run("INSERT INTO ledger VALUES (2,1,1,'payment',5000,-5000,'upi',NULL,'',NULL,0,?)", (iso(EARLIER),))
+    db.run("INSERT INTO ledger (id,shop_id,customer_id,type,amount_paise,delta_paise,pay_mode,bill_id,created_at)"
+           " VALUES (1,1,1,'credit',15000,15000,'udhaar',1,?)", (iso(EARLIER),))
+    db.run("INSERT INTO ledger (id,shop_id,customer_id,type,amount_paise,delta_paise,pay_mode,created_at)"
+           " VALUES (2,1,1,'payment',5000,-5000,'upi',?)", (iso(EARLIER),))
     db.run("""INSERT INTO stock_movements (shop_id,product_id,type,qty,ref_type,ref_id,created_at)
         VALUES (1,1,'sale',-2,'bill',1,?)""", (iso(EARLIER),))
     expense = expenses.record_expense(db, 1, EARLIER, "transport", 10000, "cash")
@@ -131,7 +135,8 @@ def test_daily_summary_and_void_bill_trace(db):
     db.run("UPDATE products SET cost_paise = NULL WHERE id = 1")
     assert insights.day_summary(db, 1, NOW)["gross_profit_paise"] is None
     db.run("UPDATE bills SET status = 'void', voided_at = ? WHERE id = 1", (iso(NOW),))
-    db.run("INSERT INTO ledger VALUES (3,1,1,'reversal',15000,-15000,NULL,NULL,'',1,0,?)", (iso(NOW),))
+    db.run("INSERT INTO ledger (id,shop_id,customer_id,type,amount_paise,delta_paise,reverses_id,created_at)"
+           " VALUES (3,1,1,'reversal',15000,-15000,1,?)", (iso(NOW),))
     db.run("""INSERT INTO stock_movements (shop_id,product_id,type,qty,ref_type,ref_id,created_at)
         VALUES (1,1,'reversal',2,'bill',1,?)""", (iso(NOW),))
     trace = insights.bill_trace(db, 1, 1)

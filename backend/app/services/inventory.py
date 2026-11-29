@@ -90,7 +90,7 @@ def move(ctx: Ctx, product_id: int, kind: str, qty: float, *, ref_type: str | No
     )
     ctx.db.run("UPDATE products SET stock = ? WHERE shop_id = ? AND id = ?", (new_stock, ctx.shop_id, product_id))
     ctx.shop.emit("stock_changed", product_id=product_id, qty=qty, type=kind, ref_type=ref_type, ref_id=ref_id,
-                  movement_id=movement_id)
+                  movement_id=movement_id, bill_id=ref_id if ref_type == "bill" else None)
     return {"id": movement_id, "shop_id": ctx.shop_id, "product_id": product_id, "type": kind, "qty": qty,
             "ref_type": ref_type, "ref_id": ref_id, "stock": new_stock, "note": note, "created_at": created_at}
 
@@ -100,7 +100,7 @@ def reverse(ctx: Ctx, movement_id: int) -> None:
         "SELECT product_id, qty FROM stock_movements WHERE shop_id = ? AND id = ? AND type IN ('stock_in', 'adjust')",
         (ctx.shop_id, movement_id))
     if row and not ctx.db.one(
-        "SELECT id FROM stock_movements WHERE shop_id = ? AND ref_type = 'movement' AND ref_id = ?"
+        "SELECT id FROM stock_movements WHERE shop_id = ? AND ref_type IN ('movement', 'stock_movement') AND ref_id = ?"
         " AND type = 'reversal'", (ctx.shop_id, movement_id),
     ):
-        move(ctx, row["product_id"], "reversal", -row["qty"], ref_type="movement", ref_id=movement_id)
+        move(ctx, row["product_id"], "reversal", -row["qty"], ref_type="stock_movement", ref_id=movement_id)

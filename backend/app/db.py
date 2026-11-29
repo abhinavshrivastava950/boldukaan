@@ -100,6 +100,7 @@ CREATE TABLE IF NOT EXISTS ledger (
     amount_paise INTEGER NOT NULL CHECK (typeof(amount_paise) = 'integer' AND amount_paise > 0),
     delta_paise INTEGER NOT NULL CHECK (typeof(delta_paise) = 'integer'),
     pay_mode TEXT CHECK (pay_mode IS NULL OR pay_mode IN ('cash', 'upi', 'udhaar')),
+    ref TEXT,
     bill_id INTEGER,
     note TEXT NOT NULL DEFAULT '',
     reverses_id INTEGER,
@@ -209,7 +210,10 @@ class Database:
             if version_number < SCHEMA_VERSION and tables:
                 for table in tables:
                     self.run(f"DROP TABLE {_identifier(table)}")
-            for schema in [SCHEMA, *feature_schemas]:
+            self._apply_schema(SCHEMA)
+            if not any(column["name"] == "ref" for column in self.q("PRAGMA table_info(ledger)")):
+                self.run("ALTER TABLE ledger ADD COLUMN ref TEXT")
+            for schema in feature_schemas:
                 self._apply_schema(schema)
             self.run("INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?)", (SCHEMA_VERSION,))
 

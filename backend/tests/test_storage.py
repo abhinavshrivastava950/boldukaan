@@ -81,3 +81,19 @@ def test_money_formats_exact_paise():
     assert to_paise("1.005") == 101
     assert money(12345678) == "₹1,23,456.78"
     assert money_say(-105) == "माइनस 1 रुपये 5 पैसे"
+
+
+def test_adds_ledger_references_to_an_existing_v2_database(tmp_path):
+    path = tmp_path / "pre-reference.db"
+    first = Shop(Database(path))
+    cid = first.customers()[0]["id"]
+    balance = first.balance(cid)
+    first.db.run("ALTER TABLE ledger DROP COLUMN ref")
+    first.db.conn.close()
+
+    second = Shop(Database(path))
+    assert second.balance(cid) == balance
+    entry_id = second.record_payment(cid, 1234, "upi", "Payment received", ref="DEMO1234")
+    assert second.db.one("SELECT ref FROM ledger WHERE shop_id = 1 AND id = ?", (entry_id,))[0] == "DEMO1234"
+    assert second.balance(cid) == balance - 1234
+    second.db.conn.close()

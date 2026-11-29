@@ -56,11 +56,28 @@ def test_inbox_choices_confirm_duplicate_reference_and_undo(counter):
     assert counter.balance(first) == before
     assert counter.handle("haan")["status"] == "done"
     assert counter.balance(first) == before - 15001
+    payment = counter.db.one(
+        "SELECT l.ref, m.ledger_id FROM ledger l JOIN upi_inbox_matches m ON m.shop_id = l.shop_id AND m.ledger_id = l.id"
+        " WHERE l.shop_id = ? AND l.customer_id = ? ORDER BY l.id DESC", (counter.shop_id, first))
+    assert payment["ref"] == "DEMO0001"
     assert _post_inbox(request, body, None)["status"] == "done"
     assert len(counter.state()["features"]["upi"]["inbox"]) == 1
     assert counter.handle("galat ho gaya")["status"] == "done"
     assert counter.balance(first) == before
     assert counter.state()["features"]["upi"]["inbox"][0]["matched"] is False
+
+
+def test_confirmed_paid_bill_validates_total_and_closes_the_requested_bill(counter):
+    first = counter.handle("ek Maggi")["state"]["bill"]["id"]
+    counter.handle("naya bill")
+    second = counter.handle("do Maggi")["state"]["bill"]["id"]
+    assert counter.close_confirmed_paid_bill("upi", first, 1401, ref="DEMO0020").status == "failed"
+    assert counter.close_confirmed_paid_bill("upi", first, 1400, ref="DEMO0020").status == "done"
+    assert counter.close_confirmed_paid_bill("upi", first, 1400, ref="DEMO0020").status == "failed"
+    assert counter.state()["bills"]["active"] == second
+    row = counter.db.one("SELECT amount_paise FROM bill_payments WHERE shop_id = ? AND ref = ?",
+                         (counter.shop_id, "DEMO0020"))
+    assert row["amount_paise"] == 1400
 
 
 def test_pasted_text_cannot_add_items_and_qr_known_missing_id(counter):

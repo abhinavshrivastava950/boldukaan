@@ -602,6 +602,18 @@ class Shop:
             raise InvalidRecord("unknown ledger entry type")
         return self._run_action(action)
 
+    def record_confirmed_payment(self, customer_id: int, amount_paise: int, pay_mode: str,
+                                 note: str, ref: str | None = None) -> int:
+        """Record a payment after read-back and return its durable ledger ID."""
+        with self.db.lock, self.db.transaction():
+            customer = self.customer(customer_id)
+            entry_id = credit.record(self.ctx, customer_id, "payment", amount_paise, note, pay_mode=pay_mode, ref=ref)
+            self.push_undo({"type": "ledger", "ledger_id": entry_id,
+                            "label": f"{money(amount_paise)} jama ({customer['name']})"})
+            return entry_id
+
+    record_payment = record_confirmed_payment
+
     def _add_confirm_notes(self, action: dict, text: str, say: str) -> tuple[str, str]:
         for feature in features.FEATURES:
             for note, note_hi in feature.confirm_notes(self.ctx, action):
@@ -643,9 +655,8 @@ class Shop:
                          highlight={"type": "customer", "id": cid})
         if kind == "payment":
             amt = action["amount_paise"]
-            lid = credit.record(self.ctx, cid, "payment", amt, action.get("note") or "Paise jama",
-                                pay_mode=action.get("pay_mode"))
-            self.push_undo({"type": "ledger", "ledger_id": lid, "label": f"{money(amt)} jama ({c['name']})"})
+            self.record_confirmed_payment(cid, amt, action.get("pay_mode") or "cash",
+                                          action.get("note") or "Paise jama", action.get("ref"))
             bal = self.balance(cid)
             if bal > 0:
                 tail, tail_hi = f"Ab {money(bal)} baaki.", f"अब {money_say(bal)} बाकी है।"
@@ -968,13 +979,29 @@ class Shop:
                          f"बिल {money_say(total)} का है। कितने पैसे मिले?", "ask", status="asked")
         return self._start_checkout(p, "paid_bill", [_payment(p.pay_mode or "cash", total)], total)
 
-    def close_confirmed_paid_bill(self, mode: str, bill_id: str, total_paise: int) -> Reply:
+    def close_bill(self, bill_id_or_active: str | None = None, *, payments: list[dict]) -> int:
+        """Close an already reviewed open bill and return its durable bill ID."""
+        with self.db.lock, self.db.transaction():
+            session = self._session()
+            bid = session["active"] if bill_id_or_active in (None, "active") else bill_id_or_active
+            if bid not in session["bills"]:
+                raise MissingRecord("open bill not found")
+            bill = session["bills"][bid]
+            lines = [(self.product(line["product_id"]), line["qty"]) for line in bill["lines"]]
+            return self._close_open_bill(session, bill, lines, bill["customer_id"], payments)
+
+    def close_confirmed_paid_bill(self, mode: str, bill_id: str, total_paise: int,
+                                  ref: str | None = None) -> Reply:
         """Close a cash or UPI bill after the caller completed its read-back."""
         if mode not in {"cash", "upi"}:
             raise InvalidRecord("a paid bill uses cash or UPI")
-        return self._finish_checkout({"type": "paid_bill", "open_bill_id": bill_id,
-                                      "payments": [_payment(mode, total_paise)],
-                                      "customer_id": self._bill()["customer_id"]})
+        with self.db.lock, self.db.transaction():
+            bill = self._session()["bills"].get(bill_id)
+            if (not bill or not bill["lines"] or type(total_paise) is not int
+                    or sum(line["line_paise"] for line in self.bill_lines(bill)) != total_paise):
+                return self._changed_bill_reply()
+            self.close_bill(bill_id, payments=[dict(_payment(mode, total_paise), ref=ref)])
+        return self._paid_bill_reply(total_paise)
 
     def _do_checkout_split(self, p: Parse) -> Reply:
         total = self._bill_total()
@@ -1073,22 +1100,9 @@ class Shop:
         payments = _checkout_payments(action)
         total = sales.total_for(lines)
         if bill["id"] != action.get("open_bill_id", bill["id"]) or total != sum(part["amount_paise"] for part in payments):
-            return Reply("Bill badal gaya. Paise phir se batayein.", "बिल बदल गया। पैसे फिर से बताइए।",
-                         "warn", status="failed")
+            return self._changed_bill_reply()
         cid = self._with_new_customer(action).get("customer_id")
-        label = self.customer(cid)["name"] if cid else bill["label"]
-        bill_id = sales.close(self.ctx, lines, cid, payments, label=label)
-        index = session["order"].index(bill["id"])
-        session["order"].remove(bill["id"])
-        del session["bills"][bill["id"]]
-        blank = None
-        if session["order"]:
-            session["active"] = session["order"][min(index, len(session["order"]) - 1)]
-        else:
-            blank = self._new_open_bill(session)["id"]
-        self._save_session(session)
-        self.push_undo({"type": "bill", "bill_id": bill_id, "has_udhaar": bool(action.get("amount_paise")),
-                        "bill": bill, "order_index": index, "auto_blank": blank, "label": f"{money(total)} bill"})
+        self._close_open_bill(session, bill, lines, cid, payments)
         if action.get("amount_paise"):
             customer = self.customer(cid)
             balance = self.balance(cid)
@@ -1100,6 +1114,32 @@ class Shop:
             return Reply(f"{text} Ab kul {money(balance)} baaki.",
                          f"{say} {customer['name_hi']} का अब कुल {money_say(balance)} बाकी है।",
                          highlight={"type": "customer", "id": cid})
+        return self._paid_bill_reply(total)
+
+    def _close_open_bill(self, session: dict, bill: dict, lines: list[tuple[dict, float]],
+                         cid: int | None, payments: list[dict]) -> int:
+        label = self.customer(cid)["name"] if cid else bill["label"]
+        bill_id = sales.close(self.ctx, lines, cid, payments, label=label)
+        index = session["order"].index(bill["id"])
+        session["order"].remove(bill["id"])
+        del session["bills"][bill["id"]]
+        blank = None
+        if not session["order"]:
+            blank = self._new_open_bill(session)["id"]
+        elif session["active"] == bill["id"]:
+            session["active"] = session["order"][min(index, len(session["order"]) - 1)]
+        self._save_session(session)
+        total = sum(part["amount_paise"] for part in payments)
+        self.push_undo({"type": "bill", "bill_id": bill_id,
+                        "has_udhaar": any(part["mode"] == "udhaar" for part in payments),
+                        "bill": bill, "order_index": index, "auto_blank": blank, "label": f"{money(total)} bill"})
+        return bill_id
+
+    def _changed_bill_reply(self) -> Reply:
+        return Reply("Bill badal gaya. Paise phir se batayein.", "बिल बदल गया। पैसे फिर से बताइए।",
+                     "warn", status="failed")
+
+    def _paid_bill_reply(self, total: int) -> Reply:
         return Reply(f"{money(total)} ka bill band.", f"{money_say(total)} का बिल बंद।",
                      highlight={"type": "today"})
 

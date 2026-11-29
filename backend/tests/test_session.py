@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from app import features
@@ -94,8 +96,6 @@ def test_line_warning_and_core_events_run_in_the_transaction(monkeypatch):
                 return (f"Maggi {qty:g} check karein.", "मैगी देख लीजिए।")
 
         def on_event(self, ctx, event, data):
-            import json
-
             assert ctx.db.conn.in_transaction
             ctx.db.run("INSERT INTO observer_event VALUES (?, ?, ?)", (ctx.shop_id, event, json.dumps(data)))
 
@@ -112,6 +112,19 @@ def test_line_warning_and_core_events_run_in_the_transaction(monkeypatch):
     shop.handle("galat ho gaya")
     shop.handle("Ramesh ne 20 UPI se diye")
     shop.handle("haan")
-    events = [row["name"] for row in shop.db.q("SELECT name FROM observer_event WHERE shop_id = 1 ORDER BY rowid")]
-    assert events == ["stock_changed", "stock_changed", "credit_written", "bill_closed",
+    events = {}
+    names = []
+    for row in shop.db.q("SELECT name, payload FROM observer_event WHERE shop_id = 1 ORDER BY rowid"):
+        names.append(row["name"])
+        events.setdefault(row["name"], []).append(json.loads(row["payload"]))
+    assert names == ["stock_changed", "stock_changed", "credit_written", "bill_closed",
                       "stock_changed", "stock_changed", "bill_voided", "payment_recorded"]
+    closed = events["bill_closed"][0]
+    voided = events["bill_voided"][0]
+    assert closed["bill_id"] == voided["bill_id"]
+    assert closed["ledger_id"] == events["credit_written"][0]["ledger_id"]
+    assert closed["movement_ids"] == [event["movement_id"] for event in events["stock_changed"][:2]]
+    assert voided["movement_ids"] == [event["movement_id"] for event in events["stock_changed"][2:]]
+    assert all(event["bill_id"] == closed["bill_id"] for event in events["stock_changed"])
+    assert shop.db.one("SELECT reverses_id FROM ledger WHERE shop_id = 1 AND id = ?",
+                       (voided["ledger_ids"][0],))[0] == closed["ledger_id"]
