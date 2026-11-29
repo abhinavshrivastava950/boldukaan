@@ -14,7 +14,7 @@ from pathlib import Path
 
 from .db import Database
 from .engine import Shop
-from .lang.parse import Matcher, parse
+from .lang.parse import Matcher
 
 DEFAULT = Path(__file__).resolve().parents[1] / "tests" / "phrases.tsv"
 
@@ -35,7 +35,7 @@ def _fmt_qty(q: float) -> str:
 
 
 def check(shop: Shop, matcher: Matcher, case: dict) -> tuple[bool, str]:
-    p = parse(case["phrase"], matcher)
+    p = shop.parse_command(case["phrase"], matcher)
     problems = []
     if p.intent != case["intent"]:
         problems.append(f"intent {p.intent} (want {case['intent']})")

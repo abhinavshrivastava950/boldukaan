@@ -1,0 +1,540 @@
+import { api, endpoints } from './api.js';
+import { renderCounter } from './counter.js';
+import { renderKhata, wireKhata } from './khata.js';
+import { renderCard } from './registry.js';
+import { createScreen } from './screen.js';
+import { prefs, ui } from './state.js';
+import { $, desktop, errorText, finePointer, h, icon, langOf, replay, safeUrl, scrollBehavior, setLang } from './ui.js';
+import { mountVoice, Speaker } from './voice/index.js';
+import './features/index.js';
+
+// Example phrases, sent exactly as a shopkeeper would say them.
+const EXAMPLES = [
+  'do kilo aata, ek Surf aur aadha kilo cheeni',
+  'aur ek Maggi',
+  'Ramesh ke khaate mein daal do',
+  'Ramesh ka kitna baaki hai',
+  'Ramesh ne 200 diye',
+  'Ramesh ko reminder bhej do',
+  'Sunil ko 300 udhaar likho', // two Sunils: shows the "which one?" question
+  'aaj kitni sale hui',
+  'galat ho gaya',
+  'दो किलो चीनी और एक मैगी',
+  'paise mil gaye',
+  'kya kya bol sakte hain',
+];
+
+const STATUS = {
+  idle: 'Tap the mic or hold Space, then speak',
+  idleTouch: 'Tap the mic and speak',
+  pending: 'Jawab boliye, ya button dabaiye',
+  listening: 'Listening… boliye',
+  thinking: 'Samajh raha hoon…',
+  noVoice: 'Voice needs Chrome or Edge — you can type below',
+  insecure: 'Voice needs localhost or https — you can type below',
+};
+
+const VOICE_ERRORS = {
+  'no-speech': 'Kuch suna nahi. Mic ke paas phir se boliye.',
+  'audio-capture': 'Mic nahi mila. Mic lagakar phir try karein.',
+  'not-allowed': 'Mic ki permission chahiye. Address bar se allow karein, ya type karein.',
+  'service-not-allowed': 'Mic ki permission chahiye. Address bar se allow karein, ya type karein.',
+  network: 'Speech service tak nahi pahunch paaye. Neeche type kar sakte hain.',
+  'language-not-supported': 'Yeh bhasha is browser mein nahi chalti. English try karein.',
+  'start-failed': 'Mic shuru nahi ho paaya. Ek baar phir dabaiye.',
+  default: 'Awaaz samajh nahi aayi. Phir se boliye.',
+};
+
+// The server takes commands up to this length. Speech can run past it.
+const MAX_COMMAND_CHARS = 500;
+const TOO_LONG = {
+  text: 'Bahut lamba hai — chhota karke boliye.',
+  say: 'बहुत लंबा है, छोटा करके बोलिए।',
+};
+
+const TONES = {
+  idle: { icon: 'wave' },
+  busy: { icon: 'wave' },
+  ok: { icon: 'check' },
+  ask: { icon: 'ask', label: 'Question' },
+  warn: { icon: 'warn', label: 'Note' },
+  error: { icon: 'error', label: 'Problem' },
+};
+
+const els = {
+  topbar: $('.topbar'),
+  shopName: $('#shop-name'),
+  muteBtn: $('#mute-btn'),
+  infoBtn: $('#info-btn'),
+  infoPop: $('#info-pop'),
+  configList: $('#config-list'),
+  resetBtn: $('#reset-btn'),
+
+  console: $('#console'),
+  reply: $('#reply'),
+  replyHeard: $('#reply-heard'),
+  replyHeardText: $('#reply-heard-text'),
+  replyIcon: $('#reply-icon'),
+  replyText: $('#reply-text'),
+  replyMeta: $('#reply-meta'),
+  replyCard: $('#reply-card'),
+  replyActions: $('#reply-actions'),
+
+  dock: $('#dock'),
+  mic: $('#mic'),
+  voiceStatus: $('#voice-status'),
+  transcript: $('#voice-transcript'),
+  composer: $('#composer'),
+  input: $('#cmd-input'),
+  sendBtn: $('#send-btn'),
+  chips: $('#chips'),
+  drawer: $('#drawer'),
+  toast: $('#shell-toast'),
+};
+
+let thinkingTimer = 0;
+let noticeTimer = 0;
+let toastTimer = 0;
+let settingsCard;
+
+const speaker = new Speaker();
+speaker.muted = prefs.get('muted', '0') === '1';
+speaker.onSpeakingChange = (speaking) => els.reply.toggleAttribute('data-speaking', speaking);
+
+export const ctx = {
+  send: sendCommand,
+  api,
+  speak: (say) => speaker.speak(say),
+  navigate: (id) => screen.navigate(id),
+  toast,
+  state: () => ui.state,
+};
+const screen = createScreen(ctx, renderSettings);
+const voice = mountVoice({ ...ctx, busy: () => ui.busy, commandField: () => els.input }, {
+  speaker,
+  language: prefs.get('voice.language', ui.lang),
+  canUseSpace: () => !els.drawer.open && !isPopoverOpen(),
+  onListening(listening) {
+    els.mic.setAttribute('aria-pressed', String(listening));
+    document.body.toggleAttribute('data-listening', listening);
+    if (listening) clearVoiceNotice();
+    else if (!ui.busy) showTranscript('');
+    updateVoiceStatus();
+  },
+  onTranscript: showTranscript,
+  onError: (code) => showVoiceNotice(VOICE_ERRORS[code] ?? VOICE_ERRORS.default),
+});
+
+/** Send one command and redraw from the reply. Resolves true on success. */
+async function sendCommand(text, { source = 'text', language = voice.language, id } = {}) {
+  const phrase = text.trim();
+  if (!phrase || ui.busy) return false;
+
+  speaker.cancel();
+  if (source !== 'voice') voice.pause();
+  if (phrase.length > MAX_COMMAND_CHARS) {
+    paintTooLong(phrase);
+    return false;
+  }
+  setBusy(true);
+  // Show "thinking" only if the server takes a moment, so quick replies don't flicker.
+  thinkingTimer = setTimeout(() => paintThinking(phrase), 180);
+
+  try {
+    const result = await endpoints.command(phrase, { source, language, id });
+    clearTimeout(thinkingTimer);
+    applyState(result.state, result.reply?.highlight ?? result.highlight);
+    paintResult(result, source);
+    const reply = result.reply;
+    const english = speaker.voice?.lang.startsWith('en') || (!speaker.voice && language.startsWith('en'));
+    speaker.speak(english ? reply?.text : (reply?.say || reply?.text));
+    return true;
+  } catch (error) {
+    clearTimeout(thinkingTimer);
+    // 422 means the server could not take this text as a command (in practice: too long).
+    if (error.status === 422) paintTooLong(phrase);
+    else paintReply({ tone: 'error', heard: phrase, text: `Server se jawab nahi aaya. ${errorText(error)}` });
+    return false;
+  } finally {
+    setBusy(false);
+    voice.onIdle();
+    showTranscript('');
+    revealReply();
+  }
+}
+
+function paintTooLong(phrase) {
+  const heard = phrase.length > 140 ? `${phrase.slice(0, 140)}…` : phrase;
+  paintReply({ tone: 'warn', heard, text: TOO_LONG.text });
+  speaker.speak(TOO_LONG.say);
+}
+
+function setBusy(busy) {
+  ui.busy = busy;
+  document.body.toggleAttribute('data-busy', busy);
+  els.reply.setAttribute('aria-busy', String(busy));
+  els.sendBtn.setAttribute('aria-disabled', String(busy));
+  updateVoiceStatus();
+}
+
+async function loadEverything() {
+  const [state, config] = await Promise.allSettled([endpoints.state(), endpoints.config()]);
+  if (config.status === 'fulfilled') {
+    ui.config = config.value;
+    voice.setLanguages(ui.config.languages);
+  }
+
+  if (state.status === 'fulfilled') {
+    ui.state = null; // a first paint: nothing flashes as "new"
+    applyState(state.value);
+    paintWelcome();
+  } else {
+    paintReply({
+      tone: 'error',
+      text: `Server se connect nahi ho paaya. ${errorText(state.reason)}`,
+      buttons: [{ label: 'Phir try karein', run: loadEverything }],
+    });
+  }
+  renderConfig();
+}
+
+async function resetDemo() {
+  if (ui.busy) return;
+  const ok = window.confirm('Reset the demo? Bills, udhaar and activity go back to the starting data.');
+  if (!ok) return;
+
+  speaker.cancel();
+  voice.abort();
+  setBusy(true);
+  try {
+    const state = await endpoints.reset();
+    ui.state = null;
+    applyState(state);
+    paintWelcome();
+    hidePopover();
+  } catch (error) {
+    paintReply({ tone: 'error', text: `Reset nahi ho paaya. ${errorText(error)}` });
+  } finally {
+    setBusy(false);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Reply area                                                         */
+/* ------------------------------------------------------------------ */
+
+/** Draw the reply area: what was heard, the answer, and any buttons. */
+function paintReply({ tone = 'idle', heard = '', text = '', intent = '', confidence = null, buttons = [], choose = false, link = null, card = null }) {
+  const { reply } = els;
+  reply.dataset.tone = TONES[tone] ? tone : 'ok';
+
+  els.replyHeard.hidden = !heard;
+  els.replyHeardText.textContent = heard;
+  setLang(els.replyHeardText, heard);
+
+  els.replyIcon.replaceChildren(icon(TONES[tone]?.icon ?? 'check'));
+  els.replyText.classList.remove('thinking');
+  const label = TONES[tone]?.label;
+  els.replyText.replaceChildren(label ? h('span', { class: 'sr-only' }, `${label}: `) : '', text);
+  setLang(els.replyText, text);
+  let cardNode;
+  try {
+    cardNode = renderCard(card, ctx);
+  } catch (error) {
+    console.error(`Could not render reply card ${card?.type}`, error);
+  }
+  const hasCard = cardNode instanceof HTMLElement;
+  els.replyText.classList.toggle('sr-only', hasCard);
+  els.replyCard.replaceChildren(...(hasCard ? [cardNode] : []));
+  els.replyCard.hidden = !hasCard;
+
+  const meta = [];
+  if (intent) meta.push(h('code', { class: 'intent', title: 'What BolDukaan understood' }, intent));
+  if (intent && typeof confidence === 'number') meta.push(confidenceMeter(confidence));
+  els.replyMeta.replaceChildren(...meta);
+  els.replyMeta.hidden = meta.length === 0;
+
+  // When choosing between people, no option is pushed as the default.
+  const controls = buttons.map((action, index) => actionButton(action, index === 0 && !choose));
+  const href = link && safeUrl(link.url);
+  if (href) {
+    // A real link opened by the click itself, so popup blockers leave it alone.
+    controls.push(h('a', { class: 'reply-link', href, target: '_blank', rel: 'noopener noreferrer' }, icon('chat'), link.label || 'Open'));
+  }
+  els.replyActions.replaceChildren(...controls);
+  els.replyActions.hidden = controls.length === 0;
+
+  replay(reply, 'is-fresh');
+}
+
+function paintResult(result, source) {
+  const pending = ui.state?.pending;
+  paintReply({
+    tone: result.reply?.tone ?? (result.ok ? 'ok' : 'error'),
+    heard: result.heard,
+    text: result.reply?.text ?? '',
+    intent: result.intent,
+    confidence: result.confidence,
+    // The reply's own buttons, plus any open question's options not already shown.
+    buttons: mergeButtons(result.reply?.actions ?? result.actions, pending?.options),
+    choose: pending?.kind === 'choose',
+    link: result.reply?.link ?? result.link,
+    card: result.reply?.card,
+  });
+  if (source === 'flow') {
+    els.replyMeta.append(h('span', { class: 'pill voice-flow-chip' }, 'Wispr Flow dictation'));
+    els.replyMeta.hidden = false;
+  }
+}
+
+function paintThinking(phrase) {
+  paintReply({ tone: 'busy', heard: phrase, text: 'Samajh raha hoon' });
+  els.replyText.classList.add('thinking');
+}
+
+function paintWelcome() {
+  const pending = ui.state?.pending;
+  if (pending) {
+    paintReply({
+      tone: 'ask',
+      text: pending.prompt,
+      buttons: pending.options ?? [],
+      choose: pending.kind === 'choose',
+    });
+    return;
+  }
+  const owner = (ui.state?.shop?.owner ?? '').split(/\s+/)[0];
+  paintReply({ tone: 'idle', text: `Namaste${owner ? ` ${owner} ji` : ''}! Saamaan boliye, bill apne aap banega.` });
+}
+
+function mergeButtons(actions = [], options = []) {
+  const buttons = [...actions];
+  for (const option of options) {
+    if (!buttons.some((button) => button.send === option.send)) buttons.push(option);
+  }
+  return buttons;
+}
+
+function actionButton(action, primary) {
+  return h(
+    'button',
+    {
+      type: 'button',
+      class: primary ? 'action action--primary' : 'action',
+      lang: langOf(action.label),
+      onclick: () => (action.run ? action.run() : ctx.send(action.send, { source: 'button' })),
+    },
+    action.label,
+  );
+}
+
+function confidenceMeter(value) {
+  const pct = Math.round(Math.min(Math.max(value, 0), 1) * 100);
+  const level = pct >= 80 ? 'high' : pct >= 55 ? 'mid' : 'low';
+  return h(
+    'span',
+    { class: 'conf', dataset: { level }, title: 'How sure BolDukaan was about what you meant' },
+    h('span', { class: 'conf-bar', 'aria-hidden': 'true' }, h('span', { style: `--v: ${pct}%` })),
+    h('span', { class: 'num' }, `${pct}% sure`),
+  );
+}
+
+/**
+ * After a command, bring the reply back into view if the page has scrolled
+ * away from it. It lands below the sticky header (see .card scroll-margin-top).
+ */
+function revealReply() {
+  let away;
+  if (desktop.matches) {
+    // Only when the reply is fully out of sight (e.g. Space pressed while reading
+    // the khata), so someone who scrolled a little to see the total isn't pulled back.
+    const text = (els.replyCard.hidden ? els.replyText : els.replyCard).getBoundingClientRect();
+    away = text.bottom <= els.topbar.getBoundingClientRect().bottom || text.top >= window.innerHeight;
+  } else {
+    // Phones: the reply sits at the top of the page, above the bill.
+    const top = els.console.getBoundingClientRect().top;
+    away = top < 0 || top > window.innerHeight * 0.5;
+  }
+  if (away) els.console.scrollIntoView({ block: 'start', behavior: scrollBehavior() });
+}
+
+function showTranscript(text, state = 'final') {
+  els.transcript.textContent = text;
+  els.transcript.dataset.state = state;
+  setLang(els.transcript, text);
+}
+
+function updateVoiceStatus() {
+  if (noticeTimer) return; // a voice error is still showing
+  let text;
+  let tone = 'idle';
+  if (!voice.supported) [text, tone] = [STATUS.noVoice, 'warn'];
+  else if (!window.isSecureContext) [text, tone] = [STATUS.insecure, 'warn'];
+  else if (voice.listening) [text, tone] = [STATUS.listening, 'listening'];
+  else if (ui.busy) text = STATUS.thinking;
+  else if (ui.state?.pending) text = STATUS.pending;
+  else text = finePointer.matches ? STATUS.idle : STATUS.idleTouch;
+
+  els.voiceStatus.textContent = text;
+  els.voiceStatus.dataset.tone = tone;
+}
+
+function showVoiceNotice(message) {
+  clearTimeout(noticeTimer);
+  els.voiceStatus.textContent = message;
+  els.voiceStatus.dataset.tone = 'warn';
+  noticeTimer = setTimeout(() => {
+    noticeTimer = 0;
+    updateVoiceStatus();
+  }, 6000);
+}
+
+function clearVoiceNotice() {
+  clearTimeout(noticeTimer);
+  noticeTimer = 0;
+}
+
+function setMuted(muted) {
+  speaker.muted = muted;
+  if (muted) speaker.cancel();
+  prefs.set('muted', muted ? '1' : '0');
+  const label = muted ? 'Unmute spoken replies' : 'Mute spoken replies';
+  els.muteBtn.setAttribute('aria-pressed', String(muted));
+  els.muteBtn.setAttribute('aria-label', label);
+  els.muteBtn.title = label;
+}
+
+function applyState(state, highlight = null) {
+  if (!state) return;
+  const firstPaint = !ui.state;
+  ui.state = state;
+
+  renderShop(state.shop);
+  renderCounter(state, highlight, firstPaint);
+  renderKhata(state.khata, highlight?.type === 'customer' ? highlight.id : null, ctx);
+  screen.render();
+  updateVoiceStatus();
+}
+
+function renderShop(shop) {
+  if (!shop?.name) return;
+  els.shopName.textContent = shop.name;
+  document.title = `BolDukaan · ${shop.name}`;
+}
+
+const popoverSupported = Object.prototype.hasOwnProperty.call(HTMLElement.prototype, 'popover');
+
+function isPopoverOpen() {
+  return popoverSupported ? els.infoPop.matches(':popover-open') : !els.infoPop.hidden;
+}
+
+function hidePopover() {
+  if (popoverSupported) els.infoPop.hidePopover();
+  else els.infoPop.hidden = true;
+}
+
+function renderConfig(target = els.configList) {
+  const config = ui.config;
+  const rows = [];
+  if (config) {
+    rows.push(['Shop', config.shop_name]);
+    rows.push(['Speech', config.speech?.browser ? 'browser (free)' : 'off']);
+    rows.push(['AI fallback', config.ai_fallback_key_set ? 'on' : 'not set — built-in parser']);
+  } else {
+    rows.push(['Server', 'not reachable']);
+  }
+  rows.push(['Mic here', !voice.supported ? 'not in this browser' : window.isSecureContext ? 'ready' : 'needs localhost or https']);
+  rows.push(['Speech voice', speaker.supported ? speaker.voiceName ?? 'browser default' : 'not available']);
+  if (config?.version) rows.push(['Version', config.version]);
+
+  target.replaceChildren(...rows.flatMap(([term, value]) => [h('dt', {}, term), h('dd', {}, value)]));
+}
+
+function renderSettings() {
+  if (!settingsCard) {
+    settingsCard = h('section', { class: 'card', 'aria-labelledby': 'settings-title' },
+      h('header', { class: 'card-head' }, h('h1', { class: 'card-title', id: 'settings-title' }, 'Settings')),
+      h('dl', { class: 'config' }),
+      h('p', { class: 'pop-note' }, 'Hold ', h('kbd', {}, 'Space'), ' to talk whenever you are not typing.'),
+      h('button', { type: 'button', class: 'btn btn--danger', onclick: resetDemo }, 'Reset demo'),
+    );
+  }
+  renderConfig(settingsCard.querySelector('.config'));
+  return settingsCard;
+}
+
+function toast(text, tone = 'ok') {
+  clearTimeout(toastTimer);
+  els.toast.dataset.tone = tone;
+  els.toast.textContent = text;
+  toastTimer = setTimeout(() => { els.toast.textContent = ''; }, 4500);
+}
+
+/* ------------------------------------------------------------------ */
+/* Wiring                                                             */
+/* ------------------------------------------------------------------ */
+
+function wire() {
+  els.chips.replaceChildren(
+    ...EXAMPLES.map((phrase) =>
+      h('li', {}, h('button', { type: 'button', class: 'chip', lang: langOf(phrase), onclick: () => ctx.send(phrase, { source: 'chip' }) }, phrase)),
+    ),
+  );
+
+  els.composer.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const text = els.input.value.trim();
+    if (!text || ui.busy) return;
+    const sent = await ctx.send(text, { source: voice.sourceFor(els.input) });
+    if (sent && els.input.value.trim() === text) {
+      els.input.value = '';
+      voice.clearDraft(els.input);
+    }
+  });
+
+  els.mic.addEventListener('click', voice.toggle);
+
+  els.muteBtn.addEventListener('click', () => setMuted(!speaker.muted));
+  setMuted(speaker.muted);
+
+  if (popoverSupported) {
+    els.infoPop.addEventListener('toggle', (event) => {
+      if (event.newState === 'open') renderConfig();
+    });
+  } else {
+    els.infoPop.hidden = true;
+    els.infoBtn.addEventListener('click', () => {
+      els.infoPop.hidden = !els.infoPop.hidden;
+      if (!els.infoPop.hidden) renderConfig();
+    });
+  }
+  els.resetBtn.addEventListener('click', resetDemo);
+
+  wireKhata();
+
+  // The phone dock floats over the page; pad the page so nothing hides under it.
+  new ResizeObserver(([entry]) => {
+    const height = entry.borderBoxSize?.[0]?.blockSize ?? entry.target.offsetHeight;
+    document.documentElement.style.setProperty('--dock-h', `${Math.ceil(height)}px`);
+  }).observe(els.dock);
+
+  // Coming back to the tab: pick up anything that changed meanwhile.
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState !== 'visible' || !ui.state || ui.busy) return;
+    try {
+      const previous = ui.state;
+      const state = await endpoints.state();
+      if (!ui.busy && ui.state === previous) applyState(state);
+    } catch {
+      /* keep what is on screen */
+    }
+  });
+
+  finePointer.addEventListener?.('change', updateVoiceStatus);
+}
+
+wire();
+screen.render();
+paintWelcome();
+updateVoiceStatus();
+loadEverything();

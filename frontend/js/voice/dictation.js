@@ -18,6 +18,7 @@ export function insertDictation(field, transcript) {
 
 export function watchDictation({ onUpdate }) {
   const dictation = new WeakSet();
+  const automatic = new WeakSet();
   const pending = new WeakMap();
   const recentKeys = new WeakMap();
 
@@ -26,6 +27,7 @@ export function watchDictation({ onUpdate }) {
     if (!field) return;
     if (event.key.length === 1 || ['Backspace', 'Delete'].includes(event.key)) {
       recentKeys.set(field, performance.now());
+      automatic.delete(field);
       clearTimeout(pending.get(field));
     }
   }, true);
@@ -39,11 +41,12 @@ export function watchDictation({ onUpdate }) {
     const burst = inserted.trim().length > 1 || event.inputType !== 'insertText';
     if (event.isTrusted && !event.isComposing && !keyboardEdit && burst && inputTypes.has(event.inputType)) {
       dictation.add(field);
+      automatic.add(field);
     }
     if (!field.value.trim()) dictation.delete(field);
     clearTimeout(pending.get(field));
     onUpdate(field, dictation.has(field));
-    if (dictation.has(field)) {
+    if (dictation.has(field) && automatic.has(field)) {
       pending.set(field, setTimeout(() => onUpdate(field, true, { settled: true }), 1100));
     }
   }, true);
@@ -52,9 +55,14 @@ export function watchDictation({ onUpdate }) {
     source(field) {
       return dictation.has(field) ? 'flow' : 'text';
     },
+    suspend(field) {
+      clearTimeout(pending.get(field));
+      automatic.delete(field);
+    },
     forget(field) {
       clearTimeout(pending.get(field));
       dictation.delete(field);
+      automatic.delete(field);
     },
   };
 }

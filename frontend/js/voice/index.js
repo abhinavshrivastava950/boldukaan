@@ -48,8 +48,7 @@ export function mountVoice(ctx, {
   onError = () => {},
   canUseSpace = () => true,
 } = {}) {
-  const panel = createVoicePanel(settingsRoot, bubbleRoot);
-  const controls = panel;
+  const controls = createVoicePanel(settingsRoot, bubbleRoot);
   let handsFree = false;
   let flowEnabled = readPreference('boldukaan.voice.flow', '0') === '1';
   let wake = readPreference('boldukaan.voice.wake', '');
@@ -215,12 +214,16 @@ export function mountVoice(ctx, {
 
   function stop() {
     handsFree = false;
-    clearTimeout(restartTimer);
-    voice.abort();
-    meter.stop();
+    pause();
     transcript = '';
     onTranscript('', 'interim');
     render();
+  }
+
+  function pause() {
+    clearTimeout(restartTimer);
+    voice.abort();
+    meter.stop();
   }
 
   function toggle() {
@@ -275,7 +278,7 @@ export function mountVoice(ctx, {
     }
     if (event.code !== 'Space' || event.altKey || event.metaKey || event.isComposing) return;
     const field = textField(event.target);
-    if (!event.ctrlKey && (field || event.target.closest?.('button, select, [contenteditable], a') || !canUseSpace())) return;
+    if (!event.ctrlKey && (event.target.closest?.('input, textarea, button, select, [contenteditable], a, [role="button"]') || !canUseSpace())) return;
     event.preventDefault();
     if (event.repeat || held !== null) return;
     const wasActive = voice.active || handsFree || flowEnabled;
@@ -337,7 +340,11 @@ export function mountVoice(ctx, {
   controls.use.addEventListener('click', () => {
     if (previewField) void send(previewField.value.trim(), 'flow', previewField);
   });
-  controls.edit.addEventListener('click', () => previewField?.focus());
+  controls.edit.addEventListener('click', () => {
+    if (!previewField) return;
+    dictation.suspend(previewField);
+    previewField.focus();
+  });
   controls.draft.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' || event.isComposing) return;
     event.preventDefault();
@@ -353,7 +360,7 @@ export function mountVoice(ctx, {
   render();
 
   return {
-    toggle, abort: stop, speaker, setLanguages, setLanguage,
+    toggle, abort: stop, pause, speaker, setLanguages, setLanguage,
     onIdle: scheduleListening,
     sourceFor: dictation.source,
     clearDraft(field) {

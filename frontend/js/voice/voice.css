@@ -1,5 +1,6 @@
 #voice-root {
   color: var(--ink, CanvasText);
+  padding: 8px 16px;
 }
 
 .voice-settings {

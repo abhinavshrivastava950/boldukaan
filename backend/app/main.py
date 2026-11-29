@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from .db import Database
 from .engine import Shop
+from .features import FEATURES
 
 FRONTEND = Path(os.environ.get("BOLDUKAAN_FRONTEND", Path(__file__).resolve().parents[2] / "frontend"))
 
@@ -86,6 +87,11 @@ def index():
     if not page.exists():
         return JSONResponse({"ok": True, "message": "BolDukaan API is running; the screen files are missing."})
     return FileResponse(page, headers={"Cache-Control": "no-cache"})
+
+
+for feature in FEATURES:
+    if feature.router is not None:
+        app.include_router(feature.router, prefix=f"/api/{feature.name}")
 
 
 if FRONTEND.exists():
