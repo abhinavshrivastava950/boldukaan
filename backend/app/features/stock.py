@@ -71,7 +71,7 @@ def matching_products(products, name):
 
 
 def product(db, shop_id, product_id):
-    row = db.one("SELECT * FROM products WHERE shop_id = ? AND id = ?", (shop_id, product_id))
+    row = db.one("SELECT * FROM products WHERE shop_id = ? AND id = ? AND archived = 0", (shop_id, product_id))
     if row is None:
         raise ValueError("unknown product")
     return row
@@ -306,7 +306,7 @@ def reorder_groups(db, shop_id, at, resolve_supplier=None):
         " FROM products p LEFT JOIN bill_items i ON i.product_id = p.id AND i.shop_id = p.shop_id"
         " LEFT JOIN bills b ON b.id = i.bill_id AND b.shop_id = p.shop_id"
         " AND b.status = 'closed' AND b.created_at BETWEEN ? AND ?"
-        " WHERE p.shop_id = ? AND p.stock <= p.reorder_level GROUP BY p.id ORDER BY p.name",
+        " WHERE p.shop_id = ? AND p.archived = 0 AND p.stock <= p.reorder_level GROUP BY p.id ORDER BY p.name",
         (iso(at - timedelta(days=14)), iso(at), shop_id),
     )
     groups = {}
@@ -373,7 +373,7 @@ def recent_purchases(db, shop_id):
 def seed_stock(db, shop_id, at):
     """Record demo purchase history alongside the demo's opening balances."""
     for index, row in enumerate(db.q(
-        "SELECT * FROM products WHERE shop_id = ? ORDER BY id", (shop_id,),
+        "SELECT * FROM products WHERE shop_id = ? AND archived = 0 ORDER BY id", (shop_id,),
     )):
         cost = rounded_paise(Decimal(row["price_paise"]) * Decimal(80 + index % 11) / 100)
         db.run("UPDATE products SET cost_paise = ? WHERE shop_id = ? AND id = ?",
@@ -832,7 +832,7 @@ class StockFeature(Feature):
     def state(self, ctx):
         products = ctx.db.q(
             "SELECT id, name, unit, stock, reorder_level, price_paise FROM products"
-            " WHERE shop_id = ? ORDER BY name COLLATE NOCASE, id", (ctx.shop_id,),
+            " WHERE shop_id = ? AND archived = 0 ORDER BY name COLLATE NOCASE, id", (ctx.shop_id,),
         )
         return {"products": [dict(row) for row in products],
                 "reorder": self.reorder(ctx),

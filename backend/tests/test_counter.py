@@ -91,9 +91,116 @@ def test_unknown_product_asks_price_and_is_saved(shop):
     r = say(shop, "do kurkure")
     assert r["state"]["pending"]["kind"] == "price"
     r = say(shop, "bees rupaye")
-    # A new item has no counted stock yet, so it goes straight onto the bill (no stock warning).
+    assert r["state"]["pending"]["kind"] == "confirm"
+    assert shop.db.one("SELECT id FROM products WHERE name = 'Kurkure'") is None
+    r = say(shop, "haan")
     assert r["state"]["bill"]["total"] == 40
     assert shop.db.one("SELECT price_paise FROM products WHERE name = 'Kurkure'")["price_paise"] == 2000
+
+
+@pytest.mark.parametrize("request_word", [
+    "लीजिए", "लीजिये", "लीजिएगा", "दीजिए", "दीजिये", "दे दो", "देना", "चाहिए", "दो ना",
+    "please", "lijiye", "dijiye", "dena", "de do", "chahiye", "dedo",
+])
+def test_polite_request_does_not_extend_an_unknown_item_name(shop, request_word):
+    result = say(shop, f"2 किलो आलू {request_word}")
+    assert result["intent"] == "add_items" and result["state"]["pending"]["kind"] == "price"
+    item = shop._pending()["item"]
+    assert item["name"] == "Aloo" and item["name_hi"] == "आलू"
+    assert "Aloo (आलू), kilo ka daam kya hai?" in result["reply"]["text"]
+    assert item["price_unit"] == "kg" and item["value"] == 2
+
+
+def test_voice_price_creation_update_and_append_only_undo(shop):
+    result = say(shop, "आलू 30 रुपये किलो")
+    assert result["intent"] == "set_price" and result["state"]["pending"]["kind"] == "confirm"
+    assert "₹30" in result["reply"]["text"]
+    assert shop.db.one("SELECT id FROM product_price_history WHERE shop_id = 1") is None
+    assert say(shop, "nahi")["status"] == "done"
+    say(shop, "aloo 30 rupaye kilo")
+    assert say(shop, "haan")["status"] == "done"
+    product = next(row for row in shop.products() if row["name"] == "Aloo")
+    pid = product["id"]
+    assert product["unit"] == "kg" and product["price_paise"] == 3000
+
+    assert say(shop, "aloo ka rate 32.50 kar do")["status"] == "asked"
+    assert shop.product(pid)["price_paise"] == 3000
+    assert shop.handle("haan", request_id="voice-price")["status"] == "done"
+    assert shop.handle("haan", request_id="voice-price")["status"] == "done"
+    assert shop.product(pid)["price_paise"] == 3250
+    assert say(shop, "galat ho gaya")["status"] == "done"
+    assert shop.product(pid)["price_paise"] == 3000
+    assert say(shop, "galat ho gaya")["status"] == "done"
+    assert pid not in {row["id"] for row in shop.products()}
+    changes = shop.db.q("SELECT id, before_paise, after_paise, reverses_id FROM product_price_history"
+                        " WHERE shop_id = 1 AND product_id = ? ORDER BY id", (pid,))
+    assert [tuple(row)[1:] for row in changes] == [
+        (None, 3000, None), (3000, 3250, None), (3250, 3000, changes[1]["id"]),
+        (3000, None, changes[0]["id"]),
+    ]
+
+
+def test_named_price_can_answer_pending_item_and_undo_both_writes(shop):
+    say(shop, "2 किलो आलू लीजिए")
+    assert say(shop, "आलू 30 रुपये किलो")["state"]["pending"]["kind"] == "confirm"
+    result = say(shop, "haan")
+    assert result["state"]["bill"]["total_paise"] == 6000
+    assert result["state"]["bill"]["count"] == 1
+    assert not say(shop, "galat ho gaya")["state"]["bill"]["items"]
+    assert all(row["name"] != "Aloo" for row in shop.products())
+
+
+@pytest.mark.parametrize(("language", "text"), [
+    ("kn-IN", "2 kilo ಆಲೂಗಡ್ಡೆ ಕೊಡಿ"),
+    ("ta-IN", "2 kilo உருளைக்கிழங்கு கொடுங்கள்"),
+    ("te-IN", "2 kilo బంగాళాదుంపలు ఇవ్వండి"),
+    ("mr-IN", "2 kilo बटाटे द्या"),
+    ("bn-IN", "2 kilo আলু দিন"),
+    ("gu-IN", "2 kilo બટાકા આપો"),
+    ("pa-IN", "2 kilo ਆਲੂ ਦਿਓ"),
+    ("ml-IN", "2 kilo ഉരുളക്കിഴങ്ങ് തരൂ"),
+])
+def test_regional_request_words_and_item_aliases(shop, language, text):
+    assert shop.handle(text, language=language)["state"]["pending"]["kind"] == "price"
+    item = shop._pending()["item"]
+    assert (item["name"], item["name_hi"], item["price_unit"], item["value"]) == ("Aloo", "आलू", "kg", 2)
+
+
+def test_voice_price_builds_a_real_shops_catalog_and_reuses_aliases(shop):
+    from app.services.shops import create
+
+    new = Shop(shop.db, create(shop.db, "Test Shop", "Owner"))
+    assert new.products() == []
+    for phrase in ("aloo ka rate 30 kar do", "pyaaz 25 rupaye kilo", "Lux 40 rupaye piece", "Parle-G 10 rupaye packet"):
+        result = new.handle(phrase)
+        assert result["intent"] == "set_price" and result["status"] == "asked"
+        assert new.handle("haan")["status"] == "done"
+    assert [(row["name"], row["price_paise"]) for row in new.products()] == [
+        ("Aloo", 3000), ("Pyaaz", 2500), ("Lux", 4000), ("Parle-G", 1000),
+    ]
+    assert new.handle("two kilos potatoes")["state"]["bill"]["total_paise"] == 6000
+    assert shop.db.one("SELECT COUNT(*) FROM product_price_history WHERE shop_id = 1")[0] == 0
+
+
+def test_fallback_echoes_the_phrase_and_can_review_contextual_credit(shop):
+    before = balance(shop, "Ramesh Kumar")
+    result = say(shop, "Ramesh 200")
+    assert "'Ramesh 200'" in result["reply"]["text"]
+    assert [action["label"] for action in result["actions"]] == ["Udhaar", "Jama"]
+    prompt = say(shop, result["actions"][0]["send"])
+    assert prompt["state"]["pending"]["kind"] == "confirm"
+    assert "Ramesh Kumar" in prompt["reply"]["text"] and "₹200" in prompt["reply"]["text"]
+    assert balance(shop, "Ramesh Kumar") == before
+    say(shop, "haan")
+    assert balance(shop, "Ramesh Kumar") == before + 20000
+
+
+def test_fallback_at_an_empty_counter_asks_what_to_add(shop):
+    result = say(shop, "yeh wala")
+    assert result["state"]["pending"]["kind"] == "fallback"
+    assert result["actions"][0]["label"] == "Saamaan"
+    assert say(shop, result["actions"][0]["send"])["reply"]["text"] == "Kaunsa saamaan aur kitna?"
+    assert say(shop, "ek Maggi")["state"]["bill"]["total_paise"] == 1400
 
 
 def test_new_customer_gets_a_khata_after_confirmation(shop):

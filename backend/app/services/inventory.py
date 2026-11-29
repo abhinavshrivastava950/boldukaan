@@ -22,11 +22,13 @@ def _record(row) -> dict:
 
 
 def products(ctx: Ctx) -> list[dict]:
-    return [_record(row) for row in ctx.db.q("SELECT * FROM products WHERE shop_id = ? ORDER BY id", (ctx.shop_id,))]
+    return [_record(row) for row in ctx.db.q(
+        "SELECT * FROM products WHERE shop_id = ? AND archived = 0 ORDER BY id", (ctx.shop_id,))]
 
 
 def product(ctx: Ctx, product_id: int) -> dict:
-    row = ctx.db.one("SELECT * FROM products WHERE shop_id = ? AND id = ?", (ctx.shop_id, product_id))
+    row = ctx.db.one("SELECT * FROM products WHERE shop_id = ? AND id = ? AND archived = 0",
+                     (ctx.shop_id, product_id))
     if row is None:
         raise MissingRecord("product not found")
     return _record(row)
@@ -35,7 +37,7 @@ def product(ctx: Ctx, product_id: int) -> dict:
 def low_stock(ctx: Ctx) -> list[dict]:
     return [dict(row) for row in ctx.db.q(
         "SELECT id, name, stock, unit, reorder_level FROM products WHERE shop_id = ?"
-        " AND stock <= reorder_level ORDER BY stock / MAX(reorder_level, 1), id", (ctx.shop_id,))]
+        " AND archived = 0 AND stock <= reorder_level ORDER BY stock / MAX(reorder_level, 1), id", (ctx.shop_id,))]
 
 
 def add_product(ctx: Ctx, *, name: str, name_hi: str, unit: str, price_paise: int,
@@ -60,7 +62,7 @@ def add_product(ctx: Ctx, *, name: str, name_hi: str, unit: str, price_paise: in
     aliases = list(dict.fromkeys(alias.strip() for alias in (aliases or []) if alias.strip()))
     if len(aliases) > 30 or any(len(alias) > 100 for alias in aliases):
         raise InvalidRecord("too many aliases or an alias is too long")
-    existing = ctx.db.q("SELECT name FROM products WHERE shop_id = ?", (ctx.shop_id,))
+    existing = ctx.db.q("SELECT name FROM products WHERE shop_id = ? AND archived = 0", (ctx.shop_id,))
     if any(row["name"].casefold() == name.casefold() for row in existing):
         raise InvalidRecord("a product with that name already exists")
     return ctx.db.run(
@@ -69,6 +71,40 @@ def add_product(ctx: Ctx, *, name: str, name_hi: str, unit: str, price_paise: in
         (ctx.shop_id, name, name_hi, json.dumps(aliases, ensure_ascii=False), unit, price_paise,
          cost_paise, opening_stock, reorder_level, pack_size, pack_unit),
     )
+
+
+def record_price(ctx: Ctx, product_id: int, amount_paise: int, *, previous_paise: int | None) -> int:
+    """Append a confirmed price change in the caller's transaction."""
+    item = product(ctx, product_id)
+    if type(amount_paise) is not int or not 0 <= amount_paise <= MAX_PAISE:
+        raise InvalidRecord("price must be non-negative integer paise")
+    old = item["price_paise"]
+    if old != (amount_paise if previous_paise is None else previous_paise):
+        raise InvalidRecord("product price changed after read-back")
+    ctx.db.run("UPDATE products SET price_paise = ? WHERE shop_id = ? AND id = ?",
+               (amount_paise, ctx.shop_id, product_id))
+    return ctx.db.run(
+        "INSERT INTO product_price_history (shop_id, product_id, before_paise, after_paise, created_at)"
+        " VALUES (?, ?, ?, ?, ?)", (ctx.shop_id, product_id, previous_paise, amount_paise, iso(ctx.now())))
+
+
+def reverse_price(ctx: Ctx, change_id: int) -> None:
+    row = ctx.db.one(
+        "SELECT h.* FROM product_price_history h JOIN products p ON p.shop_id = h.shop_id AND p.id = h.product_id"
+        " WHERE h.shop_id = ? AND h.id = ? AND h.reverses_id IS NULL AND p.archived = 0"
+        " AND p.price_paise = h.after_paise AND NOT EXISTS (SELECT 1 FROM product_price_history r"
+        " WHERE r.shop_id = h.shop_id AND r.reverses_id = h.id)", (ctx.shop_id, change_id))
+    if row is None:
+        raise InvalidRecord("product price change cannot be undone")
+    if row["before_paise"] is None:
+        ctx.db.run("UPDATE products SET archived = 1 WHERE shop_id = ? AND id = ?", (ctx.shop_id, row["product_id"]))
+    else:
+        ctx.db.run("UPDATE products SET price_paise = ? WHERE shop_id = ? AND id = ?",
+                   (row["before_paise"], ctx.shop_id, row["product_id"]))
+    ctx.db.run(
+        "INSERT INTO product_price_history (shop_id, product_id, before_paise, after_paise, reverses_id, created_at)"
+        " VALUES (?, ?, ?, ?, ?, ?)", (ctx.shop_id, row["product_id"], row["after_paise"], row["before_paise"],
+                                      change_id, iso(ctx.now())))
 
 
 def move(ctx: Ctx, product_id: int, kind: str, qty: float, *, ref_type: str | None = None,

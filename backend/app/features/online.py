@@ -66,7 +66,8 @@ def _customer_url(ctx: Ctx, customer: dict) -> str:
 
 def _catalog(db: Database, shop_id: int) -> list[dict]:
     return [dict(row) for row in db.q(
-        "SELECT id, name, unit, price_paise, stock FROM products WHERE shop_id = ? AND stock > 0 ORDER BY name, id",
+        "SELECT id, name, unit, price_paise, stock FROM products"
+        " WHERE shop_id = ? AND archived = 0 AND stock > 0 ORDER BY name, id",
         (shop_id,),
     )]
 

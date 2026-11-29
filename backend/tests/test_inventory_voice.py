@@ -200,7 +200,8 @@ def test_low_stock_checks_the_full_bill_quantity(shop):
 def test_uncounted_product_does_not_warn_after_the_first_sale(shop):
     blank = Shop(shop.db, shop_id=shops.create(shop.db, "Nayi Kirana", "Meena"))
     assert blank.handle("ek Parle-G")["state"]["pending"]["kind"] == "price"
-    assert blank.handle("10 rupaye")["status"] == "done"
+    assert blank.handle("10 rupaye")["state"]["pending"]["kind"] == "confirm"
+    assert blank.handle("haan")["status"] == "done"
     assert blank.handle("cash mil gaya")["status"] == "asked"
     assert blank.handle("haan")["status"] == "done"
     assert [row["type"] for row in blank.db.q(

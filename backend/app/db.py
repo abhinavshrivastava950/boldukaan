@@ -47,7 +47,21 @@ CREATE TABLE IF NOT EXISTS products (
     reorder_level REAL NOT NULL DEFAULT 0,
     pack_size REAL,
     pack_unit TEXT,
+    archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1)),
     UNIQUE (shop_id, id)
+);
+CREATE TABLE IF NOT EXISTS product_price_history (
+    id INTEGER PRIMARY KEY,
+    shop_id INTEGER NOT NULL REFERENCES shops(id),
+    product_id INTEGER NOT NULL,
+    before_paise INTEGER,
+    after_paise INTEGER,
+    reverses_id INTEGER,
+    created_at TEXT NOT NULL,
+    UNIQUE (shop_id, id),
+    UNIQUE (shop_id, reverses_id),
+    FOREIGN KEY (shop_id, product_id) REFERENCES products(shop_id, id),
+    FOREIGN KEY (shop_id, reverses_id) REFERENCES product_price_history(shop_id, id)
 );
 CREATE TABLE IF NOT EXISTS customers (
     id INTEGER PRIMARY KEY,
@@ -218,6 +232,8 @@ class Database:
                 for table in tables:
                     self.run(f"DROP TABLE {_identifier(table)}")
             self._apply_schema(SCHEMA)
+            if not any(column["name"] == "archived" for column in self.q("PRAGMA table_info(products)")):
+                self.run("ALTER TABLE products ADD COLUMN archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1))")
             if not any(column["name"] == "ref" for column in self.q("PRAGMA table_info(ledger)")):
                 self.run("ALTER TABLE ledger ADD COLUMN ref TEXT")
             for schema in feature_schemas:
