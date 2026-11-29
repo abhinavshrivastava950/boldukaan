@@ -150,6 +150,37 @@ def test_named_price_can_answer_pending_item_and_undo_both_writes(shop):
     assert all(row["name"] != "Aloo" for row in shop.products())
 
 
+@pytest.mark.parametrize(("order", "price", "yes"), [
+    ("2 किलो आलू लीजिए", "30 रुपये किलो", "हाँ"),
+    ("do kilo aloo lijiye", "30 rupaye kilo", "haan"),
+    ("do kilo aloo", "tees rupaye", "haan"),
+    ("2 kilo aloo", "30 ka kilo", "haan"),
+    ("2 kilo aloo", "₹30 per kg", "haan"),
+])
+def test_pending_price_accepts_unit_and_reads_back_draft_total(shop, order, price, yes):
+    original = say(shop, order)
+    assert original["state"]["pending"]["kind"] == "price"
+    assert say(shop, "shayad tees ya chalees")["state"]["pending"] == original["state"]["pending"]
+    assert say(shop, yes)["state"]["pending"] == original["state"]["pending"]
+    quote = say(shop, price)
+    assert quote["state"]["pending"]["kind"] == "confirm"
+    assert quote["reply"]["text"] == "Aloo ₹30 ek kilo, 2 kg = ₹60 bill mein jodun?"
+    assert "60 रुपये" in quote["reply"]["say"]
+    assert all(row["name"] != "Aloo" for row in shop.products())
+    saved = say(shop, yes)
+    assert saved["state"]["bill"]["total_paise"] == 6000
+    assert saved["state"]["bill"]["items"][0]["qty"] == 2
+    assert next(row for row in shop.products() if row["name"] == "Aloo")["price_paise"] == 3000
+
+
+def test_pending_price_keeps_question_for_incompatible_unit(shop):
+    pending = say(shop, "do kilo aloo")["state"]["pending"]
+    result = say(shop, "30 rupaye litre")
+    assert result["state"]["pending"] == pending
+    assert "ek kilo" in result["reply"]["text"]
+    assert all(row["name"] != "Aloo" for row in shop.products())
+
+
 @pytest.mark.parametrize(("language", "text"), [
     ("kn-IN", "2 kilo ಆಲೂಗಡ್ಡೆ ಕೊಡಿ"),
     ("ta-IN", "2 kilo உருளைக்கிழங்கு கொடுங்கள்"),

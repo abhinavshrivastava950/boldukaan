@@ -433,18 +433,10 @@ def _set_price(tokens: list[Token], m: Matcher) -> tuple[ItemReq, float] | None:
             name = name[:-1]
     if not 1 <= len(name) <= 5:
         return None
-    read = read_number(words, i)
-    if read is None:
+    quote = _read_price(words, i)
+    if quote is None:
         return None
-    amount, end = read
-    currency = end < len(words) and "MONEY" in tags_for(words[end].key)
-    end += currency
-    if end < len(words) and (words[end].key in _PER_UNIT or words[end].roman == "/"):
-        end += 1
-    unit, factor = None, 1.0
-    if end < len(words) and words[end].key in UNIT_KEYS:
-        unit, factor = UNIT_KEYS[words[end].key]
-        end += 1
+    amount, unit, factor, end, currency = quote
     if (not explicit and not (currency and unit)) or tuple(word.key for word in words[end:]) not in _PRICE_ENDINGS:
         return None
     match = m.product_at(name, 0, allow_verbish=True, fuzzy=False)
@@ -455,6 +447,31 @@ def _set_price(tokens: list[Token], m: Matcher) -> tuple[ItemReq, float] | None:
     if not catalog and any(word.key in FUNCTION_KEYS or word.key in UNIT_KEYS or not word.roman.isalpha() for word in name):
         return None
     return ItemReq(None, roman, spoken, unit=unit, factor=factor, catalog=catalog), amount
+
+
+def _read_price(words: list[Token], start: int) -> tuple[float, str | None, float, int, bool] | None:
+    read = read_number(words, start)
+    if read is None:
+        return None
+    amount, end = read
+    currency = end < len(words) and "MONEY" in tags_for(words[end].key)
+    end += currency
+    per_unit = end < len(words) and (words[end].key in _PER_UNIT or words[end].roman == "/")
+    end += per_unit
+    if end < len(words) and words[end].key in UNIT_KEYS:
+        unit, factor = UNIT_KEYS[words[end].key]
+        return amount, unit, factor, end + 1, currency
+    return None if per_unit else (amount, None, 1.0, end, currency)
+
+
+def parse_price_answer(heard: str) -> tuple[float, str | None, float] | None:
+    """Read a bare amount and optional unit in response to a price question."""
+    words = [token for token in tokenize(heard) if token.key not in REQUEST_KEYS]
+    if quote := _read_price(words, 0):
+        amount, unit, factor, end, _ = quote
+        if end == len(words):
+            return amount, unit, factor
+    return None
 
 
 def _find_amount(tokens: list[Token], m: Matcher, skip: set[int]) -> float | None:
