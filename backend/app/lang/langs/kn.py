@@ -36,6 +36,32 @@ WORDS = {
     "aur": "ಮತ್ತು|mattu",
 }
 
+ITEM_NAMES = {
+    "Aloo": "ಆಲೂಗಡ್ಡೆ|aalugadde",
+    "Pyaaz": "ಈರುಳ್ಳಿ|eerulli|irulli",
+    "Tamatar": "ಟೊಮೇಟೊ|tometo",
+    "Gajar": "ಕ್ಯಾರೆಟ್|carret",
+    "Bhindi": "ಬೆಂಡೆಕಾಯಿ|bendekayi",
+    "Baingan": "ಬದನೆಕಾಯಿ|badanekayi",
+    "Matar": "ಬಟಾಣಿ|bataani",
+    "Kheera": "ಸೌತೆಕಾಯಿ|soutekayi",
+    "Adrak": "ಶುಂಠಿ|shunti",
+    "Lahsun": "ಬೆಳ್ಳುಳ್ಳಿ|bellulli",
+    "Palak": "ಪಾಲಕ್ ಸೊಪ್ಪು|palak soppu",
+    "Nimbu": "ನಿಂಬೆಹಣ್ಣು|nimbehannu",
+    "Kela": "ಬಾಳೆಹಣ್ಣು|baalehannu",
+    "Seb": "ಸೇಬು|sebu",
+    "Aam": "ಮಾವಿನಹಣ್ಣು|maavinahannu",
+    "Angoor": "ದ್ರಾಕ್ಷಿ|draakshe",
+    "Chawal": "ಅಕ್ಕಿ|akki",
+    "Aata": "ಗೋಧಿ ಹಿಟ್ಟು|godhi hittu",
+    "Toor Dal": "ತೊಗರಿ ಬೇಳೆ|togari bele",
+    "Namak": "ಉಪ್ಪು|uppu",
+    "Cheeni": "ಸಕ್ಕರೆ|sakkare",
+    "Doodh": "ಹಾಲು|haalu",
+    "Ragi": "ರಾಗಿ",
+}
+
 NAVIGATION = {
     "show": "ತೋರಿಸಿ|torisi|thorisi",
     "open": "ತೆರೆಯಿರಿ|ತೆರೆಯಿ|tereyiri|tereyi",

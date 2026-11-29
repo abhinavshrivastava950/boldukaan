@@ -33,6 +33,31 @@ WORDS = {
     "aur": "এবং|ebong|ও",
 }
 
+ITEM_NAMES = {
+    "Aloo": "আলু|aalu|alu",
+    "Pyaaz": "পেঁয়াজ|পিঁয়াজ|peyaj|piyaj",
+    "Tamatar": "টমেটো|tomato",
+    "Gajar": "গাজর|gajor|gajar",
+    "Bhindi": "ঢেঁড়স|dherosh",
+    "Baingan": "বেগুন|begun",
+    "Matar": "মটরশুঁটি|motorshuti",
+    "Kheera": "শসা|shosha|shosa",
+    "Adrak": "আদা|aada",
+    "Lahsun": "রসুন|roshun|rosun",
+    "Nimbu": "লেবু|lebu",
+    "Kela": "কলা|kola",
+    "Seb": "আপেল|apel",
+    "Aam": "আম|aam",
+    "Angoor": "আঙুর|angur",
+    "Chawal": "চাল|chaal",
+    "Aata": "আটা|ata",
+    "Toor Dal": "অড়হর ডাল|orohor dal",
+    "Namak": "লবণ|lobon|নুন|nun",
+    "Cheeni": "চিনি|chini",
+    "Doodh": "দুধ|dudh",
+    "Poha": "চিঁড়ে|chire",
+}
+
 NAVIGATION = {
     "show": "দেখান|dekhaan|dekhan",
     "open": "খুলুন|khulun",
