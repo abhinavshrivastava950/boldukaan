@@ -153,16 +153,14 @@ class Shop:
         shop = self.db.one(
             "SELECT id, name, owner, slug, language, is_demo, pin_hash IS NOT NULL AS pin_set FROM shops WHERE id = ?",
             (self.shop_id,))
-        session = self._session()
-        bills = [self._bill_public(session["bills"][bid]) for bid in session["order"]]
-        active = next(bill for bill in bills if bill["id"] == session["active"])
+        active, bills = self.open_bill_state()
         pending = self._pending()
         state = {
             "shop": dict(shop, pin_set=bool(shop["pin_set"]), locked=not self.khata_unlocked),
             "bill": active,
             "active_bill": active,
             "open_bills": bills,
-            "bills": {"active": session["active"],
+            "bills": {"active": active["id"],
                       "list": [{key: bill[key] for key in
                                 ("id", "label", "customer_id", "customer_name", "count", "total_paise")} for bill in bills]},
             "pending": self._pending_public(pending),
@@ -242,6 +240,12 @@ class Shop:
         return {"id": bill["id"], "label": bill["label"], "customer_id": bill["customer_id"],
                 "customer_name": self.customer(cid)["name"] if cid and self.khata_unlocked else None,
                 "items": lines, "total_paise": total, "total": total / 100, "count": len(lines)}
+
+    def open_bill_state(self) -> tuple[dict, list[dict]]:
+        """Return the active bill and ordered open bills for a feature read-back."""
+        session = self._session()
+        bills = [self._bill_public(session["bills"][bid]) for bid in session["order"]]
+        return next(bill for bill in bills if bill["id"] == session["active"]), bills
 
     def _pending(self) -> dict | None:
         return self.db.get_kv("pending", shop_id=self.shop_id)

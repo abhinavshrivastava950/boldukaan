@@ -2,19 +2,19 @@
 
 from __future__ import annotations
 
-from contextvars import ContextVar
 from datetime import datetime
 from html import escape
+import os
 import re
 from secrets import token_urlsafe
 from typing import TYPE_CHECKING
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlsplit
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from . import Ctx, Feature, Utterance
-from .upi import normalize_vpa, qr_image, qr_svg, shop_payment_details, upi_pay_url
+from .upi import DEMO_QR_TEXT, configured_vpa, qr_image, qr_svg, shop_payment_details, upi_pay_url
 from ..fmt import money, qty_label
 from ..lang.normalize import canonical
 from ..lang.parse import Parse
@@ -24,7 +24,6 @@ if TYPE_CHECKING:
     from ..engine import Reply
 
 
-public_origin: ContextVar[str] = ContextVar("public_origin", default="")
 public_router = APIRouter(include_in_schema=False)
 _api = APIRouter()
 _PRIVATE_HEADERS = {
@@ -37,7 +36,14 @@ _TOKEN = re.compile(r"[A-Za-z0-9_-]{32,128}")
 
 
 def _public_url(path: str) -> str:
-    return public_origin.get() + path
+    origin = os.getenv("PUBLIC_ORIGIN", "").strip().rstrip("/")
+    try:
+        parts = urlsplit(origin)
+    except ValueError:
+        return path
+    if parts.scheme in {"http", "https"} and parts.hostname and not (parts.username or parts.password or parts.path or parts.query or parts.fragment):
+        return origin + path
+    return path
 
 
 def _shop_path(slug: str) -> str:
@@ -72,7 +78,7 @@ def _storefront_shop(db: Database, slug: str) -> dict:
 
 
 def _pay_url(settings: dict, amount_paise: int | None = None, note: str = "") -> str | None:
-    vpa = normalize_vpa(settings["upi_id"] or "")
+    vpa = configured_vpa(settings["upi_id"])
     if not vpa:
         return None
     return upi_pay_url(vpa, settings["upi_name"] or settings["name"], amount_paise, note)
@@ -95,9 +101,12 @@ def _page(title: str, body: str, *, private: bool = False) -> HTMLResponse:
 
 def _payment_section(uri: str | None, label: str, *, demo: bool = False) -> str:
     if not uri:
+        if demo:
+            image = escape(qr_image(DEMO_QR_TEXT), quote=True)
+            return (f'<section class="public-section public-payment"><h2>Demo QR</h2><p>Isse payment nahi hoti.</p>'
+                    f'<img class="public-qr" src="{image}" alt="Sample QR, no payment" width="160" height="160"></section>')
         return ""
     return (f'<section class="public-section public-payment"><h2>{escape(label)}</h2>'
-            f'{"<p>Demo UPI ID</p>" if demo else ""}'
             f'<img class="public-qr" src="{escape(qr_image(uri), quote=True)}" alt="UPI QR" width="160" height="160">'
             f'<a class="public-button" href="{escape(uri, quote=True)}">{escape(label)}</a></section>')
 
@@ -160,8 +169,7 @@ def _customer_page(request: Request, token: str):
     body = (f'<header class="public-heading"><p>{escape(settings["name"])}</p>'
             f'<h1>{escape(title)}</h1><p class="public-balance">{balance}</p></header>')
     if running > 0:
-        body += _payment_section(_pay_url(settings, running, "Khata"), f"{money(running)} UPI se pay karein",
-                                 demo=bool(settings["is_demo"]))
+        body += _payment_section(_pay_url(settings, running, "Khata"), f"{money(running)} UPI se pay karein")
     statement = ('<div class="public-table"><table><thead><tr><th>Tarikh</th><th>Hisaab</th><th>Rakam</th><th>Baaki</th>'
                  f'</tr></thead><tbody>{"".join(reversed(entries))}</tbody></table></div>') if entries else '<p>Abhi koi hisaab nahi hai.</p>'
     return _page(title, body + f'<section class="public-section"><h2>Hisaab</h2>{statement}</section>', private=True)
@@ -210,7 +218,9 @@ class OnlineFeature(Feature):
     router = _api
 
     def detect(self, u: Utterance) -> Parse | None:
-        if canonical(u.text) in {"dukaan online karo", "dukan online karo", "dukaan ka link do", "dukan ka link do"}:
+        spoken = " ".join(u.text.casefold().strip(" .!।?").split())
+        if (canonical(u.text) in {"dukaan online karo", "dukan online karo", "dukaan ka link do", "dukan ka link do"}
+                or spoken in {"दुकान ऑनलाइन करो", "दुकान का लिंक दो", "दुकान online करो"}):
             return Parse("online.share", 1, u.text, extra={"strong": True})
         return None
 

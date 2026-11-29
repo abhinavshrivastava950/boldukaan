@@ -7,7 +7,7 @@ from fastapi import HTTPException, Request
 
 from app.db import Database, iso, now
 from app.engine import Shop
-from app.features.online import _catalog_api, _customer_page, _order, _share_khata, _shop_qr, _storefront, public_origin
+from app.features.online import _catalog_api, _customer_page, _order, _share_khata, _shop_qr, _storefront
 from app.main import _configured_public_origin, app
 
 
@@ -15,11 +15,8 @@ from app.main import _configured_public_origin, app
 def online(monkeypatch):
     shop = Shop(Database(":memory:"))
     monkeypatch.setattr(app.state, "shop", shop)
-    reset_origin = public_origin.set("https://dukaan.example")
-    try:
-        yield shop, Request({"type": "http", "app": app})
-    finally:
-        public_origin.reset(reset_origin)
+    monkeypatch.setenv("PUBLIC_ORIGIN", "https://dukaan.example/")
+    yield shop, Request({"type": "http", "app": app, "headers": [(b"host", b"ignored.example")]})
 
 
 def test_catalog_and_whatsapp_order_are_live_and_shop_scoped(online):
@@ -37,7 +34,8 @@ def test_catalog_and_whatsapp_order_are_live_and_shop_scoped(online):
     assert card["url"] in parse_qs(urlsplit(card["share_url"]).query)["text"][0]
     demo = _storefront(request, "demo").body.decode()
     assert 'href="/styles.css"' in demo and 'action="/dukaan/demo/order"' in demo
-    assert product["name"] in demo and "Demo UPI ID" in demo and "Second Shop Test Item" not in demo
+    assert product["name"] in demo and "Demo QR" in demo and "Second Shop Test Item" not in demo
+    assert "upi://" not in demo
     assert "Ramesh Kumar" not in demo
     assert "Second Shop Test Item" in _storefront(request, "second").body.decode()
     order = _order(request, "demo", [product["id"], other]).headers["location"]
@@ -50,6 +48,8 @@ def test_catalog_and_whatsapp_order_are_live_and_shop_scoped(online):
 
 def test_reminder_capability_has_one_customer_and_exact_current_due(online):
     shop, request = online
+    shop.handle("मेरी यूपीआई आईडी example-store@upi है")
+    shop.handle("haan")
     customer = next(row for row in shop.customers() if row["name"] == "Ramesh Kumar")
     cid = customer["id"]
     reply = shop.handle("Ramesh ko reminder bhej do")
@@ -111,16 +111,13 @@ def test_public_origin_rejects_non_origin_values(value):
         _configured_public_origin(value)
 
 
-def test_public_origin_defaults_to_relative_and_accepts_trusted_https(online):
+def test_public_links_ignore_host_and_fall_back_to_relative_paths(online, monkeypatch):
     shop, request = online
-    assert _configured_public_origin("https://dukaan.example:8443/") == "https://dukaan.example:8443"
-    token = public_origin.set(_configured_public_origin(""))
-    try:
-        shared = shop.handle("dukaan ka link do")["card"]
-        assert shared["url"] == "/dukaan/demo"
-        cid = shop.customers()[0]["id"]
-        link = _share_khata(request, cid)
-        assert link["url"].startswith("/khata/")
-        assert link["url"] in parse_qs(urlsplit(link["share_url"]).query)["text"][0]
-    finally:
-        public_origin.reset(token)
+    assert shop.handle("दुकान का लिंक दो।")["card"]["url"] == "https://dukaan.example/dukaan/demo"
+    monkeypatch.delenv("PUBLIC_ORIGIN")
+    result = shop.handle("दुकान ऑनलाइन करो")
+    assert result["card"]["url"] == "/dukaan/demo"
+    customer = shop.customers()[0]
+    shared = _share_khata(request, customer["id"])
+    assert shared["url"].startswith("/khata/") and "ignored.example" not in shared["share_url"]
+    assert "upi://" not in _customer_page(request, shop.customer(customer["id"])["public_token"]).body.decode()

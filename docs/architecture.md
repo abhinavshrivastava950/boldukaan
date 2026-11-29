@@ -274,6 +274,8 @@ returns `image/svg+xml` for `upi://pay?...` with the shop's UPI ID (404 with
 `{"error": "upi id not set"}` when none is saved). `state.features.upi =
 {"configured": true, "upi_id": "...", "payee": "..."}`. Reply card
 `{"type": "upi.qr", "amount_paise": 19100, "upi_url": "upi://pay?...", "svg_url": "/api/upi/qr.svg?..."}`.
+An unconfigured demo shop shows a sample card with `demo: true`, `upi_url: null`,
+and `svg_url: "/api/upi/demo-qr.svg"`. This QR encodes sample text.
 
 **Shops and PIN** (Neev, stage 4) — `GET /api/shops`; `POST /api/shops`
 `{name, owner}` creates an empty shop and selects it; `POST /api/shops/{id}/select`

@@ -22,7 +22,7 @@ from .db import Database
 from .engine import Shop
 from .features import FEATURES
 from .lang.langs import LANGUAGES
-from .features.online import public_origin, public_router
+from .features.online import public_router
 from .services import InvalidRecord, MissingRecord
 
 FRONTEND = Path(os.environ.get("BOLDUKAAN_FRONTEND", Path(__file__).resolve().parents[2] / "frontend"))
@@ -44,7 +44,8 @@ def _configured_public_origin(value: str) -> str:
 
 
 app = FastAPI(title="BolDukaan", version="0.1.0", docs_url="/api/docs", redoc_url=None)
-app.state.public_origin = _configured_public_origin(os.environ.get("PUBLIC_ORIGIN", ""))
+# Fail fast on a bad PUBLIC_ORIGIN; share links read it in features/online.py.
+_configured_public_origin(os.environ.get("PUBLIC_ORIGIN", ""))
 shop = Shop(Database())
 app.state.db = shop.db
 app.state.shop = AppShop(shop)
@@ -97,11 +98,7 @@ async def missing_record(request, exc):
 @app.middleware("http")
 async def fresh_screen_files(request, call_next):
     """Revalidate screen files so the browser picks up updates; API replies are never cached."""
-    origin = public_origin.set(request.app.state.public_origin)
-    try:
-        response = await call_next(request)
-    finally:
-        public_origin.reset(origin)
+    response = await call_next(request)
     if request.url.path.startswith("/api/"):
         response.headers.setdefault("Cache-Control", "no-store")
     else:
