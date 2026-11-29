@@ -3,6 +3,65 @@
   padding: 8px 16px;
 }
 
+.reply-sheet {
+  position: fixed;
+  inset: auto max(12px, env(safe-area-inset-right))
+    calc(var(--reply-sheet-bottom, var(--view-nav-h, 0px)) + 12px) auto;
+  z-index: 40;
+  margin: 0;
+  padding: 0 16px 16px;
+  width: min(36rem, calc(100vw - 24px));
+  max-height: min(64dvh, 48rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lift);
+  background: var(--card);
+  color: var(--ink);
+}
+
+.reply-sheet[hidden] {
+  display: none;
+}
+
+.reply-sheet-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 0;
+  background: var(--card);
+}
+
+.reply-sheet-header h2 {
+  font-size: 1.125rem;
+}
+
+.reply-sheet-header .btn {
+  min-width: 48px;
+  min-height: 48px;
+}
+
+.reply-sheet .reply {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.reply-sheet .reply-actions {
+  position: sticky;
+  bottom: -16px;
+  padding-block: 6px;
+  background: var(--card);
+}
+
+.reply-sheet .reply-actions button {
+  min-height: 48px;
+}
+
 .voice-settings {
   display: flex;
   align-items: center;
