@@ -100,6 +100,8 @@ def get(name: str) -> Feature | None:
 BUILTIN: tuple[str, ...] = (
     "supplier",
     "upi",
+    "stock",
+    "requests",
 )
 
 _loaded = False

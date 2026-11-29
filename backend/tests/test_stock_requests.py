@@ -1,0 +1,211 @@
+import sqlite3
+from datetime import datetime, timedelta
+from types import SimpleNamespace
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+
+from app.db import Database, IST, iso
+from app.features import Utterance
+from app.features import requests, stock
+from app.lang.lexicon import tags_for
+from app.lang.normalize import tokenize
+from app.lang.parse import Matcher, parse
+
+
+AT = datetime(2026, 11, 29, 16, tzinfo=IST)
+
+
+@pytest.fixture
+def db():
+    # The standalone functions use the architecture's v2 schema contract.
+    db = Database.__new__(Database)
+    db.conn = sqlite3.connect(":memory:")
+    db.conn.row_factory = sqlite3.Row
+    db.conn.executescript("""
+        PRAGMA foreign_keys = ON;
+        CREATE TABLE shops (id INTEGER PRIMARY KEY);
+        CREATE TABLE products (
+            id INTEGER PRIMARY KEY, shop_id INTEGER, name TEXT, name_hi TEXT, unit TEXT,
+            price_paise INTEGER, cost_paise INTEGER, stock REAL, reorder_level REAL,
+            pack_size REAL, pack_unit TEXT, aliases TEXT DEFAULT '[]'
+        );
+        CREATE TABLE customers (id INTEGER PRIMARY KEY, shop_id INTEGER, name TEXT, phone TEXT);
+        CREATE TABLE bills (id INTEGER PRIMARY KEY, shop_id INTEGER, status TEXT, created_at TEXT);
+        CREATE TABLE bill_items (
+            shop_id INTEGER, bill_id INTEGER, product_id INTEGER, qty REAL, unit_price_paise INTEGER, line_paise INTEGER
+        );
+        CREATE TABLE stock_movements (
+            id INTEGER PRIMARY KEY, shop_id INTEGER, product_id INTEGER, type TEXT, qty REAL,
+            ref_type TEXT, ref_id INTEGER, note TEXT, created_at TEXT
+        );
+        INSERT INTO shops VALUES (1), (2), (3);
+        INSERT INTO products VALUES
+            (1, 1, 'Aata', 'आटा', 'kg', 5000, 4000, 10, 10, NULL, NULL, '["flour"]'),
+            (2, 1, 'Ande', 'अंडे', 'piece', 700, NULL, 20, 3, NULL, NULL, '["eggs"]'),
+            (3, 2, 'Aata', 'आटा', 'kg', 5000, 4400, 30, 10, NULL, NULL, '["flour"]');
+        INSERT INTO customers VALUES (1, 1, 'Seema', NULL), (2, 2, 'Seema', NULL);
+    """ + stock.SCHEMA + requests.SCHEMA)
+    try:
+        yield db
+    finally:
+        db.conn.close()
+
+
+def test_stock_in_cost_sack_and_append_only_undo(db):
+    row = stock.product(db, 1, 1)
+    assert stock.in_product_unit(row, 2, "bori") is None
+    assert stock.in_product_unit(row, 2, "bori", 5) == 10
+    movement = stock.receive_stock(db, 1, 1, 10, AT, total_paise=30000, supplier="Mandi", sack_size=5)
+    row = stock.product(db, 1, 1)
+    assert (row["stock"], row["cost_paise"]) == (20, 3500)
+    assert stock.in_product_unit(row, 3, "bori") == 15
+    stock.reverse_movement(db, 1, movement, AT)
+    assert stock.reverse_movement(db, 1, movement, AT) is None
+    row = stock.product(db, 1, 1)
+    assert (row["stock"], row["cost_paise"], row["pack_size"]) == (10, 4000, None)
+    assert [tuple(r) for r in db.q("SELECT type, qty FROM stock_movements ORDER BY id")] == [
+        ("stock_in", 10), ("reversal", -10),
+    ]
+    assert [tuple(r) for r in db.q("SELECT qty, total_paise, unit_cost_paise FROM purchases ORDER BY id")] == [
+        (10, 30000, 3000), (-10, -30000, 3000),
+    ]
+
+
+def test_receiving_without_cost_and_validation(db):
+    stock.receive_stock(db, 1, 1, 20, AT)
+    assert stock.product(db, 1, 1)["cost_paise"] == 4000
+    assert db.one("SELECT total_paise FROM purchases")["total_paise"] is None
+    with pytest.raises(ValueError, match="unknown product"):
+        stock.receive_stock(db, 1, 3, 1, AT)
+    for qty in (0, -1, float("inf")):
+        with pytest.raises(ValueError, match="quantity"):
+            stock.receive_stock(db, 1, 1, qty, AT)
+    with pytest.raises(ValueError, match="amount"):
+        stock.receive_stock(db, 1, 1, 2, AT, total_paise=2.50)
+    with pytest.raises(ValueError, match="unit"):
+        stock.in_product_unit(stock.product(db, 1, 2), 2, "bori")
+    assert db.one("SELECT COUNT(*) AS n FROM purchases")["n"] == 1
+
+
+def test_damage_count_and_replacement_undo(db):
+    damage = stock.adjust_stock(db, 1, 2, 2, AT, damage=True)
+    correction = stock.adjust_stock(db, 1, 1, 30, AT)
+    arrival = stock.record_replacement(db, 1, 2, 3, AT, 42)
+    assert stock.record_replacement(db, 1, 2, 3, AT, 42) is None
+    assert stock.product(db, 1, 2)["stock"] == 21
+    assert stock.product(db, 1, 1)["stock"] == 30
+    with pytest.raises(ValueError, match="damage exceeds"):
+        stock.adjust_stock(db, 1, 2, 22, AT, damage=True)
+    for entry in (arrival, correction, damage):
+        stock.reverse_movement(db, 1, entry, AT)
+    assert stock.product(db, 1, 2)["stock"] == 20
+    assert stock.product(db, 1, 1)["stock"] == 10
+
+
+def test_billing_stock_check_and_ambiguity():
+    products = [{"id": 1, "name": "Aata", "aliases": ["flour"]},
+                {"id": 2, "name": "Besan", "aliases": ["flour"]}]
+    assert stock.matching_products(products, "flour") == [1, 2]
+    assert stock.matching_products(products, "gluten-free aata") == []
+    row = {"stock": 1, "unit": "kg"}
+    assert stock.stock_check(SimpleNamespace(), row, 1) is None
+    assert stock.stock_check(SimpleNamespace(), row, 2) == (
+        "Stock mein sirf 1 kg hai, phir bhi bill banaun?",
+        "स्टॉक में सिर्फ़ एक किलो है, फिर भी बिल बनाऊँ?",
+    )
+
+
+def test_reorder_profit_and_product_sales(db):
+    stock.receive_stock(db, 1, 1, 5, AT, supplier="Sharma")
+    stock.adjust_stock(db, 1, 1, 5, AT)
+    level = stock.set_reorder_level(db, 1, 1, 5, AT)
+    for bill_id, shop, status, days, qty in (
+        (1, 1, "closed", 1, 20), (2, 1, "closed", 8, 10), (3, 1, "closed", 15, 100),
+        (4, 1, "void", 1, 100), (5, 2, "closed", 1, 100),
+    ):
+        db.run("INSERT INTO bills VALUES (?, ?, ?, ?)", (bill_id, shop, status, iso(AT - timedelta(days=days))))
+        db.run("INSERT INTO bill_items VALUES (?, ?, 1, ?, 5000, ?)", (shop, bill_id, qty, qty * 5000))
+    db.run("INSERT INTO bill_items VALUES (1, 1, 2, 3, 700, 2100)")
+    groups = stock.reorder_groups(db, 1, AT, {stock.name_key("Sharma"): {"name": "Sharma"}})
+    assert groups[0]["supplier"] == "Sharma"
+    assert groups[0]["items"][0]["suggested_qty"] == 10
+    assert "Aata" in parse_qs(urlsplit(groups[0]["draft"]).query)["text"][0]
+    assert stock.reorder_groups(db, 1, AT)[0]["supplier"] == "Default supplier"
+    stock.reverse_reorder_level(db, 1, level, AT)
+    assert stock.reverse_reorder_level(db, 1, level, AT) is None
+    assert stock.product(db, 1, 1)["reorder_level"] == 10
+    start = AT - timedelta(days=7)
+    assert stock.estimate_profit(db, 1, start, AT) == {"profit_paise": 20000, "missing_cost_lines": 1}
+    assert [r["qty"] for r in stock.sales_by_product(db, 1, start, AT)] == [20, 3]
+    assert stock.sales_by_product(db, 1, start - timedelta(days=7), start)[0]["qty"] == 10
+    assert stock.reorder_groups(db, 3, AT) == []
+    assert stock.sales_by_product(db, 3, start, AT) == []
+    assert stock.estimate_profit(db, 3, start, AT) == {"profit_paise": 0, "missing_cost_lines": 0}
+
+
+def test_request_exact_arrival_draft_and_undo(db):
+    wanted = requests.add_request(db, 1, "Seema", "Gluten-free aata", AT, customer_id=1)
+    regular = stock.receive_stock(db, 1, 1, 2, AT)
+    assert requests.record_arrival(db, 1, regular) == []
+    db.run("INSERT INTO products (id, shop_id, name, unit, stock) VALUES (4, 1, 'Gluten-free aata', 'kg', 0)")
+    first = stock.receive_stock(db, 1, 4, 2, AT)
+    assert requests.record_arrival(db, 2, first) == []
+    assert requests.record_arrival(db, 1, first) == [wanted]
+    assert requests.record_arrival(db, 1, first) == []
+    second = stock.record_replacement(db, 1, 4, 4, AT, 10)
+    assert requests.record_arrival(db, 1, second) == []
+    assert requests.list_requests(db, 1, "open") == []
+    draft = requests.list_requests(db, 1, "ready")[0]["draft"]
+    assert "Seema, aapka Gluten-free aata aa gaya hai" in parse_qs(urlsplit(draft).query)["text"][0]
+    stock.reverse_movement(db, 1, first, AT)
+    assert len(requests.list_requests(db, 1, "ready")) == 1
+    stock.reverse_movement(db, 1, second, AT)
+    assert requests.list_requests(db, 1, "open")[0]["id"] == wanted
+    requests.cancel_request(db, 1, wanted, AT)
+    assert requests.cancel_request(db, 1, wanted, AT) is None
+    assert requests.list_requests(db, 1, "cancelled")[0]["id"] == wanted
+    assert requests.list_requests(db, 2) == []
+
+
+def test_request_validation_and_demo_seed(db):
+    with pytest.raises(ValueError, match="unknown customer"):
+        requests.add_request(db, 1, "Seema", "Aata", AT, customer_id=2)
+    with pytest.raises(ValueError, match="required"):
+        requests.add_request(db, 1, "Seema", "", AT)
+    assert requests.list_requests(db, 3) == []
+    stock.seed_stock(db, 1, AT)
+    requests.seed_requests(db, 1, AT)
+    assert db.one("SELECT COUNT(*) AS n FROM purchases WHERE shop_id = 1")["n"] == 4
+    assert stock.product(db, 1, 1)["cost_paise"] == 4000
+    assert len(requests.list_requests(db, 1, "open")) == 2
+
+
+@pytest.mark.parametrize(("line", "intent", "extra"), [
+    ("aaj 20 bread aaye", "stock.receive", {"qty": 20, "item": "bread"}),
+    ("Sharma se 12 Surf aaye, 780 ka bill", "stock.receive", {"qty": 12, "amount_paise": 78000}),
+    ("mandi se das bori aata aaya, bara sau ka", "stock.receive",
+     {"qty": 10, "unit": "bori", "amount_paise": 120000}),
+    ("मंडी से दस बोरी आटा आया, बारह सौ का", "stock.receive", {"qty": 10, "unit": "bori", "amount_paise": 120000}),
+    ("दो अंडे टूट गए", "stock.damage", {"qty": 2, "item": "अंडे"}),
+    ("aata ka stock 30 kilo kar do", "stock.count", {"qty": 30, "unit": "kg"}),
+    ("aata ka limit 10 kilo rakho", "stock.limit", {"qty": 10, "unit": "kg"}),
+    ("kal kya mangwana hai", "stock.reorder", {}),
+    ("aaj ka munafa", "stock.profit", {"week": False}),
+    ("is hafte kitna kamaya", "stock.profit", {"week": True}),
+    ("sabse zyada kya bik raha hai", "stock.best", {}),
+    ("is hafte vs pichhle hafte", "stock.trend", {}),
+    ("Seema ko gluten-free aata aate hi batana", "requests.add", {"customer": "Seema"}),
+    ("सीमा को ग्लूटेन-फ्री आटा आते ही बताना", "requests.add", {"customer_raw": "सीमा"}),
+    ("customers ke liye kya mangwana hai", "requests.list", {}),
+])
+def test_voice_detection(line, intent, extra):
+    matcher = Matcher([], [])
+    tokens = tokenize(line)
+    words = [t for t in tokens if not t.sep]
+    tags = set().union(*(tags_for(t.key) for t in words))
+    utterance = Utterance(line, tokens, words, tags, parse(line, matcher), matcher)
+    feature = stock.FEATURE if intent.startswith("stock.") else requests.FEATURE
+    result = feature.detect(utterance)
+    assert result.intent == intent
+    assert all(result.extra[key] == value for key, value in extra.items())
