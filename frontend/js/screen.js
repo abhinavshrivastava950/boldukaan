@@ -81,7 +81,7 @@ function drawNav(nav, views, state, ctx, active) {
     button.replaceChildren(
       graphic,
       h('span', { class: 'view-tab-label' }, label),
-      badge != null && badge !== false ? h('span', { class: 'view-badge pill' }, String(badge)) : null,
+      ...(badge != null && badge !== false ? [h('span', { class: 'view-badge pill' }, String(badge))] : []),
     );
   }
   for (const button of buttons.values()) button.remove();

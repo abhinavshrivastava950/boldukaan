@@ -399,7 +399,7 @@ function paintResult(result, source) {
     buttons: mergeButtons(result.reply?.actions ?? result.actions, pending?.options),
     choose: pending?.kind === 'choose',
     link: result.reply?.link ?? result.link,
-    card: result.reply?.card,
+    card: result.reply?.card ?? result.card,
   });
 }
 
