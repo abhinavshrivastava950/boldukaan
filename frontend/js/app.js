@@ -418,13 +418,21 @@ async function resetDemo({ forTour = false } = {}) {
 /* ------------------------------------------------------------------ */
 
 /** Draw the reply area: what was heard, the answer, and any buttons. */
-function paintReply({ tone = 'idle', heard = '', text = '', intent = '', confidence = null, buttons = [], choose = false, link = null, card = null, source }) {
+function paintReply({ tone = 'idle', heard = '', filtered = [], text = '', intent = '', confidence = null, buttons = [], choose = false, link = null, card = null, source }) {
   const { reply } = els;
   reply.dataset.tone = TONES[tone] ? tone : 'ok';
   reply.dataset.source = source ?? '';
 
   els.replyHeard.hidden = !heard;
-  els.replyHeardText.textContent = heard;
+  const transcript = [];
+  let offset = 0;
+  for (const fragment of filtered) {
+    const start = heard.indexOf(fragment, offset);
+    if (start < 0) continue;
+    transcript.push(heard.slice(offset, start), h('s', { title: 'Counter baat-cheet' }, fragment));
+    offset = start + fragment.length;
+  }
+  els.replyHeardText.replaceChildren(...transcript, heard.slice(offset));
   setLang(els.replyHeardText, heard);
 
   els.replyIcon.replaceChildren(icon(TONES[tone]?.icon ?? 'check'));
@@ -474,6 +482,7 @@ function paintResult(result, source) {
     source,
     tone: result.reply?.tone ?? (result.ok ? 'ok' : 'error'),
     heard: result.heard,
+    filtered: result.filtered,
     text: result.reply?.text ?? '',
     intent: result.intent,
     confidence: result.confidence,
