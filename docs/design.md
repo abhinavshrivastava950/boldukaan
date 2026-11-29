@@ -1,101 +1,67 @@
-# BolDukaan Design System — Bahi-Khata × Litho Press
+# BolDukaan Design System (Round 2) — Printed Kirana Counter
 
-**Direction:** Tactile Indian shopkeeper print-craft. BolDukaan looks and feels like a well-kept *bahi-khata* ledger resting beside a rubber stamp pad, a matchbox-label cash memo, and a physical press-to-talk hardware console — never a generic SaaS dashboard.
-
----
-
-## 1. Concept & Visual References
-
-- **Red-cloth *bahi-khata* ledger:** Unbleached cotton-rag paper (`--paper`), faint ruled lines, and *laal-kapda* crimson (`--red`) reserved strictly for the mic, udhaar (credit owed), and critical alerts.
-- **Indian matchbox labels & cinema-poster halftone:** High-contrast ink rules (`1px`–`2px`), hard press-registration offset shadows (`2px 2px 0`), and a pure CSS + SVG **Ben-Day halftone & Bayer pixel-dither pattern background** (pattern only, zero photos).
-- **Ration-card & shop stamps:** Crisp uppercase monospace stamp pills (`pill`, `intent`, `days`) with tight borders and diagonal hatch accents on overdue balances.
-- **Tactile counter hardware:** The microphone button is a physical crimson keycap/stamp-pad (`88px` phone, `104px` desktop) with concentric halftone halo rings when listening — never a glowing neon orb.
+**Direction:** A printed object from an Indian kirana counter, not a SaaS dashboard. Warm unbleached rag paper by default, Ek Type's **Anek** across 10 Indian scripts, a printed cash-memo receipt with one giant rupee total, a ruled *bahi-khata* ledger page with no avatars, and cinema-poster halftone used purposefully twice.
 
 ---
 
-## 2. Colour Tokens (WCAG AA Checked)
+## 1. Concept & Identity
 
-| Token | Light ("Din ka Panna") | Dark ("Raat ka Hisaab") | Role |
+- **Swappability test (*impeccable*):** Swap out the logo and name, and the screen still reads immediately as an Indian kirana counter: the sindoor-red rubber-stamp mic pad, the perforated cash-memo bill slip, the red-margined *bahi-khata* ledger in dual script, and the shop fascia halftone band.
+- **Light paper is the default:** Rag paper (`#F6F1E5`) and receipt paper (`#FFFDF8`) are always the default (no automatic OS dark-mode switch). Explicit dark mode (`[data-theme="dark"]`) is reserved for an intentional Settings toggle.
+- **No AI-slop tells:** Zero monospace UI labels, zero uppercase tracked headers (`TODAY`, `SALES`), zero 4-tile KPI grids, zero pill chips on numbers or example phrases, zero initials-in-a-box avatars, zero coloured stripes on cards, zero glowing orbs, zero arrows on buttons, zero full-page dot wallpaper.
+
+---
+
+## 2. Colour Tokens (2–3 Core + 1 Accent, WCAG AA)
+
+| Token | Light (Default) | Dark (`[data-theme="dark"]`) | Purpose |
 |---|---|---|---|
-| `--paper` | `#F4EFE4` | `#151310` | Unbleached rag paper / carbon slate ground |
-| `--paper-2` | `#EAE1D0` | `#201C17` | Ledger margin, inactive tabs, tile wells |
-| `--card` | `#FFFDF8` | `#1C1915` | Card & receipt paper surface |
-| `--ink` | `#1A1713` | `#F3EDE2` | Primary ink (contrast > 13:1 on `--card`) |
-| `--ink-2` | `#4A433B` | `#C7BEB0` | Secondary labels (contrast > 7:1) |
-| `--ink-3` | `#665E52` | `#998F81` | Captions, muted metadata (contrast ≥ 4.6:1) |
-| `--line` | `rgba(26, 23, 19, 0.14)` | `rgba(243, 237, 226, 0.14)` | Hairline ink dividers |
-| `--line-2` | `rgba(26, 23, 19, 0.28)` | `rgba(243, 237, 226, 0.28)` | Crisp card/control borders |
-| `--red` | `#B02917` | `#EB6550` | Sindoor crimson: mic, udhaar, danger (AA on `--card`) |
-| `--red-deep` | `#871C0E` | `#F48A79` | Pressed crimson / stale badge ink |
-| `--red-soft` | `#F8E5DF` | `#3A1E1A` | Udhaar wash / mic disabled tint |
-| `--green` | `#146C43` | `#46C485` | Syaahi green: jama, cash collected, WhatsApp link |
-| `--green-deep` | `#0E5132` | `#69D69E` | Hover green |
-| `--green-soft` | `#DFEFE6` | `#173325` | Payment wash |
-| `--amber` | `#855200` | `#E8AD42` | Haldi ochre: low stock, warnings |
-| `--amber-soft` | `#FBF0D6` | `#352812` | Warning wash |
-| `--blue` | `#1E437A` | `#7DA7EB` | Stamp-pad neel: questions, focus ring |
-| `--blue-soft` | `#E5ECF7` | `#1A273D` | Question wash |
-| `--glow` | `#FCE8BE` | `#3D3118` | New-row flash highlight |
-| `--focus` | `#1E437A` | `#7DA7EB` | Keyboard focus ring (`2.5px solid`) |
-
-Dark mode activates automatically via `@media (prefers-color-scheme: dark)` and explicitly via `[data-theme="dark"]` (for the styleguide and future shell toggle).
+| `--paper` | `#F6F1E5` | `#171410` | Unbleached rag shop paper |
+| `--paper-2` | `#EBE3D2` | `#221E18` | Ledger fold / active tab wash |
+| `--card` | `#FFFDF8` | `#1E1A15` | Cash-memo & ledger sheet paper |
+| `--ink` | `#1E1914` | `#F3ECE0` | Carbon ink (contrast > 14:1) |
+| `--ink-2` | `#4A4238` | `#C8BFB1` | Secondary copy (> 8:1) |
+| `--ink-3` | `#685F53` | `#9C9284` | Captions, rates, inline counts (≥ 4.6:1 AA) |
+| `--red` | `#B42818` | `#E8624D` | **Sindoor accent:** mic stamp pad, udhaar owed, khata margin rule |
+| `--green` | `#166B3D` | `#47C27E` | **Syaahi green:** money coming in (jama, collected, WhatsApp link) |
+| `--amber` | `#875200` | `#E5AA42` | **Haldi ochre:** low-stock and voice warnings |
+| `--blue` | `#224675` | `#7FA7E5` | Clarifying question icon & keyboard focus ring |
 
 ---
 
-## 3. Typography & Offline Indic Coverage
+## 3. Typography (Indian-Script-First, Offline OFL)
 
-All fonts are **SIL OFL 1.1**, vendored locally in `frontend/fonts/` (zero external CDNs, works fully offline in Docker):
-
-- **Display (`--font-display`):** `Bricolage Grotesque Variable` — expressive ink-trap grotesque for wordmark, card titles, and `₹` bill totals.
-- **Body & Multi-script Indic (`--font-sans` / `--font-hi`):** `Noto Sans Variable` + script-specific `unicode-range` subsets for **Devanagari** (`Noto Sans Devanagari Variable`), **Kannada**, **Tamil**, **Telugu**, **Bengali**, and **Gujarati**. Only the needed script `.woff2` is loaded by the browser.
-- **Monospace (`--font-mono`):** `IBM Plex Mono` (`400`, `600`) — intent tags, timestamps, confidence meters, stamp codes, `kbd` keys.
-- **Scale:** `12px` stamp/meta · `13.5px` chips/subtitles · `15px` body · `17–19px` card titles · `21–22px` reply text · `24–26px` KPI tiles (`tabular-nums lining-nums` via `.num`) · `40–54px` bill total.
-
----
-
-## 4. Pattern System (`frontend/patterns/`)
-
-All patterns are crisp geometric textures — **zero photos, zero heavy `filter: contrast()` full-screen passes, zero layout jank**:
-
-1. **Cinema Halftone Field (`halftone-dots.svg` + CSS `radial-gradient` & `mask-image`):** Staggered 45° Ben-Day dot field (`10px` pitch) applied across the canvas background with a soft radial mask fade behind the counter console so text remains razor-sharp while the margins breathe with printed dot texture.
-2. **4×4 Ordered Bayer Pixel Dither (`bayer-4x4.svg`):** Crisp `shape-rendering="crispEdges"` 4×4 Bayer threshold tile used on the Voice Console header band, empty bill well, and active mic ring border.
-3. **Bahi-Khata Ruled Grid (`ledger-rule.svg` + CSS repeating rule):** Subtle horizontal ledger ruling (`32px` pitch) and double-red margin hairline on the `khata` and `bill` surfaces.
-4. **Cash-Memo Perforation (`perforation.svg`):** Repeating ticket-stub notch border along `.bill-foot` above the rupee total.
-5. **Stamp Diagonal Hatch (`stamp-hatch.svg`):** Fine 45° print hatch used inside overdue (`[data-age="stale"]`) badges and danger surfaces.
+- **Family:** **Anek** variable (`wght 100..800`, `wdth 75%..125%`) by Ek Type (Mumbai), vendored locally in `frontend/fonts/` across all 10 scripts: Latin, Devanagari, Bangla, Gujarati, Gurmukhi, Kannada, Malayalam, Odia, Tamil, and Telugu.
+- **Hierarchy via weight and width, not caps or monospace:**
+  - Wordmark: `21px–23px`, weight `760`, stretch `112%`.
+  - Giant Bill Total (the single focal number): `48px–64px`, weight `780`, stretch `112%`.
+  - Spoken reply: `20px–22px`, weight `600`.
+  - Body, cash-memo lines, ledger rows: `15.5px–16px` with `tabular-nums lining-nums` (`.num`).
+  - Monospace is used **only** for `<kbd>`.
 
 ---
 
-## 5. Components & Motion
+## 4. Halftone & Pattern System (`frontend/patterns/`, Purpose-Gate)
 
-- **Surface rule:** Every `.card` sits on `--card` with a `1px solid var(--line-2)` ink frame and a crisp `3px 3px 0 var(--line)` print-press registration offset (no blurry SaaS cloud shadows).
-- **Shared contract classes preserved:** `card`, `card-head`, `card-title`, `pill`, `btn`, `btn--primary`, `btn--danger`, `tiles`, `tile`, `num`, `empty`, `table`, plus `mic`, `reply`, `voice`, `dock`, `bill`, `khata`, `stock`, `activity`, `drawer`, `review-card` (feature review card pattern).
-- **Touch & Mobile:** `16px` gutter, zero horizontal overflow at `360px` phone width, `44px+` buttons/chips, `88px` phone / `104px` desktop mic (`>= 72px`).
-- **Motion:** Snappy mechanical easing (`--ease: cubic-bezier(0.22, 0.61, 0.36, 1)`), subtle press-down translate (`translate(1px, 1px)`), halftone halo pulse when listening, and full `@media (prefers-reduced-motion: reduce)` compliance (steady crimson ring replaces animation).
+Clean paper sits behind the entire workspace. Patterns appear only where they serve a specific physical print metaphor:
 
----
-
-## 6. Anti–AI-Slop Checklist
-
-- **NO** purple/indigo/blue-violet gradients or glowing aurora blobs.
-- **NO** glassmorphism (`backdrop-filter: blur` over photos) — headers and docks use crisp opaque/halftone-bordered paper bands.
-- **NO** emoji used as UI icons — crisp `1.9px` stroke geometric SVGs only.
-- **NO** generic centred hero cards or floating pill navs — asymmetric 2-column counter + ledger layout anchored to real shop workflow.
-- **NO** soft blurred drop shadows everywhere — crisp `1px`/`2px` ink borders + hard offset print registration shadows.
-- **NO** hotlinked Google Fonts or CDN assets — 100% vendored offline assets.
+1. **Shop Fascia Halftone Band (`halftone-band.svg` on `.topbar::after`):** A graduated cinema-poster dot screen stepping from fine specks into dense sindoor red on the right side of the top fascia, anchoring the shop header in Indian print signage.
+2. **Mic Rubber-Stamp Pad (`halftone-stamp.svg` on `.mic-halo`):** A concentric graduated Ben-Day halftone ring around the `88px`/`104px` crimson mic button, replacing blurred neon glow with a printed rubber-stamp pad impression.
+3. **Cash-Memo Perforation (`perforation.svg` on `.bill-foot::before`):** A tear-off notch divider separating item lines from the rupee total.
 
 ---
 
-## 7. Asset Sources & Licences
+## 5. Layout Rhythm & Motion
+
+- **Asymmetric counter (`1440px`):** Quiet left navigation rail (`116px`) → open voice console + printed cash memo (`Bill`) on the left; unboxed running `Aaj` sentence (`Sales ₹1,265 · Cash ₹1,265 · Udhaar diya ₹0 · Wapas aaya ₹0`), ruled `Khata` ledger page (with red vertical margin line, no avatars), and flat `Kam stock` / `Activity` lists on the right.
+- **Mobile (`390px`):** `16px` gutter, zero horizontal scroll (`scrollWidth === 390`), `88px` crimson mic above the `54px` bottom tab bar.
+- **Motion:** Meaningful state transitions only (listening halftone stamp pulse, new bill line highlight, total bump), fully disabled under `@media (prefers-reduced-motion: reduce)`.
+
+---
+
+## 6. Asset Sources & Licences
 
 | Asset | Source | Licence |
 |---|---|---|
-| `bricolage-grotesque-*.woff2` | `@fontsource-variable/bricolage-grotesque` (Ateliertriay) | SIL OFL 1.1 (`frontend/fonts/bricolage-grotesque.OFL.txt`) |
-| `noto-sans-*.woff2` | `@fontsource-variable/noto-sans` (Google Noto Fonts) | SIL OFL 1.1 (`frontend/fonts/noto-sans.OFL.txt`) |
-| `noto-sans-devanagari.woff2` | `@fontsource-variable/noto-sans-devanagari` | SIL OFL 1.1 (`frontend/fonts/noto-sans-devanagari.OFL.txt`) |
-| `noto-sans-kannada.woff2` | `@fontsource-variable/noto-sans-kannada` | SIL OFL 1.1 (`frontend/fonts/noto-sans-kannada.OFL.txt`) |
-| `noto-sans-tamil.woff2` | `@fontsource-variable/noto-sans-tamil` | SIL OFL 1.1 (`frontend/fonts/noto-sans-tamil.OFL.txt`) |
-| `noto-sans-telugu.woff2` | `@fontsource-variable/noto-sans-telugu` | SIL OFL 1.1 (`frontend/fonts/noto-sans-telugu.OFL.txt`) |
-| `noto-sans-bengali.woff2` | `@fontsource-variable/noto-sans-bengali` | SIL OFL 1.1 (`frontend/fonts/noto-sans-bengali.OFL.txt`) |
-| `noto-sans-gujarati.woff2` | `@fontsource-variable/noto-sans-gujarati` | SIL OFL 1.1 (`frontend/fonts/noto-sans-gujarati.OFL.txt`) |
-| `ibm-plex-mono-*.woff2` | `@fontsource/ibm-plex-mono` (IBM Corp.) | SIL OFL 1.1 (`frontend/fonts/ibm-plex-mono.OFL.txt`) |
-| `frontend/patterns/*.svg` | Original BolDukaan SVG patterns (Bayer 4×4 matrix, Ben-Day halftone, ledger rule, perforation, hatch) | MIT (same as repo `LICENSE`) |
+| `anek-*-wdth-normal.woff2` (10 scripts) | `@fontsource-variable/anek-*` (Ek Type) | SIL OFL 1.1 (`frontend/fonts/anek-*.OFL.txt`) |
+| `halftone-band.svg`, `halftone-stamp.svg`, `perforation.svg` | Original BolDukaan SVG patterns | MIT (repo `LICENSE`) |
