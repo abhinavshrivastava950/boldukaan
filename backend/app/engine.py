@@ -20,6 +20,7 @@ from . import ai, features, seed
 from .db import Database, iso, now, parse_iso
 from .fmt import (days_ago_say, days_ago_text, join_en, join_hi, line_amount, money, money_say,
                   qty_label, qty_say, to_paise)
+from .lang.langs import rewrite
 from .lang.normalize import tokenize
 from .lang.lexicon import tags_for
 from .lang.translit import has_devanagari
@@ -392,8 +393,8 @@ class Shop:
     # The command entry point
     # =====================================================================
     def parse_command(self, text: str, matcher: Matcher, language: str | None = None) -> Parse:
-        core = parse(text, matcher)
-        tokens = tokenize(text)
+        core = parse(text, matcher, language)
+        tokens = tokenize(rewrite(text, language))
         words = [token for token in tokens if not token.sep]
         tags = set().union(*(tags_for(token.key) for token in words))
         utterance = features.Utterance(text, tokens, words, tags, core, matcher, language)

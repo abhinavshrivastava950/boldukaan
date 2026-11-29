@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from .db import Database
 from .engine import Shop
 from .features import FEATURES
+from .lang.langs import LANGUAGES
 
 FRONTEND = Path(os.environ.get("BOLDUKAAN_FRONTEND", Path(__file__).resolve().parents[2] / "frontend"))
 
@@ -40,7 +41,7 @@ def health() -> dict:
 
 @app.get("/api/config")
 def config() -> dict:
-    return shop.config()
+    return {**shop.config(), "languages": LANGUAGES}
 
 
 @app.get("/api/state")

@@ -262,13 +262,24 @@ def reverse_reorder_level(db, shop_id, entry_id, at):
 
 
 def stock_check(ctx, product, qty):
+    """A warning (text, say) when a bill line needs more than the counted stock.
+
+    The engine adds the question ("Phir bhi bill banaun?"), so this returns only
+    the fact. Items whose stock was never counted (no stock history yet, e.g. an
+    item added at the counter a moment ago) are not warned about.
+    """
     if product["stock"] >= qty:
+        return None
+    if product["stock"] <= 0 and ctx.db.one(
+            "SELECT 1 FROM stock_movements WHERE shop_id = ? AND product_id = ? LIMIT 1",
+            (ctx.shop_id, product["id"])) is None:
         return None
     available = max(0, product["stock"])
     label = qty_label(available, product["unit"]) if available else "0"
     say = qty_say(available, product["unit"]) if available else "शून्य"
-    return (f"Stock mein sirf {label} hai, phir bhi bill banaun?",
-            f"स्टॉक में सिर्फ़ {say} है, फिर भी बिल बनाऊँ?")
+    name, name_hi = product.get("name"), product.get("name_hi")
+    return (f"Stock mein sirf {label}{' ' + name if name else ''} hai.",
+            f"स्टॉक में सिर्फ़ {say}{' ' + name_hi if name_hi else ''} है।")
 
 
 def whatsapp_draft(message, phone=None):

@@ -1,0 +1,44 @@
+from ._pack import decimal_cardinals
+
+NUMBERS = decimal_cardinals(
+    "ಸೊನ್ನೆ|sonne ಒಂದು|ondu ಎರಡು|eradu ಮೂರು|mooru ನಾಲ್ಕು|naalku ಐದು|aidu ಆರು|aaru ಏಳು|elu ಎಂಟು|entu ಒಂಬತ್ತು|ombattu",
+    "ಹತ್ತು|hattu ಇಪ್ಪತ್ತು|ippattu ಮೂವತ್ತು|moovattu ನಲವತ್ತು|nalavattu ಐವತ್ತು|aivattu ಅರವತ್ತು|aravattu ಎಪ್ಪತ್ತು|eppattu ಎಂಬತ್ತು|embattu ತೊಂಬತ್ತು|tombattu",
+    "ಹತ್ತ|hatt ಇಪ್ಪತ್ತ|ippatt_ ಮೂವತ್ತ|moovatt_ ನಲವತ್ತ|nalavatt_ ಐವತ್ತ|aivatt_ ಅರವತ್ತ|aravatt_ ಎಪ್ಪತ್ತ|eppatt_ ಎಂಬತ್ತ|embatt_ ತೊಂಬತ್ತ|tombatt_",
+    "ನೂರು|nooru",
+    eleven=("ಹನ್ನೊಂದು|hannondu ಹನ್ನೆರಡು|hanneradu ಹದಿಮೂರು|hadimooru ಹದಿನಾಲ್ಕು|hadinaalku "
+            "ಹದಿನೈದು|hadinaidu ಹದಿನಾರು|hadinaaru ಹದಿನೇಳು|hadinelu ಹದಿನೆಂಟು|hadinentu ಹತ್ತೊಂಬತ್ತು|hattombattu"),
+)
+# Compound tens use the linker -a-, which contracts before some vowels.
+_TENS = "ಇಪ್ಪತ್ತ ಮೂವತ್ತ ನಲವತ್ತ ಐವತ್ತ ಅರವತ್ತ ಎಪ್ಪತ್ತ ಎಂಬತ್ತ ತೊಂಬತ್ತ".split()
+_ROMAN_TENS = "ippatta moovatta nalavatta aivatta aravatta eppatta embatta tombatta".split()
+_ENDINGS = "ೊಂದು ೆರಡು ಮೂರು ನಾಲ್ಕು ೈದು ಾರು ೇಳು ೆಂಟು ೊಂಬತ್ತು".split()
+_ROMAN_ENDINGS = "ondu eradu mooru naalku aidu aaru elu entu ombattu".split()
+for decade, (stem, roman) in enumerate(zip(_TENS, _ROMAN_TENS), 2):
+    for one, (ending, spoken) in enumerate(zip(_ENDINGS, _ROMAN_ENDINGS), 1):
+        NUMBERS[stem + ending] = str(decade * 10 + one)
+        NUMBERS[roman + spoken if one in {3, 4} else roman[:-1] + spoken] = str(decade * 10 + one)
+
+WORDS = {
+    "daam": "ಬೆಲೆ|bele|ಬೆಲೆ ಎಷ್ಟು|bele eshtu",
+    "sau": "ನೂರ|ನೂರಾ|noora", "hazaar": "ಸಾವಿರ|saavira|savira",
+    "2 sau": "ಇನ್ನೂರು|ಇನ್ನೂರ|innooru|innoora", "3 sau": "ಮುನ್ನೂರು|ಮುನ್ನೂರ|munnooru|munnoora",
+    "4 sau": "ನಾನೂರು|naanooru",
+    "0.5": "ಅರ್ಧ|ardha|ardhaa", "0.25": "ಕಾಲು|kaalu",
+    "rupaye": "ರೂಪಾಯಿ|ರೂಪಾಯಿಗಳು|ರೂಪಾಯಿಗೆ|roopayi|rupayi|roopaayi",
+    "kg": "ಕಿಲೋ|kilo", "gram": "ಗ್ರಾಂ|ಗ್ರಾಮ್|graam", "litre": "ಲೀಟರ್|leeter|liter",
+    "packet": "ಪ್ಯಾಕೆಟ್|pyaaket", "dozen": "ಡಜನ್|dajan",
+    "de do": "ಕೊಡಿ|ಕೊಡು|kodi|kodu", "khata mein likho": "ಖಾತೆಗೆ ಹಾಕಿ|ಖಾತೆಗೆ ಬರೆಯಿರಿ|khatege haaki|khaatege bareyiri|ಉಧಾರಕ್ಕೆ ಹಾಕಿ|udharakke haaki",
+    "chuka diya": "ಕೊಟ್ಟರು|kottaru|ಪಾವತಿಸಿದರು|paavatisidaru", "paid": "ಪಾವತಿಯಾಯಿತು|paavatiyaayitu",
+    "kitna": "ಎಷ್ಟು|eshtu|estu", "baaki": "ಬಾಕಿ|baaki|ಉಳಿದಿದೆ|ulidide",
+    "remind": "ನೆನಪಿಸಿ|nenapisi", "hatao": "ತೆಗೆದು ಹಾಕಿ|ತೆಗೆದುಹಾಕಿ|tegedu haaki|ತೆಗೆದುಹಾಕು|ತೆಗೆದುಬಿಡಿ",
+    "aaj ki bikri": "ಇವತ್ತಿನ ಮಾರಾಟ|ಇಂದಿನ ಮಾರಾಟ|ivattina maaraata|indina maarata",
+    "undo": "ರದ್ದು ಮಾಡಿ|raddu maadi", "haan": "ಹೌದು|haudu|howdu", "nahi": "ಇಲ್ಲ|illa|ಬೇಡ|beda",
+    "aur": "ಮತ್ತು|mattu",
+}
+
+PRODUCTS = {
+    "Chawal": "ಅಕ್ಕಿ|akki", "Cheeni": "ಸಕ್ಕರೆ|sakkare", "Sarson Tel": "ಸಾಸಿವೆ ಎಣ್ಣೆ|saasive enne|ಎಣ್ಣೆ|enne",
+    "Doodh": "ಹಾಲು|haalu|halu", "Namak": "ಉಪ್ಪು|uppu", "Ande": "ಮೊಟ್ಟೆ|motte|ಮೊಟ್ಟೆಗಳು|mottegalu",
+    "Sabun": "ಸಾಬೂನು|saaboonu", "Toor Dal": "ತೊಗರಿ ಬೇಳೆ|togari bele", "Moong Dal": "ಹೆಸರು ಬೇಳೆ|hesaru bele",
+    "Aata": "ಗೋಧಿ ಹಿಟ್ಟು|godhi hittu", "Ghee": "ತುಪ್ಪ|tuppa",
+}

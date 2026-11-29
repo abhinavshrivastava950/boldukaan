@@ -17,13 +17,14 @@ NUKTA = "़"
 
 INDEPENDENT_VOWELS = {
     "अ": "a", "आ": "aa", "इ": "i", "ई": "ee", "उ": "u", "ऊ": "oo",
-    "ऋ": "ri", "ए": "e", "ऐ": "ai", "ओ": "o", "औ": "au", "ऑ": "o", "ऍ": "e",
+    "ऋ": "ri", "ऎ": "e", "ए": "e", "ऐ": "ai", "ऒ": "o", "ओ": "o",
+    "औ": "au", "ऑ": "o", "ऍ": "e",
 }
 
 MATRAS = {
     "ा": "aa", "ि": "i", "ी": "ee", "ु": "u", "ू": "oo",
     "ृ": "ri", "े": "e", "ै": "ai", "ो": "o", "ौ": "au",
-    "ॉ": "o", "ॅ": "e",
+    "ॉ": "o", "ॅ": "e", "ॆ": "e", "ॊ": "o",
 }
 
 CONSONANTS = {
@@ -32,7 +33,7 @@ CONSONANTS = {
     "ट": "t", "ठ": "th", "ड": "d", "ढ": "dh", "ण": "n",
     "त": "t", "थ": "th", "द": "d", "ध": "dh", "न": "n",
     "प": "p", "फ": "ph", "ब": "b", "भ": "bh", "म": "m",
-    "य": "y", "र": "r", "ल": "l", "व": "v",
+    "य": "y", "र": "r", "ऱ": "r", "ल": "l", "ळ": "l", "ऴ": "zh", "व": "v", "ऩ": "n",
     "श": "sh", "ष": "sh", "स": "s", "ह": "h",
 }
 
@@ -122,20 +123,21 @@ def _delete_schwas(units: list[list[str]]) -> None:
             cur[2] = "none"
 
 
-def _translit_word(word: str) -> str:
+def _translit_word(word: str, drop_schwas: bool) -> str:
     units = _word_units(word)
-    _delete_schwas(units)
+    if drop_schwas:
+        _delete_schwas(units)
     return "".join(c + v for c, v, _ in units)
 
 
-def transliterate(text: str) -> str:
+def transliterate(text: str, *, drop_schwas: bool = True) -> str:
     """Convert every Devanagari run in `text` to Roman; leave the rest as is."""
     out: list[str] = []
     buf: list[str] = []
 
     def flush() -> None:
         if buf:
-            out.append(_translit_word("".join(buf)))
+            out.append(_translit_word("".join(buf), drop_schwas))
             buf.clear()
 
     for ch in text:

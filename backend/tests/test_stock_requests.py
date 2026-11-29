@@ -111,8 +111,8 @@ def test_billing_stock_check_and_ambiguity():
     row = {"stock": 1, "unit": "kg"}
     assert stock.stock_check(SimpleNamespace(), row, 1) is None
     assert stock.stock_check(SimpleNamespace(), row, 2) == (
-        "Stock mein sirf 1 kg hai, phir bhi bill banaun?",
-        "स्टॉक में सिर्फ़ एक किलो है, फिर भी बिल बनाऊँ?",
+        "Stock mein sirf 1 kg hai.",
+        "स्टॉक में सिर्फ़ एक किलो है।",
     )
 
 
