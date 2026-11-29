@@ -39,8 +39,12 @@ registerCard('upi.qr', (card) => {
 
 registerCard('upi.inbox', (card, ctx) => {
   const waiting = card.inbox.filter((entry) => !entry.matched).length;
+  const hint = card.needs_statement ? 'Milaan karne ke liye UPI statement ki CSV daliye.'
+    : card.no_bill ? 'Koi bill khula nahi hai. Payment ka SMS UPI inbox mein daliye.'
+      : card.inbox.length ? `${waiting} payment khate ya bill se nahi jude`
+      : 'Paise aane ka SMS ya app notification inbox mein daliye.';
   return h('div', { class: 'upi-actions' },
-    h('span', { class: 'pill' }, `${waiting} payment baaki`),
+    h('p', {}, hint),
     h('button', { type: 'button', class: 'action', onclick: () => ctx.navigate('upi') }, 'UPI inbox kholein'),
   );
 });
@@ -83,12 +87,15 @@ registerCard('upi.bulk', (card) => {
   );
 });
 
-registerCard('upi.today', (card) => h('section', { class: 'upi-stack' },
+registerCard('upi.today', (card, ctx) => h('section', { class: 'upi-stack' },
   h('header', { class: 'card-head' }, h('h3', { class: 'card-title' }, 'Aaj UPI se aaye'),
     h('strong', { class: 'num upi-total' }, rupees(card.received_paise))),
-  h('dl', { class: 'upi-entries' },
+  card.received_paise ? h('dl', { class: 'upi-entries' },
     h('dt', {}, 'Khate mein jama'), h('dd', { class: 'num' }, rupees(card.khata_paise)),
     h('dt', {}, 'Bina khata milaye'), h('dd', { class: 'num' }, rupees(card.unassigned_paise)),
+  ) : h('div', { class: 'upi-actions' },
+    h('p', {}, 'Aaj ke UPI payment likhne ke liye SMS inbox mein daliye.'),
+    h('button', { type: 'button', class: 'action', onclick: () => ctx.navigate('upi') }, 'UPI inbox kholein'),
   ),
 ));
 
@@ -154,7 +161,8 @@ function inboxView(state, ctx) {
     upi?.today ? h('div', { class: 'upi-actions' }, h('strong', { class: 'num upi-total' }, rupees(upi.today.received_paise)),
       command(ctx, 'Aaj ka UPI hisaab', 'aaj UPI se kitna aaya')) : null,
     settings, receive, upload,
-    rows.length ? h('ul', { class: 'upi-entries' }, rows) : h('p', { class: 'empty' }, 'Abhi koi UPI message nahi hai.'),
+    rows.length ? h('ul', { class: 'upi-entries' }, rows)
+      : h('p', { class: 'empty' }, 'Payment ka SMS yahan paste ya share karein. Bill banana zaroori nahi.'),
   );
 }
 

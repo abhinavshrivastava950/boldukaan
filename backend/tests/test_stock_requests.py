@@ -104,17 +104,22 @@ def test_damage_count_and_replacement_undo(db):
     assert stock.product(db, 1, 1)["stock"] == 10
 
 
-def test_billing_stock_check_and_ambiguity():
+def test_billing_stock_check_and_ambiguity(db):
     products = [{"id": 1, "name": "Aata", "aliases": ["flour"]},
                 {"id": 2, "name": "Besan", "aliases": ["flour"]}]
     assert stock.matching_products(products, "flour") == [1, 2]
     assert stock.matching_products(products, "gluten-free aata") == []
-    row = {"stock": 1, "unit": "kg"}
-    assert stock.stock_check(SimpleNamespace(), row, 1) is None
-    assert stock.stock_check(SimpleNamespace(), row, 2) == (
-        "Stock mein sirf 1 kg hai.",
-        "स्टॉक में सिर्फ़ एक किलो है।",
+    ctx = SimpleNamespace(db=db, shop_id=1)
+    assert stock.stock_check(ctx, dict(stock.product(db, 1, 1)), 11) is None
+    adjustment = stock.adjust_stock(db, 1, 1, 1, AT)
+    row = dict(stock.product(db, 1, 1))
+    assert stock.stock_check(ctx, row, 1) is None
+    assert stock.stock_check(ctx, row, 2) == (
+        "Stock mein sirf 1 kg Aata hai.",
+        "स्टॉक में सिर्फ़ एक किलो आटा है।",
     )
+    stock.reverse_movement(db, 1, adjustment, AT)
+    assert stock.stock_check(ctx, dict(stock.product(db, 1, 1)), 11) is None
 
 
 def test_reorder_profit_and_product_sales(db):
@@ -137,12 +142,12 @@ def test_reorder_profit_and_product_sales(db):
     assert stock.reverse_reorder_level(db, 1, level, AT) is None
     assert stock.product(db, 1, 1)["reorder_level"] == 10
     start = AT - timedelta(days=7)
-    assert stock.estimate_profit(db, 1, start, AT) == {"profit_paise": 20000, "missing_cost_lines": 1}
+    assert stock.estimate_profit(db, 1, start, AT) == {"profit_paise": 20000, "sale_lines": 2, "missing_cost_lines": 1}
     assert [r["qty"] for r in stock.sales_by_product(db, 1, start, AT)] == [20, 3]
     assert stock.sales_by_product(db, 1, start - timedelta(days=7), start)[0]["qty"] == 10
     assert stock.reorder_groups(db, 3, AT) == []
     assert stock.sales_by_product(db, 3, start, AT) == []
-    assert stock.estimate_profit(db, 3, start, AT) == {"profit_paise": 0, "missing_cost_lines": 0}
+    assert stock.estimate_profit(db, 3, start, AT) == {"profit_paise": 0, "sale_lines": 0, "missing_cost_lines": 0}
 
 
 def test_request_exact_arrival_draft_and_undo(db):

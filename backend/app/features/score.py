@@ -216,10 +216,17 @@ class ScoreFeature(Feature):
         op = p.intent.partition(".")[2]
         if op == "reminder":
             if p.customer is None or not p.customer.ids:
+                if not ctx.shop.customers():
+                    return Reply("Abhi koi khata nahi hai. Pehle grahak ka udhaar likhiye.",
+                                 "अभी कोई खाता नहीं है। पहले ग्राहक का उधार लिखिए।", "warn", status="failed")
                 return Reply("Kisko reminder bheja? Naam ke saath boliye.",
                              "किसको रिमाइंडर भेजा? नाम के साथ बोलिए।", "warn", status="failed")
             return ctx.shop.resolve_customer(p, {"feature": self.name, "op": "reminder"}, confirm=False)
         score = self.state(ctx)
+        if not any(mission["progress"] for mission in score["today"]):
+            return Reply("Aaj abhi koi kaam nahi juda. Galla gin kar shuru kar sakte hain.",
+                         "आज अभी कोई काम नहीं जुड़ा। गल्ला गिनकर शुरू कर सकते हैं।",
+                         card={"type": "score.summary", **score})
         return Reply(f"Aaj {score['today_points']} point. Is hafte {score['week_points']} point.",
                      f"आज {score['today_points']} पॉइंट। इस हफ़्ते {score['week_points']} पॉइंट।",
                      card={"type": "score.summary", **score})

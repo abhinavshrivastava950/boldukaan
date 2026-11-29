@@ -20,7 +20,7 @@
 
 .app-shell .layout {
   padding-inline: var(--gutter);
-  padding-bottom: calc(var(--dock-h, 200px) + var(--view-nav-h) + 20px);
+  padding-bottom: calc(var(--view-nav-h) + 20px);
 }
 
 .secondary-view {
@@ -104,25 +104,29 @@
   height: auto;
   overflow: visible;
   clip: auto;
-  margin-block-end: 4px;
+  margin-block-end: 6px;
+  padding-inline-start: 10px;
+  border-inline-start: 3px solid var(--brand);
   color: var(--ink-2);
-  font-size: 1rem;
-  line-height: 1.35;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.4;
   white-space: normal;
+  overflow-wrap: anywhere;
 }
 
-.secondary-view .chips-wrap {
-  display: block;
-  min-width: 0;
-}
-
-.secondary-view .chips {
+.chips-wrap .chips {
   flex-wrap: wrap;
   overflow: visible;
 }
 
-.secondary-view .chip {
+.chips-wrap .chips li,
+.chips-wrap .chip {
   max-width: 100%;
+}
+
+.chips-wrap .chip {
+  min-height: 48px;
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -683,6 +687,59 @@ html body .voice-flow-chip {
   font-weight: 600;
 }
 
+/* Harmonize global #reply-sheet with Round 3 UPI-familiar surface & AAA tokens */
+html body .reply-sheet {
+  border: 1.5px solid var(--brand);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  color: var(--ink);
+  font-size: 1.0625rem;
+  box-shadow: var(--shadow-lift);
+}
+
+html body .reply-sheet:has(:is([data-source="voice"], [data-source="flow"])) {
+  border-color: var(--voice);
+  border-left: 4px solid var(--voice);
+}
+
+html body .reply-sheet:has([data-tone="error"]) {
+  border-color: var(--red);
+  border-left: 4px solid var(--red);
+}
+
+html body .reply-sheet:has([data-tone="ok"]) {
+  border-color: var(--green);
+}
+
+html body .reply-sheet-header {
+  padding: 10px var(--sheet-gutter);
+  background: var(--paper);
+  border-block-end: 1px solid var(--line);
+}
+
+html body .reply-sheet-header .card-title-en {
+  color: var(--ink-2);
+  font-size: 0.95rem;
+}
+
+html body .reply-sheet .reply-text {
+  color: var(--ink);
+  font-size: 1.25rem;
+  line-height: 1.38;
+}
+
+html body .reply-sheet .reply-actions {
+  background: var(--paper);
+  border-block-start: 1px solid var(--line);
+}
+
+@media (max-height: 540px) {
+  html body .reply-sheet {
+    inset-block: 8px auto;
+    max-height: calc(100dvh - 16px);
+  }
+}
+
 .shell-toast:not(:empty) {
   position: fixed;
   z-index: 32;
@@ -780,16 +837,19 @@ html body .voice-flow-chip {
     padding-bottom: calc(var(--view-nav-h) + 16px);
   }
 
-  #counter-view .dock {
+  #command-surface .dock {
     position: static;
     max-width: 100%;
     min-width: 0;
     grid-template-columns: auto minmax(0, 1fr);
     grid-template-areas: "mic voice" "form form" "chips chips";
     padding-inline: 0;
+    padding-bottom: 0;
+    border-top: 0;
+    background: transparent;
   }
 
-  #counter-view .voice {
+  #command-surface .voice {
     align-self: center;
   }
 }

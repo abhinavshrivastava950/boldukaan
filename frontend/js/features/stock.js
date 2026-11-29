@@ -24,7 +24,8 @@ function orderLink(url) {
   return href ? h('a', { class: 'btn', href, target: '_blank', rel: 'noopener noreferrer' }, 'WhatsApp order') : null;
 }
 
-function reorder(groups) {
+function reorder(groups, hasProducts = true) {
+  if (!hasProducts) return h('p', { class: 'empty' }, 'Saamaan jodne ke baad kam stock yahan dikhega.');
   if (!groups.length) return h('p', { class: 'empty' }, 'Abhi mangwane ki zarurat nahi hai.');
   return groups.map(group => h('section', { class: 'inventory-group' },
     h('header', { class: 'inventory-group-head' }, h('h3', {}, group.supplier), orderLink(group.draft)),
@@ -35,7 +36,7 @@ function reorder(groups) {
 }
 
 function purchaseHistory(purchases) {
-  if (!purchases.length) return h('p', { class: 'empty' }, 'Abhi koi khareed nahi likhi.');
+  if (!purchases.length) return h('p', { class: 'empty' }, 'Jab naya saamaan aaye, uski ginti aur khareed daam boliye.');
   return table(['Saamaan', 'Kitna', 'Supplier', 'Bill', 'Daam / unit', 'Kab'], purchases.map(item => [
     item.name, quantity(item.qty, item.unit), item.supplier ?? '—', amount(item.total_paise),
     amount(item.unit_cost_paise), formatWhen(item.created_at),
@@ -43,7 +44,8 @@ function purchaseHistory(purchases) {
 }
 
 function stockList(products) {
-  if (!products.length) return h('p', { class: 'empty' }, 'Stock ki list abhi khaali hai.');
+  if (!products.length) return h('p', { class: 'empty' },
+    'Stock ki list abhi khaali hai. Pehle saamaan ka bikri daam likhiye. Phir boliye, “aaj 5 kilo aloo aaye”.');
   return table(['Saamaan', 'Bacha', 'Limit', 'Bikri ka daam'], products.map(item => [
     h('span', { class: 'inventory-item' }, item.name,
       item.stock <= item.reorder_level ? h('span', { class: 'pill' }, 'Kam stock') : null),
@@ -64,7 +66,7 @@ registerView({
         h('button', { type: 'button', class: 'btn', onclick: () => ctx.send('sabse zyada kya bik raha hai', { source: 'button' }) }, 'Sabse zyada bika'),
         h('button', { type: 'button', class: 'btn', onclick: () => ctx.send('is hafte vs pichhle hafte', { source: 'button' }) }, 'Hafte ki tulna')),
       card('Stock ki list', stockList(products)),
-      card('Mangwane ki list', reorder(groups)),
+      card('Mangwane ki list', reorder(groups, products.length > 0)),
       card('Recent khareed', purchaseHistory(purchases)),
       renderRequests(state));
   },
@@ -79,7 +81,8 @@ registerCard('stock.confirm', data => card(descriptions[data.op],
 
 registerCard('stock.reorder', data => card('Mangwane ki list', reorder(data.groups)));
 registerCard('stock.profit', data => card(`${data.period} ka munafa · Andaaza`,
-  h('p', { class: 'inventory-highlight num' }, amount(data.profit_paise)),
+  data.sale_lines === 0 ? h('p', { class: 'empty' }, 'Abhi bikri nahi likhi gayi.')
+    : h('p', { class: 'inventory-highlight num' }, amount(data.profit_paise)),
   data.missing_cost_lines ? h('p', {}, 'Kuch saamaan ka khareed daam baaki hai.') : null));
 
 registerCard('stock.best', data => card(`${data.period} ki bikri`,
@@ -88,6 +91,9 @@ registerCard('stock.best', data => card(`${data.period} ki bikri`,
   ])) : h('p', { class: 'empty' }, 'Abhi bikri nahi hui.')));
 
 registerCard('stock.trend', data => {
+  if (!data.items.length && !data.previous.length) {
+    return card('Hafte ki bikri', h('p', { class: 'empty' }, 'Dono hafton mein abhi bikri nahi likhi gayi.'));
+  }
   const current = new Map(data.items.map(item => [item.id, item]));
   const previous = new Map(data.previous.map(item => [item.id, item]));
   const ids = [...new Set([...current.keys(), ...previous.keys()])];

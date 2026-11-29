@@ -11,8 +11,8 @@ export async function api(path, init) {
   return data;
 }
 
-export function post(path, body) {
-  const key = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+export function post(path, body, { key } = {}) {
+  key ??= Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
   const headers = { 'Idempotency-Key': key };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   return api(path, { method: 'POST', headers, body: JSON.stringify(body) });

@@ -738,7 +738,7 @@ class Shop:
                 p = Parse("checkout_udhaar", 1, "", items=items,
                           customer=CustomerRef(**action["customer"]) if action.get("customer") else None,
                           new_name=CustomerRef(**action["new_name_ref"]) if action.get("new_name_ref") else None)
-                return self._start_udhaar_checkout(p)
+                return self._start_udhaar_checkout(p, action.get("spoken_amount_paise"))
             return self._add_to_bill(items)
         if kind == "edit_checked":
             return self._set_line_qty(action["product_id"], action["qty"])
@@ -844,7 +844,6 @@ class Shop:
         return warning or self._add_to_bill(p.items)
 
     def _check_items(self, items: list[ItemReq], action: dict) -> Reply | None:
-        on_bill = {line["product_id"]: line["qty"] for line in self._bill()["lines"]}
         quantities: dict[int, float] = {}
         for item in items:
             if item.product_id is not None:
@@ -852,7 +851,7 @@ class Shop:
                 qty = self._qty_for(item, product)
                 if qty > 0:
                     pid = product["id"]
-                    quantities[pid] = round(quantities.get(pid, on_bill.get(pid, 0)) + qty, 4)
+                    quantities[pid] = round(quantities.get(pid, 0) + qty, 4)
         return self._check_lines(quantities, action)
 
     def _check_lines(self, quantities: dict[int, float], action: dict) -> Reply | None:
@@ -884,18 +883,9 @@ class Shop:
                             "lines": undo_lines, "label": join_en(parts_en)})
         total = self._bill_total()
         text = say = ""
-        tone = "ok"
         if added:
             text = f"{join_en(parts_en)} jod diya. Total {money(total)}."
             say = f"{join_hi(parts_hi)} जोड़ दिया। कुल {money_say(total)}।"
-            # Never block a sale, but say so when the bill asks for more than the shelf has.
-            on_bill = {l["product_id"]: l["qty"] for l in self._bill()["lines"]}
-            short = [pr for pr, _ in merged.values() if on_bill.get(pr["id"], 0) > pr["stock"] + 1e-6]
-            if short:
-                pr = short[0]
-                text += f" Dhyan dein: {pr['name']} stock mein sirf {qty_label(pr['stock'], pr['unit'])} hai."
-                say += f" ध्यान दें: {pr['name_hi']} स्टॉक में सिर्फ़ {qty_say(pr['stock'], pr['unit'])} है।"
-                tone = "warn"
         if unknown:
             catalog = unknown.catalog or {}
             spoken = catalog.get("name_hi") or unknown.name_raw or unknown.name
@@ -914,7 +904,7 @@ class Shop:
             return Reply(text.strip(), say.strip(), "ask", highlight={"type": "bill"}, status="asked")
         if not added:
             return Reply("Kitna saamaan jodun?", "कितना सामान जोड़ूँ?", "ask", status="asked")
-        return Reply(text, say, tone, highlight={"type": "bill"})
+        return Reply(text, say, highlight={"type": "bill"})
 
     def _do_set_price(self, p: Parse) -> Reply:
         return self._confirm_price(p.items[0], p.amount)
@@ -1134,24 +1124,33 @@ class Shop:
                      "बिल खाली है। पहले सामान बोलिए, जैसे दो किलो आटा।", "warn", status="failed")
 
     def _do_checkout_udhaar(self, p: Parse) -> Reply:
+        spoken_amount_paise = _positive_paise(p.amount)
         action = {"type": "add_checked", "checkout": True, "items": [asdict(item) for item in p.items],
+                  "spoken_amount_paise": spoken_amount_paise,
                   "customer": asdict(p.customer) if p.customer else None,
                   "new_name_ref": asdict(p.new_name) if p.new_name else None}
         warning = self._check_items(p.items, action)
-        return warning or self._start_udhaar_checkout(p)
+        return warning or self._start_udhaar_checkout(p, spoken_amount_paise)
 
-    def _start_udhaar_checkout(self, p: Parse) -> Reply:
+    def _start_udhaar_checkout(self, p: Parse, spoken_amount_paise: int | None) -> Reply:
         if any(item.product_id is None for item in p.items):
             return self._add_to_bill(p.items)
+        added = []
         if p.items:
-            _, undo_lines = self._add_lines(p.items)
+            added, undo_lines = self._add_lines(p.items)
             if undo_lines:
                 self.push_undo({"type": "add", "open_bill_id": self._bill()["id"],
                                 "lines": undo_lines, "label": "saamaan"})
         total = self._bill_total()
         if total <= 0:
             return self._empty_bill_reply()
-        return self._start_checkout(p, "udhaar_bill", [_payment("udhaar", total)], total)
+        price_check = {}
+        if spoken_amount_paise is not None and added and len(added) == len(p.items):
+            price_check = {
+                "spoken_amount_paise": spoken_amount_paise,
+                "spoken_items": [{"product_id": product["id"], "qty": qty} for product, qty in added],
+            }
+        return self._start_checkout(p, "udhaar_bill", [_payment("udhaar", total)], total, price_check=price_check)
 
     def _do_checkout_paid(self, p: Parse) -> Reply:
         if not self._bill()["lines"]:
@@ -1221,11 +1220,14 @@ class Shop:
         return Reply(f"Bill {money(total)} ka hai. Har tareeke se kitne paise aaye?",
                      f"बिल {money_say(total)} का है। हर तरीके से कितने पैसे आए?", "ask", status="asked")
 
-    def _start_checkout(self, p: Parse, kind: str, payments: list[dict], total: int) -> Reply:
+    def _start_checkout(self, p: Parse, kind: str, payments: list[dict], total: int, *,
+                        price_check: dict | None = None) -> Reply:
         bill = self._bill()
         udhaar = next((part["amount_paise"] for part in payments if part["mode"] == "udhaar"), 0)
         action = {"type": kind, "payments": payments, "total_paise": total, "amount_paise": udhaar,
                   "open_bill_id": bill["id"], "customer_id": bill["customer_id"]}
+        if price_check:
+            action.update(price_check)
         if udhaar and (p.customer or p.new_name or not bill["customer_id"]):
             return self._with_customer(p, action)
         return self._confirm_checkout(action)
