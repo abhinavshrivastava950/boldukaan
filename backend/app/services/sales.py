@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
-from ..db import iso
+from ..db import Database, iso
 from ..fmt import line_amount, qty_label
 from . import InvalidRecord, credit, inventory
 
@@ -97,6 +97,22 @@ def _period(shop_id: int, start: str | None, stop: str | None) -> tuple[str, tup
         filters.append("b.created_at < ?")
         values.append(stop)
     return " AND ".join(filters), tuple(values)
+
+
+def payment_entries(db: Database, shop_id: int, start: datetime, end: datetime, *,
+                    pay_mode: str | None = None) -> list[dict]:
+    """Return itemised bill payments still active at the inclusive reporting cutoff."""
+    stop = iso(end)
+    mode_filter = " AND p.mode = ?" if pay_mode is not None else ""
+    args = (shop_id, iso(start), stop, stop)
+    if pay_mode is not None:
+        args = (*args, pay_mode)
+    rows = db.q(
+        "SELECT p.*, b.created_at FROM bills b JOIN bill_payments p ON p.bill_id = b.id AND p.shop_id = b.shop_id"
+        " WHERE b.shop_id = ? AND b.created_at BETWEEN ? AND ? AND (b.status = 'closed' OR b.voided_at > ?)"
+        f"{mode_filter} ORDER BY b.created_at, b.id, p.mode", args,
+    )
+    return [dict(row) for row in rows]
 
 
 def summary(ctx: Ctx, start: str | None = None, stop: str | None = None) -> dict:

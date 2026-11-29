@@ -7,6 +7,7 @@ from datetime import timedelta
 from .. import fmt
 from ..db import IST, iso
 from ..lang.normalize import tokenize
+from ..services import credit, sales
 from . import Feature
 from .expenses import expense_entries, has_phrase, spoken_amount
 
@@ -60,19 +61,11 @@ def _active_entries(db, shop_id, at):
 
 
 def sale_payments(db, shop_id, start, end):
-    return [dict(row) for row in db.q("""SELECT p.*, b.created_at FROM bills b
-        JOIN bill_payments p ON p.bill_id = b.id AND p.shop_id = b.shop_id
-        WHERE b.shop_id = ? AND b.created_at BETWEEN ? AND ?
-        AND (b.status = 'closed' OR b.voided_at > ?)
-        ORDER BY b.created_at, b.id, p.mode""", (shop_id, iso(start), iso(end), iso(end)))]
+    return sales.payment_entries(db, shop_id, start, end)
 
 
 def repayments(db, shop_id, start, end):
-    return [dict(row) for row in db.q("""SELECT e.* FROM ledger e
-        WHERE e.shop_id = ? AND e.created_at BETWEEN ? AND ? AND e.type = 'payment'
-        AND NOT EXISTS (SELECT 1 FROM ledger r
-            WHERE r.shop_id = e.shop_id AND r.reverses_id = e.id AND r.created_at <= ?)
-        ORDER BY e.created_at, e.id""", (shop_id, iso(start), iso(end), iso(end)))]
+    return credit.payment_entries(db, shop_id, start, end)
 
 
 def register_cash(db, shop_id, at, kind, amount_paise, note=""):
@@ -123,8 +116,8 @@ def drawer_report(db, shop_id, at):
     payouts.sort(key=lambda row: (row["created_at"], row["source"], row["id"]))
     groups = {
         "opening": opening,
-        "cash_sales": [r for r in sale_payments(db, shop_id, start, at) if r["mode"] == "cash"],
-        "cash_repayments": [r for r in repayments(db, shop_id, start, at) if r["pay_mode"] == "cash"],
+        "cash_sales": sales.payment_entries(db, shop_id, start, at, pay_mode="cash"),
+        "cash_repayments": credit.payment_entries(db, shop_id, start, at, pay_mode="cash"),
         "payouts": payouts,
     }
     lines = {key: {"entries": rows, "amount_paise": sum(row["amount_paise"] for row in rows)}

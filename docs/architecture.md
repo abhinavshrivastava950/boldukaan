@@ -237,6 +237,11 @@ shop. The shared inventory, sales, credit and analytics services take a
 `Ctx`. Call write services inside the current database transaction so their
 events commit with the writes. A feature that already read back a paid bill
 can close it with `shop.close_confirmed_paid_bill(mode, bill_id, total_paise, ref=None)`.
+For an as-of drawer report, `credit.payment_entries` and
+`sales.payment_entries` take `(db, shop_id, start, end, pay_mode=...)`. They
+return traceable khata and bill payments through the inclusive cutoff, taking
+reversals and voids into account at that cutoff. The drawer report's
+`lines.payouts` includes both cash expenses and direct cash payouts.
 
 Writes through REST follow the same validation as voice and accept an
 `Idempotency-Key` header.
