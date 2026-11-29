@@ -461,8 +461,8 @@ class Shop:
                     p.confidence = max(p.confidence, 0.85)
                 return answer
             self._set_pending(None)  # the shopkeeper moved on; drop the question
-        if "." in p.intent or p.extra.get("reply_feature"):
-            feature = features.get(p.extra.get("reply_feature") or p.intent.partition(".")[0])
+        if "." in p.intent:
+            feature = features.get(p.intent.partition(".")[0])
             if feature is not None:
                 reply = feature.handle(self.ctx, p)
                 if reply is not None:
@@ -805,10 +805,11 @@ class Shop:
 
     def _check_lines(self, quantities: dict[int, float], action: dict) -> Reply | None:
         warnings = []
+        on_bill = {line["product_id"]: line["qty"] for line in self._bill()["lines"]}
         for pid, qty in quantities.items():
             product = self.product(pid)
             for feature in features.FEATURES:
-                warning = feature.line_check(self.ctx, product, qty)
+                warning = feature.line_check(self.ctx, product, round(qty + on_bill.get(pid, 0), 4))
                 if warning is not None:
                     warnings.append(warning)
         if warnings:

@@ -249,7 +249,7 @@ _PHONE_END = re.compile(r"\s+(?:kar do|likh do|save karo|कर दो|लिख
 
 
 def parse_insight(text, tokens):
-    if any(has_phrase(tokens, phrase) for phrase in ("aaj ka hisaab", "din ka hisaab")):
+    if any(has_phrase(tokens, phrase) for phrase in ("aaj ka hisaab", "din ka hisaab", "aaj ka poora hisaab")):
         return {"op": "day"}
     if any(has_phrase(tokens, phrase) for phrase in ("kisse paise lene hain", "kis se paise lene hai")):
         return {"op": "dues"}
@@ -318,8 +318,6 @@ class InsightsFeature(Feature):
         data = parse_insight(u.text, u.tokens)
         if data is None:
             return None
-        if data["op"] == "day" and u.core.intent == "sales_today":
-            return replace(u.core, extra={**data, "strong": True, "reply_feature": self.name})
         return replace(u.core, intent=f"insights.{data['op']}", confidence=1, extra={**data, "strong": True})
 
     def handle(self, ctx, p):
