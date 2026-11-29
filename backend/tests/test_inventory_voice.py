@@ -2,6 +2,7 @@ import pytest
 
 from app.db import Database, iso, now
 from app.engine import Shop
+from app.services import inventory
 
 
 @pytest.fixture
@@ -58,7 +59,10 @@ def test_damage_count_and_reorder_voice(shop):
     assert named(shop, "Ande")["stock"] == eggs["stock"]
     original = named(shop, "Aata")
     assert shop.handle("aata ka stock 3 kilo kar do")["card"]["op"] == "count"
-    shop.handle("haan")
+    state = shop.handle("haan")["state"]["features"]["stock"]
+    flour = next(item for item in state["products"] if item["name"] == "Aata")
+    assert flour["stock"] == 3
+    assert flour["price_paise"] == original["price_paise"]
     assert named(shop, "Aata")["stock"] == 3
     assert shop.handle("aata ka limit 3 kilo rakho")["card"]["op"] == "limit"
     shop.handle("haan")
@@ -133,6 +137,19 @@ def test_supplier_replacement_arrives_once(shop):
     assert shop.handle("ready requests")["card"]["items"] == []
 
 
+def test_ready_requests_follow_record_api_stock_reversal(shop):
+    product = named(shop, "Maggi")
+    shop.handle("Ramesh ko Maggi aate hi batana")
+    shop.handle("haan")
+    with shop.db.transaction():
+        arrival = inventory.move(shop.ctx, product["id"], "stock_in", 2)
+    assert shop.state()["features"]["requests"]["ready"][0]["customer_name"] == "Ramesh Kumar"
+    with shop.db.transaction():
+        inventory.reverse(shop.ctx, arrival["id"])
+    assert shop.state()["features"]["requests"]["ready"] == []
+    assert shop.handle("customers ke liye kya mangwana hai")["card"]["items"][-1]["customer_name"] == "Ramesh Kumar"
+
+
 def test_replacement_updates_stock_through_supplier_voice_flow(shop):
     product = named(shop, "Surf")
     preview = shop.handle("Sharma wale ne Surf ke das ke saath do free bole the. "
@@ -183,7 +200,7 @@ def test_voice_features_in_an_empty_shop(shop):
     shop.db.run("INSERT INTO shops (id, name, owner, slug, created_at) VALUES (2, 'Meri', 'Demo', 'empty', ?)",
                 (iso(now()),))
     blank = Shop(shop.db, shop_id=2)
-    assert blank.state()["features"]["stock"] == {"reorder": [], "purchases": []}
+    assert blank.state()["features"]["stock"] == {"products": [], "reorder": [], "purchases": []}
     assert blank.handle("customers ke liye kya mangwana hai")["card"]["items"] == []
     assert blank.handle("aaj ka munafa")["card"]["profit_paise"] == 0
     assert blank.handle("aaj 20 bread aaye")["state"]["pending"]["kind"] == "feature"

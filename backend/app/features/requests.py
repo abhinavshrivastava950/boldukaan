@@ -78,7 +78,7 @@ def list_requests(db, shop_id, status=None):
         " WHEN EXISTS (SELECT 1 FROM customer_request_events e WHERE e.shop_id = q.shop_id"
         " AND e.request_id = q.id AND e.kind = 'ready' AND NOT EXISTS"
         " (SELECT 1 FROM stock_movements m WHERE m.shop_id = e.shop_id AND m.type = 'reversal'"
-        " AND m.ref_type = 'stock_movement' AND m.ref_id = e.movement_id)) THEN 'ready'"
+        " AND m.ref_type IN ('stock_movement', 'movement') AND m.ref_id = e.movement_id)) THEN 'ready'"
         " ELSE 'open' END AS status"
         " FROM customer_requests q LEFT JOIN customers c ON c.id = q.customer_id AND c.shop_id = q.shop_id"
         " WHERE q.shop_id = ? ORDER BY q.created_at, q.id", (shop_id,),
@@ -101,7 +101,8 @@ def record_arrival(db, shop_id, movement_id):
     incoming = db.one(
         "SELECT m.* FROM stock_movements m WHERE m.shop_id = ? AND m.id = ? AND m.type = 'stock_in'"
         " AND m.qty > 0 AND NOT EXISTS (SELECT 1 FROM stock_movements r"
-        " WHERE r.shop_id = m.shop_id AND r.type = 'reversal' AND r.ref_type = 'stock_movement' AND r.ref_id = m.id)",
+        " WHERE r.shop_id = m.shop_id AND r.type = 'reversal'"
+        " AND r.ref_type IN ('stock_movement', 'movement') AND r.ref_id = m.id)",
         (shop_id, movement_id),
     )
     if incoming is None:
