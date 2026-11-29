@@ -657,10 +657,28 @@ class StockFeature(Feature):
 
     def on_event(self, ctx, event, data):
         if event == "supplier_replacement":
-            pid, qty = data["product_id"], data["qty"]
-            mid = record_replacement(ctx.db, ctx.shop_id, pid, qty, ctx.now(), data["resolution_id"])
+            # The supplier feature sends event_id (the replacement record) and, on undo,
+            # a negative qty with reverses_id pointing at the replacement being undone.
+            pid, qty = data.get("product_id"), data.get("qty") or 0
+            if not pid or not qty:
+                return  # a free-text item that is not on the shelf list: nothing to stock
+            if qty > 0:
+                ref = data.get("event_id", data.get("resolution_id"))
+                mid = record_replacement(ctx.db, ctx.shop_id, pid, qty, ctx.now(), ref)
+                if mid is not None:
+                    ctx.shop.emit("stock_changed", product_id=pid, qty=qty, type="stock_in", movement_id=mid)
+                return
+            original = ctx.db.one(
+                "SELECT id FROM stock_movements WHERE shop_id = ? AND ref_type = 'supplier_replacement'"
+                " AND ref_id = ? AND type = 'stock_in'", (ctx.shop_id, data.get("reverses_id")))
+            if original is None:
+                return
+            try:
+                mid = reverse_movement(ctx.db, ctx.shop_id, original["id"], ctx.now())
+            except ValueError:
+                return  # the units were already sold; the supplier record is still corrected
             if mid is not None:
-                ctx.shop.emit("stock_changed", product_id=pid, qty=qty, type="stock_in", movement_id=mid)
+                ctx.shop.emit("stock_changed", product_id=pid, qty=qty, type="reversal", movement_id=mid)
 
     def reorder_reply(self, ctx):
         from ..engine import Reply
