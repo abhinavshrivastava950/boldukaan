@@ -14,7 +14,9 @@ from ..lang.normalize import tokenize
 from ..lang.numbers import word_value
 from . import Feature
 from .expenses import expense_entries, has_phrase, spoken_amount
-from .galla import count_message, day_start, drawer_report, estimate_message, repayments, sale_payments, sales_estimate
+from .galla import (
+    count_message, credit_given, day_start, drawer_report, estimate_message, repayments, sale_payments, sales_estimate,
+)
 
 
 DEFAULT_LIMIT_PAISE = 200000
@@ -118,14 +120,6 @@ def _bills_during(db, shop_id, start, end):
         (shop_id, iso(start), iso(end), iso(end)))
 
 
-def _credit_given(db, shop_id, start, end):
-    return db.one("""SELECT COALESCE(SUM(l.amount_paise), 0) AS total FROM ledger l
-        WHERE l.shop_id = ? AND l.type = 'credit' AND l.created_at BETWEEN ? AND ?
-        AND NOT EXISTS (SELECT 1 FROM ledger r
-            WHERE r.shop_id = l.shop_id AND r.reverses_id = l.id AND r.created_at <= ?)
-    """, (shop_id, iso(start), iso(end), iso(end)))["total"]
-
-
 def day_summary(db, shop_id, at):
     start = day_start(at)
     bills = _bills_during(db, shop_id, start, at)
@@ -163,7 +157,7 @@ def day_summary(db, shop_id, at):
     return {"start": iso(start), "end": iso(at), "sales_paise": sales,
             "total_sales_paise": sum(bill["total_paise"] for bill in bills), "bill_count": len(bills),
             "bill_ids": [bill["id"] for bill in bills],
-            "udhaar_given_paise": _credit_given(db, shop_id, start, at),
+            "udhaar_given_paise": credit_given(db, shop_id, start, at),
             "collected_paise": sum(row["amount_paise"] for row in repayments(db, shop_id, start, at)),
             "expenses_paise": expense_total, "expenses": expenses,
             "gross_profit_paise": gross_profit_paise,
@@ -185,7 +179,7 @@ def weekly_sales(db, shop_id, at):
                      "billed_paise": sum(part["amount_paise"] for part in payments),
                      "billed_cash_paise": sum(part["amount_paise"] for part in payments if part["mode"] == "cash"),
                      "bill_count": len({part["bill_id"] for part in payments}),
-                     "udhaar_given_paise": _credit_given(db, shop_id, day, end),
+                     "udhaar_given_paise": credit_given(db, shop_id, day, end),
                      "collected_paise": sum(row["amount_paise"] for row in repayments(db, shop_id, day, end))})
     known = [day["sales_estimate"]["total_paise"] for day in days
              if day["sales_estimate"]["total_paise"] is not None]

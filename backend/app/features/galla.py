@@ -10,7 +10,7 @@ from ..lang.normalize import tokenize
 from ..services import credit, sales
 from . import Feature
 from .expenses import expense_entries, has_phrase, spoken_amount
-from .upi import daily_upi_entries
+from .upi import received_entries
 
 
 SCHEMA = """
@@ -69,10 +69,18 @@ def repayments(db, shop_id, start, end):
     return credit.payment_entries(db, shop_id, start, end)
 
 
+def credit_given(db, shop_id, start, end):
+    return db.one("""SELECT COALESCE(SUM(l.amount_paise), 0) AS total FROM ledger l
+        WHERE l.shop_id = ? AND l.type = 'credit' AND l.created_at BETWEEN ? AND ?
+        AND NOT EXISTS (SELECT 1 FROM ledger r
+            WHERE r.shop_id = l.shop_id AND r.reverses_id = l.id AND r.created_at <= ?)
+    """, (shop_id, iso(start), iso(end), iso(end)))["total"]
+
+
 def _upi_inputs(db, shop_id, start, end, classified_at):
     from ..engine import Shop
 
-    receipts = daily_upi_entries(Shop(db, shop_id).ctx, start, end, classified_at=classified_at)
+    receipts = received_entries(Shop(db, shop_id).ctx, start, end, classified_at=classified_at)
     repayments = [dict(row, id=row["ledger_id"], source="ledger", created_at=row["matched_at"],
                        inbox_id=row["id"] if row["source"] == "upi_inbox" else None)
                   for row in receipts if row["ledger_id"] is not None]
@@ -186,6 +194,31 @@ def count_message(difference_paise):
     return f"{fmt.money(difference)} {label} hai.", f"{fmt.money_say(difference)} {label_hi} हैं।"
 
 
+def today_summary(ctx, at, drawer, estimate):
+    start = day_start(at)
+    billed = sales.summary(ctx, iso(start), iso(at + timedelta(seconds=1)))
+    modes = sales.payments_by_mode(ctx.db, ctx.shop_id, start, at)
+    collected = repayments(ctx.db, ctx.shop_id, start, at)
+    expenses = expense_entries(ctx.db, ctx.shop_id, start, at)
+    counted = drawer["latest_count"]
+    has_estimate = estimate["total_paise"] is not None
+    return {
+        "basis": "count" if has_estimate else "bills",
+        "sales_paise": estimate["total_paise"] if has_estimate else billed["sales_total_paise"],
+        "cash_sales_paise": estimate["cash_paise"] if has_estimate else modes["cash_paise"],
+        "upi_sales_paise": estimate["upi_paise"] if has_estimate else modes["upi_paise"],
+        "udhaar_given_paise": credit_given(ctx.db, ctx.shop_id, start, at),
+        "collected_paise": sum(row["amount_paise"] for row in collected if row["pay_mode"] in ("cash", "upi")),
+        "expenses_paise": sum(row["amount_paise"] for row in expenses),
+        "counted_cash_paise": counted["amount_paise"] if counted else None,
+        "expected_cash_paise": (drawer["expected_paise"]
+                                if billed["bills_count"] and drawer["lines"]["opening"]["entries"] else None),
+        "bills_count": billed["bills_count"],
+        "estimate": has_estimate,
+        "updated_at": iso(at),
+    }
+
+
 class GallaFeature(Feature):
     name = "galla"
     schema = SCHEMA
@@ -286,7 +319,8 @@ class GallaFeature(Feature):
     def state(self, ctx):
         at = ctx.now()
         report = drawer_report(ctx.db, ctx.shop_id, at)
-        return {**report, "sales_estimate": sales_estimate(ctx.db, ctx.shop_id, at, drawer=report)}
+        estimate = sales_estimate(ctx.db, ctx.shop_id, at, drawer=report)
+        return {**report, "sales_estimate": estimate, "today": today_summary(ctx, at, report, estimate)}
 
 
 FEATURE = GallaFeature()
