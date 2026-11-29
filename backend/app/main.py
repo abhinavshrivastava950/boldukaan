@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
@@ -16,16 +17,20 @@ from pydantic import BaseModel, Field
 
 from .db import Database
 from .engine import Shop
+from .features import FEATURES
+from .lang.langs import LANGUAGES
 
 FRONTEND = Path(os.environ.get("BOLDUKAAN_FRONTEND", Path(__file__).resolve().parents[2] / "frontend"))
 
 app = FastAPI(title="BolDukaan", version="0.1.0", docs_url="/api/docs", redoc_url=None)
 shop = Shop(Database())
+app.state.shop = shop
 
 
 class Command(BaseModel):
     text: str = Field(..., max_length=500)
-    source: str = Field("text", pattern="^(voice|text|chip|button)$")
+    source: Literal["voice", "text", "chip", "button", "flow", "share", "stt", "offline"] = "text"
+    language: str | None = Field(None, max_length=35)
     id: str | None = Field(None, max_length=64, description="optional request id; a retry with the same id is not applied twice")
 
 
@@ -36,7 +41,7 @@ def health() -> dict:
 
 @app.get("/api/config")
 def config() -> dict:
-    return shop.config()
+    return {**shop.config(), "languages": LANGUAGES}
 
 
 @app.get("/api/state")
@@ -47,7 +52,7 @@ def state() -> dict:
 
 @app.post("/api/command")
 def command(cmd: Command) -> dict:
-    return shop.handle(cmd.text, cmd.source, cmd.id)
+    return shop.handle(cmd.text, cmd.source, cmd.id, cmd.language)
 
 
 @app.post("/api/reset")
@@ -86,6 +91,11 @@ def index():
     if not page.exists():
         return JSONResponse({"ok": True, "message": "BolDukaan API is running; the screen files are missing."})
     return FileResponse(page, headers={"Cache-Control": "no-cache"})
+
+
+for feature in FEATURES:
+    if feature.router is not None:
+        app.include_router(feature.router, prefix=f"/api/{feature.name}")
 
 
 if FRONTEND.exists():

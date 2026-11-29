@@ -1,0 +1,46 @@
+from ._pack import decimal_cardinals
+
+NUMBERS = decimal_cardinals(
+    "సున్నా|sunna ఒకటి|okati రెండు|rendu మూడు|moodu నాలుగు|naalugu ఐదు|aidu ఆరు|aaru ఏడు|edu ఎనిమిది|enimidi తొమ్మిది|tommidi",
+    "పది|padi ఇరవై|iravai ముప్పై|muppai నలభై|nalabhai యాభై|yaabhai అరవై|aravai డెబ్బై|debbai ఎనభై|enabhai తొంభై|tombhai",
+    "పది|padi ఇరవై|iravai_ ముప్పై|muppai_ నలభై|nalabhai_ యాభై|yaabhai_ అరవై|aravai_ డెబ్బై|debbai_ ఎనభై|enabhai_ తొంభై|tombhai_",
+    "వంద|vanda",
+    eleven=("పదకొండు|padakondu పన్నెండు|pannendu పదమూడు|padamoodu పద్నాలుగు|padnaalugu పదిహేను|padihenu "
+            "పదహారు|padahaaru పదిహేడు|padihedu పద్దెనిమిది|paddenimidi పంతొమ్మిది|pantommidi"),
+)
+for word, number in tuple(NUMBERS.items()):
+    if 21 <= int(number) < 100:
+        if " " in word:
+            NUMBERS[word.replace(" ", "")] = number
+        elif word[-1].isascii() is False:
+            # Telugu speakers also dictate the tens and ones separately.
+            tens = next(stem for stem in (
+                "ఇరవై", "ముప్పై", "నలభై", "యాభై", "అరవై", "డెబ్బై", "ఎనభై", "తొంభై",
+            ) if word.startswith(stem)) if int(number) % 10 else ""
+            if tens:
+                NUMBERS[tens + " " + word[len(tens):]] = number
+
+WORDS = {
+    "daam": "ధర|dhara",
+    "1": "ఒక|oka", "sau": "వందల|vandala", "hazaar": "వెయ్యి|వేల|veyyi|veyi|vela",
+    "0.5": "అర|ara|సగం|sagam", "0.25": "పావు|paavu",
+    "rupaye": "రూపాయి|రూపాయలు|రూపాయలకు|roopaayi|roopaayalu|rupayalu",
+    "kg": "కిలో|kilo", "gram": "గ్రాము|గ్రాములు|graamu|graamulu",
+    "litre": "లీటరు|లీటర్లు|leetaru|leetarlu", "packet": "ప్యాకెట్|ప్యాకెట్లు|pyaaket|packetlu",
+    "dozen": "డజను|dazanu",
+    "de do": "ఇవ్వండి|ఇవ్వు|ivvandi|ivvu", "khata mein likho": "ఖాతాలో రాయండి|ఖాతాలో వేయండి|khaataalo raayandi|khatalo veyandi",
+    "chuka diya": "చెల్లించారు|chellinchaaru|chellincharu", "paid": "డబ్బు ఇచ్చారు|dabbu ichchaaru",
+    "kitna": "ఎంత|entha|enta", "baaki": "బాకీ|baaki|మిగిలింది|migilindi",
+    "remind": "గుర్తు చేయండి|గుర్తుచేయండి|gurtu cheyandi",
+    "hatao": "తీసేయండి|తొలగించండి|teeseyandi|tolaginchandi",
+    "aaj ki bikri": "ఈరోజు అమ్మకాలు|ఈ రోజు అమ్మకాలు|eeroju ammakaalu|ee roju ammakaalu",
+    "undo": "రద్దు చేయండి|raddu cheyandi", "haan": "అవును|avunu", "nahi": "కాదు|వద్దు|kaadu|vaddu", "aur": "మరియు|mariyu",
+}
+
+PRODUCTS = {
+    "Chawal": "బియ్యం|biyyam", "Cheeni": "చక్కెర|chakkera|పంచదార|panchadaara",
+    "Doodh": "పాలు|paalu", "Namak": "ఉప్పు|uppu", "Ande": "గుడ్డు|గుడ్లు|guddu|gudlu",
+    "Sabun": "సబ్బు|sabbu", "Sarson Tel": "ఆవ నూనె|aava noone|ఆవాల నూనె|aavaala noone",
+    "Toor Dal": "కందిపప్పు|kandipappu|కంది పప్పు|kandi pappu", "Moong Dal": "పెసరపప్పు|pesarapappu",
+    "Aata": "గోధుమ పిండి|godhuma pindi", "Ghee": "నెయ్యి|neyyi",
+}

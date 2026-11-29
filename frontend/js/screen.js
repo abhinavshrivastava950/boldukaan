@@ -1,0 +1,120 @@
+import { listPanels, listViews } from './registry.js';
+import { $, h, icon } from './ui.js';
+
+export function createScreen(ctx, renderSettings) {
+  const main = $('#view-root');
+  const nav = $('#view-nav');
+  const counter = $('#counter-view');
+  const counterColumn = $('.counter');
+  const secondary = $('#secondary-view');
+  const content = $('#view-content');
+  const consoleCard = $('#console');
+  const khata = $('#khata');
+  const khataAnchor = document.createComment('Khata position on Counter');
+  khata.before(khataAnchor);
+
+  const defaults = [
+    { id: 'counter', label: 'Counter', labelHi: 'काउंटर', icon: 'counter', order: 10, render: () => counter },
+    { id: 'khata', label: 'Khata', labelHi: 'खाता', icon: 'khata', order: 20, render: () => khata },
+    { id: 'stock', label: 'Stock', labelHi: 'स्टॉक', icon: 'stock', order: 30 },
+    { id: 'suppliers', label: 'Suppliers', labelHi: 'सप्लायर', icon: 'suppliers', order: 40 },
+    { id: 'galla', label: 'Galla', labelHi: 'गल्ला', icon: 'galla', order: 50 },
+    { id: 'online', label: 'Online', labelHi: 'ऑनलाइन', icon: 'online', order: 60 },
+    { id: 'settings', label: 'Settings', labelHi: 'सेटिंग्स', icon: 'settings', order: 70, render: renderSettings },
+  ];
+  const homePanels = $('#home-panels');
+  const counterPanels = $('#counter-panels');
+  let active = 'counter';
+
+  function render() {
+    const views = listViews(defaults);
+    const view = views.find(({ id }) => id === active);
+    const state = ctx.state();
+    drawNav(nav, views, state, ctx, active);
+    main.setAttribute('aria-label', view.label);
+
+    if (active === 'counter' && view.render === defaults[0].render) {
+      if (consoleCard.parentElement !== counterColumn) counterColumn.prepend(consoleCard);
+      if (khata.previousSibling !== khataAnchor) khataAnchor.after(khata);
+      content.replaceChildren();
+      counter.hidden = false;
+      secondary.hidden = true;
+      drawPanels(homePanels, 'home', state, ctx);
+      drawPanels(counterPanels, 'counter', state, ctx);
+      return;
+    }
+
+    if (khata.parentElement === content && active !== 'khata') khataAnchor.after(khata);
+    if (consoleCard.parentElement !== secondary) secondary.prepend(consoleCard);
+    counter.hidden = true;
+    secondary.hidden = false;
+    const node = renderView(view, state, ctx);
+    if (content.firstElementChild !== node) content.replaceChildren(node);
+  }
+
+  function navigate(id) {
+    if (id === active || !listViews(defaults).some((view) => view.id === id)) return;
+    active = id;
+    render();
+    main.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }
+
+  return { render, navigate };
+}
+
+function drawNav(nav, views, state, ctx, active) {
+  const buttons = new Map([...nav.children].map((button) => [button.dataset.view, button]));
+  for (const [index, view] of views.entries()) {
+    const { id, label } = view;
+    const button = buttons.get(id) ?? h('button', {
+      class: 'view-tab', type: 'button', dataset: { view: id }, onclick: () => ctx.navigate(id),
+    });
+    if (button !== nav.children[index]) nav.insertBefore(button, nav.children[index] ?? null);
+    buttons.delete(id);
+    if (id === active) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+
+    const badge = typeof view.badge === 'function' ? state && view.badge(state, ctx) : view.badge;
+    const graphic = view.icon instanceof Element ? view.icon.cloneNode(true) : icon(view.icon);
+    graphic.setAttribute('aria-hidden', 'true');
+    button.replaceChildren(
+      graphic,
+      h('span', { class: 'view-tab-label' }, label),
+      badge != null && badge !== false ? h('span', { class: 'view-badge pill' }, String(badge)) : null,
+    );
+  }
+  for (const button of buttons.values()) button.remove();
+}
+
+function renderView(view, state, ctx) {
+  try {
+    if (view.render && state) return view.render(state, ctx);
+  } catch (error) {
+    console.error(`Could not render view ${view.id}`, error);
+    return viewMessage(view.label, 'Screen khul nahi paayi.');
+  }
+  return viewMessage(view.label, view.render ? 'Khul raha hai…' : 'Jald aayega.');
+}
+
+function viewMessage(label, message) {
+  return h('section', { class: 'card' },
+    h('header', { class: 'card-head' }, h('h1', { class: 'card-title' }, label)),
+    h('p', { class: 'empty' }, message),
+  );
+}
+
+function drawPanels(target, slot, state, ctx) {
+  const nodes = [];
+  if (state) {
+    for (const panel of listPanels(slot)) {
+      try {
+        nodes.push(panel.render(state, ctx));
+      } catch (error) {
+        console.error(`Could not render panel ${panel.id}`, error);
+      }
+    }
+  }
+  target.replaceChildren(...nodes);
+  target.hidden = nodes.length === 0;
+}

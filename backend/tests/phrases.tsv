@@ -1,6 +1,6 @@
 # Real counter phrases and what BolDukaan should understand from them.
 # Add phrases you record at real shops here, then run:  python -m app.eval
-# columns: phrase <TAB> intent <TAB> items (qty unit product; ...) <TAB> customer <TAB> amount
+# columns: phrase <TAB> intent <TAB> items (qty unit product; ...) <TAB> customer <TAB> amount <TAB> split payments
 # Leave a column empty when it does not apply. Items use the product's own unit.
 do kilo aata, ek Surf aur aadha kilo cheeni	add_items	2 kg Aata; 1 packet Surf; 0.5 kg Cheeni
 do kilo aata ek surf aadha kilo cheeni	add_items	2 kg Aata; 1 packet Surf; 0.5 kg Cheeni
@@ -32,7 +32,7 @@ ek litre sarson ka tel	add_items	1 litre Sarson Tel
 bhaiya do kilo chawal de dijiye	add_items	2 kg Chawal
 ek Colgate aur do machis	add_items	1 piece Colgate; 2 piece Maachis
 Surf hata do	remove_item
-naya bill	clear_bill
+naya bill	new_bill
 galat ho gaya	undo
 गलत हो गया	undo
 haan	confirm
@@ -107,3 +107,15 @@ Rao ji ka kitna baaki hai	balance_query		Lakshmi Rao
 Lakshmi ka balance batao	balance_query		Lakshmi Rao
 Imran gave 150	record_payment		Imran Ali	150
 यूपीआई से दिया	checkout_paid
+agla customer	new_bill
+Sunil ka bill	open_customer_bill		Sunil Sharma|Sunil Verma
+pehla bill	switch_bill
+Ramesh wala bill	switch_bill		Ramesh Kumar
+Maggi do se ek kar do	edit_line	1 packet Maggi
+ek Maggi aur	add_items	1 packet Maggi
+aata teen kilo kar do	edit_line	3 kg Aata
+kitna hua	bill_total
+dedh sau UPI, baaki Ramesh ke khaate mein	checkout_split		Ramesh Kumar		upi 150; udhaar remainder
+sau cash baaki UPI	checkout_split				cash 100; upi remainder
+aadha cash aadha udhaar	checkout_split				cash half; udhaar half
+आधा नकद आधा उधार	checkout_split				cash half; udhaar half
