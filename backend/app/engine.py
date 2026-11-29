@@ -19,12 +19,13 @@ from typing import Literal
 
 from . import ai, features, seed
 from .db import Database, iso, now, parse_iso
-from .fmt import (days_ago_say, days_ago_text, join_en, join_hi, line_amount, money, money_say,
+from .fmt import (UNIT_SAY, days_ago_say, days_ago_text, join_en, join_hi, line_amount, money, money_say,
                   qty_label, qty_say, to_paise)
 from .lang.langs import rewrite
-from .lang.normalize import tokenize
+from .lang.normalize import canonical, tokenize
 from .lang.lexicon import tags_for
 from .lang.navigation import SCREENS
+from .lang.numbers import read_number
 from .lang.translit import has_devanagari
 from .lang.parse import CustomerRef, ItemReq, Matcher, Parse, parse, pretty_name
 from .services import InvalidRecord, MissingRecord, analytics, credit, inventory, sales
@@ -48,6 +49,12 @@ class Reply:
 
 
 YES_NO = [{"label": "Haan ✓", "send": "haan"}, {"label": "Nahi", "send": "nahi"}]
+FALLBACK_OPTIONS = {
+    "items": ("Saamaan", "saamaan bill mein jodo", "सामान बिल में जोड़ूँ"),
+    "credit": ("Udhaar", "udhaar likho", "उधार लिखूँ"),
+    "payment": ("Jama", "paise jama karo", "पैसे जमा करूँ"),
+    "balance": ("Hisaab", "khata ka hisaab", "खाते का हिसाब दिखाऊँ"),
+}
 
 
 class Shop:
@@ -339,6 +346,9 @@ class Shop:
     # =====================================================================
     def parse_command(self, text: str, matcher: Matcher, language: str | None = None) -> Parse:
         core = parse(text, matcher, language)
+        core.transcript = text
+        if core.intent == "set_price":
+            return core
         navigates = core.intent.startswith("nav.")
         if navigates and core.intent != "nav.online":
             return core
@@ -393,6 +403,7 @@ class Shop:
                             p, used_ai = p2, True
                             p.confidence = round(min(p.confidence, 0.8), 2)
                 protected = self._requires_khata(p)
+                p.transcript = text
                 reply = (_locked_reply() if protected and not self.khata_unlocked
                          else self._respond_with_events(p, events))
                 if used_ai and reply.status != "failed":
@@ -462,6 +473,17 @@ class Shop:
             feature = features.get(pending["feature"])
             self._set_pending(None)
             return feature.answer(self.ctx, pending, p) if feature else None
+        if kind == "fallback":
+            heard = canonical(p.transcript or p.heard)
+            choice = next((key for key in pending["choices"]
+                           if heard in {FALLBACK_OPTIONS[key][0].lower(), FALLBACK_OPTIONS[key][1]}), None)
+            if choice is not None:
+                return self._follow_fallback(choice, pending)
+            return None
+        if kind == "fallback_amount":
+            if p.intent == "unknown" and (amount := _spoken_price(p.heard)) is not None:
+                return self._follow_fallback(pending["choice"], dict(pending, amount=amount))
+            return None
         if kind == "confirm":
             if p.intent == "confirm":
                 self._set_pending(None)
@@ -493,17 +515,21 @@ class Shop:
                 return self._with_customer(Parse("name", 0.7, p.heard, new_name=ref), pending["action"])
             return None
         if kind == "price":
-            price = p.amount
-            if price is None and p.items and p.items[0].product_id is None and p.items[0].value is not None:
-                price = p.items[0].value  # "das" parsed as a bare quantity
-            amount = _positive_paise(price)
-            if amount is None:
-                if p.intent == "unknown":
-                    return Reply("Daam samajh nahi aaya. Sirf rupaye boliye, jaise 'das rupaye'.",
-                                 "दाम समझ नहीं आया। सिर्फ़ रुपये बोलिए, जैसे दस रुपये।", "ask", status="asked")
+            draft = pending["item"]
+            if p.intent == "set_price":
+                item = p.items[0]
+                if item.name.casefold() == draft["name"].casefold():
+                    return self._confirm_price(item, p.amount, draft=draft)
                 return None
-            self._set_pending(None)
-            return self._create_product_and_add(pending["item"], amount)
+            if p.intent != "unknown":
+                return None
+            price = _spoken_price(p.heard)
+            if price is None:
+                return Reply(f"{draft['name']} ka daam rupaye mein boliye.",
+                             f"{draft['name_hi']} का दाम रुपये में बोलिए।", "ask", status="asked")
+            item = ItemReq(None, draft["name"], draft["name_hi"], unit=draft.get("price_unit") or draft.get("unit"),
+                           catalog=draft.get("catalog"))
+            return self._confirm_price(item, price, draft=draft)
         return None
 
     def _proceed(self, action: dict) -> Reply:
@@ -716,6 +742,8 @@ class Shop:
             return self._add_to_bill(items)
         if kind == "edit_checked":
             return self._set_line_qty(action["product_id"], action["qty"])
+        if kind == "set_price":
+            return self._apply_price(action)
         if kind in {"udhaar_bill", "split_bill", "paid_bill"}:
             return self._finish_checkout(action)
         action = self._with_new_customer(action)
@@ -869,34 +897,111 @@ class Shop:
                 say += f" ध्यान दें: {pr['name_hi']} स्टॉक में सिर्फ़ {qty_say(pr['stock'], pr['unit'])} है।"
                 tone = "warn"
         if unknown:
-            spoken = unknown.name_raw if has_devanagari(unknown.name_raw or "") else unknown.name
-            unknown.name_raw = spoken
+            catalog = unknown.catalog or {}
+            spoken = catalog.get("name_hi") or unknown.name_raw or unknown.name
+            price_unit = catalog.get("unit") or unknown.unit or "piece"
+            price_unit = "piece" if price_unit == "dozen" else price_unit
+            unit_en, unit_hi = _price_unit_labels(price_unit)
+            display = f"{unknown.name} ({spoken})" if has_devanagari(spoken) else unknown.name
+            prompt = f"{display}, {unit_en} ka daam kya hai?"
             self._set_pending({"kind": "price", "item": {"name": unknown.name, "name_hi": spoken,
-                                                          "value": unknown.value, "unit": unknown.unit, "factor": unknown.factor},
-                               "prompt": f"{unknown.name} ka daam?", "options": []})
-            text += f" '{unknown.name}' list mein nahi hai. Iska daam kya hai?"
-            say += f" {unknown.name_raw or unknown.name} लिस्ट में नहीं है। इसका दाम क्या है?"
+                                                          "value": unknown.value, "unit": unknown.unit,
+                                                          "factor": unknown.factor, "price_unit": price_unit,
+                                                          "catalog": unknown.catalog},
+                               "prompt": prompt, "options": []})
+            text += f" {prompt}"
+            say += f" {spoken}, एक {unit_hi} का दाम क्या है?"
             return Reply(text.strip(), say.strip(), "ask", highlight={"type": "bill"}, status="asked")
         if not added:
             return Reply("Kitna saamaan jodun?", "कितना सामान जोड़ूँ?", "ask", status="asked")
         return Reply(text, say, tone, highlight={"type": "bill"})
 
-    def _create_product_and_add(self, item: dict, price: int) -> Reply:
-        unit = item.get("unit") or "piece"
-        if unit not in ("kg", "litre", "packet", "piece"):
-            unit = "piece"
-        pid = inventory.add_product(self.ctx, name=item["name"], name_hi=item["name_hi"], unit=unit, price_paise=price)
-        req = ItemReq(pid, item["name"], item["name_hi"], item.get("value"), item.get("unit"), item.get("factor") or 1.0)
-        warning = self._check_items([req], {"type": "add_checked", "items": [asdict(req)]})
-        if warning is not None:
-            return warning
-        added, undo_lines = self._add_lines([req])
-        self.push_undo({"type": "add", "open_bill_id": self._bill()["id"], "lines": undo_lines, "label": item["name"]})
-        total = self._bill_total()
-        q = added[0][1] if added else 1
-        return Reply(f"{item['name']} {money(price)}/{unit} list mein save kiya, aur {qty_label(q, unit)} bill mein jod diya. Total {money(total)}.",
-                     f"{item['name_hi']} {money_say(price)} का लिस्ट में जोड़ दिया। कुल {money_say(total)}।",
-                     highlight={"type": "bill"})
+    def _do_set_price(self, p: Parse) -> Reply:
+        return self._confirm_price(p.items[0], p.amount)
+
+    def _confirm_price(self, item: ItemReq, rupees: float | None, *, draft: dict | None = None) -> Reply:
+        product = self.product(item.product_id) if item.product_id is not None else None
+        catalog = item.catalog or {}
+        unit = item.unit or (product["unit"] if product else catalog.get("unit"))
+        factor = item.factor
+        if unit == "dozen":
+            unit, factor = "piece", 12
+        price = _positive_paise(rupees / factor if rupees is not None else None)
+        if price is None:
+            return Reply("Sahi daam rupaye mein boliye.", "सही दाम रुपये में बोलिए।", "ask", status="asked")
+        if unit not in inventory.UNITS:
+            return Reply(f"{item.name} ka daam kilo, litre, packet ya piece ke hisaab se boliye.",
+                         f"{item.name_raw} का दाम किलो, लीटर, पैकेट या पीस के हिसाब से बोलिए।", "ask", status="asked")
+        if product and unit != product["unit"]:
+            expected, expected_hi = _price_unit_labels(product["unit"])
+            return Reply(f"{item.name} ka daam ek {expected} ke hisaab se boliye.",
+                         f"{item.name_raw} का दाम एक {expected_hi} के हिसाब से बोलिए।", "ask", status="asked")
+        if draft and draft.get("unit") in {"kg", "litre"} and draft["unit"] != unit:
+            expected, expected_hi = _price_unit_labels(draft["unit"])
+            if not (unit == "packet" and catalog.get("pack_unit") == draft["unit"]):
+                return Reply(f"Is bill ke liye daam ek {expected} ka boliye.",
+                             f"इस बिल के लिए दाम एक {expected_hi} का बोलिए।", "ask", status="asked")
+        if len(item.name) > 100 or len(item.name_raw) > 100:
+            return Reply("Saamaan ka chhota naam boliye.", "सामान का छोटा नाम बोलिए।", "ask", status="asked")
+        unit_en, unit_hi = _price_unit_labels(unit)
+        action = {"type": "set_price", "product_id": item.product_id, "name": item.name,
+                  "name_hi": item.name_raw or item.name, "unit": unit, "amount_paise": price,
+                  "previous_paise": product["price_paise"] if product else None, "catalog": catalog,
+                  "draft": draft, "open_bill_id": self._bill()["id"] if draft else None}
+        text = f"{item.name} ka daam {money(price)} ek {unit_en} rakhun?"
+        say = f"{action['name_hi']} का दाम {money_say(price)} एक {unit_hi} रखूँ?"
+        if draft:
+            text += " Saamaan bill mein bhi jodun?"
+            say += " सामान बिल में भी जोड़ूँ?"
+        return self.confirm(action, text, say)
+
+    def _apply_price(self, action: dict) -> Reply:
+        pid, price = action["product_id"], action["amount_paise"]
+        draft = action["draft"]
+        if draft and self._bill()["id"] != action["open_bill_id"]:
+            return self._changed_bill_reply()
+        if pid is None:
+            catalog = action["catalog"]
+            if any(row["name"].casefold() == action["name"].casefold() for row in self.products()):
+                return self._changed_price_reply()
+            pid = inventory.add_product(
+                self.ctx, name=action["name"], name_hi=action["name_hi"], unit=action["unit"], price_paise=price,
+                aliases=catalog.get("aliases", [])[:30],
+                pack_size=catalog.get("pack_size") if action["unit"] == "packet" else None,
+                pack_unit=catalog.get("pack_unit") if action["unit"] == "packet" else None,
+            )
+        else:
+            try:
+                if self.product(pid)["price_paise"] != action["previous_paise"]:
+                    return self._changed_price_reply()
+            except MissingRecord:
+                return self._changed_price_reply()
+        change_id = inventory.record_price(self.ctx, pid, price, previous_paise=action["previous_paise"])
+        undo = {"type": "price", "change_id": change_id, "label": action["name"]}
+        unit_en, unit_hi = _price_unit_labels(action["unit"])
+        text = f"{action['name']} ka daam {money(price)} ek {unit_en} rakh diya."
+        say = f"{action['name_hi']} का दाम {money_say(price)} एक {unit_hi} रख दिया।"
+        if draft:
+            req = ItemReq(pid, draft["name"], draft["name_hi"], draft.get("value"),
+                          draft.get("unit"), draft.get("factor") or 1.0)
+            warning = self._check_items([req], {"type": "add_checked", "items": [asdict(req)]})
+            if warning is not None:
+                self.push_undo(undo)
+                warning.text = f"{text} {warning.text}"
+                warning.say = f"{say} {warning.say}"
+                return warning
+            added, lines = self._add_lines([req])
+            if added:
+                undo.update(open_bill_id=action["open_bill_id"], lines=lines)
+                total = self._bill_total()
+                text += f" Bill mein jod diya. Total {money(total)}."
+                say += f" बिल में जोड़ दिया। कुल {money_say(total)}।"
+        self.push_undo(undo)
+        return Reply(text, say, highlight={"type": "bill"} if draft else None)
+
+    def _changed_price_reply(self) -> Reply:
+        return Reply("Daam badal chuka hai. Naya daam bataiye.", "दाम बदल चुका है। नया दाम बताइए।",
+                     "warn", status="failed")
 
     def _do_remove_item(self, p: Parse) -> Reply:
         bill = self._bill()
@@ -1351,11 +1456,7 @@ class Shop:
             if bill is None:
                 return self._no_open_bill()
             if kind == "add":
-                for undo in entry["lines"]:
-                    line = next((line for line in bill["lines"] if line["product_id"] == undo["product_id"]), None)
-                    if line:
-                        line["qty"] = round(line["qty"] - undo["qty"], 4)
-                bill["lines"] = [line for line in bill["lines"] if line["qty"] > 0]
+                _subtract_lines(bill, entry["lines"])
             else:
                 saved_products = {line["product_id"] for line in entry["lines"]}
                 bill["lines"] = [line for line in bill["lines"] if line["product_id"] not in saved_products]
@@ -1403,6 +1504,16 @@ class Shop:
         if kind == "stock_movement":
             inventory.reverse(self.ctx, entry["movement_id"])
             return Reply("Stock ki aakhiri entry radd ki.", "स्टॉक की आख़िरी एंट्री रद्द की।")
+        if kind == "price":
+            try:
+                inventory.reverse_price(self.ctx, entry["change_id"])
+            except InvalidRecord:
+                self.push_undo(entry)
+                return self._changed_price_reply()
+            if entry.get("lines") and bid in session["bills"]:
+                _subtract_lines(session["bills"][bid], entry["lines"])
+                self._save_session(session)
+            return Reply(f"{entry['label']} ka daam badalna radd kiya.", "दाम में किया बदलाव रद्द किया।")
         return Reply("Hatane ke liye kuch nahi hai.", "हटाने के लिए कुछ नहीं है।", "warn", status="failed")
 
     def _do_cancel(self, p: Parse) -> Reply:
@@ -1429,12 +1540,77 @@ class Shop:
         return Reply("Kuch suna nahi. Phir se boliye.", "कुछ सुना नहीं। फिर से बोलिए।", "warn", status="failed")
 
     def _do_unknown(self, p: Parse) -> Reply:
-        return Reply("Samajh nahi aaya. Aise boliye: 'do kilo aata' ya 'Ramesh ka kitna baaki hai'.",
-                     "समझ नहीं आया। ऐसे बोलिए: दो किलो आटा, या रमेश का कितना बाकी है।", "error", status="failed")
+        heard = (p.transcript or p.heard)[:160]
+        if not heard:
+            return self._do_empty(p)
+        choices = self._fallback_choices(p)
+        options = [{"label": FALLBACK_OPTIONS[key][0], "send": FALLBACK_OPTIONS[key][1]} for key in choices]
+        questions = {"items": "Saamaan bill mein jodun", "credit": "udhaar likhun",
+                     "payment": "paise jama karun", "balance": "hisaab dikhaun"}
+        prompt = f"'{heard}' samajh nahi aaya. {' ya '.join(questions[key] for key in choices)}?"
+        say = f"समझ नहीं आया। {' या '.join(FALLBACK_OPTIONS[key][2] for key in choices)}?"
+        self._set_pending({"kind": "fallback", "choices": choices, "prompt": prompt, "options": options,
+                           "customer": asdict(p.customer) if self.khata_unlocked and p.customer else None,
+                           "amount": p.amount if self.khata_unlocked and _positive_paise(p.amount) else None,
+                           "items": [asdict(item) for item in p.items]})
+        return Reply(prompt, say, "ask", actions=options, status="asked")
+
+    def _fallback_choices(self, p: Parse) -> list[str]:
+        if not self.khata_unlocked:
+            return ["items"]
+        if p.tags & {"HISAAB", "BAAKI", "KITNA"} or (p.customer and p.amount is None):
+            return ["balance", "credit"]
+        if p.tags & {"STRONG_PAY", "GOT", "PAY_VERB"}:
+            return ["payment", "credit"]
+        if p.customer or p.amount is not None:
+            return ["credit", "payment"]
+        if self._bill()["lines"] or p.product_ids:
+            return ["items", "credit"]
+        return ["items", "balance"]
+
+    def _follow_fallback(self, choice: str, pending: dict) -> Reply:
+        self._set_pending(None)
+        if choice == "items":
+            if pending.get("items"):
+                return self._do_add_items(Parse("add_items", 1, "", items=[ItemReq(**item) for item in pending["items"]]))
+            return Reply("Kaunsa saamaan aur kitna?", "कौन सा सामान और कितना?", "ask", status="asked")
+        customer = CustomerRef(**pending["customer"]) if pending.get("customer") else None
+        p = Parse("unknown", 1, "", customer=customer, amount=pending.get("amount"))
+        if choice == "balance":
+            return self._do_balance_query(p)
+        if p.amount is None or _positive_paise(p.amount) is None:
+            text, say = ("Kitne rupaye ka udhaar?", "कितने रुपये का उधार?") if choice == "credit" else (
+                "Kitne rupaye jama hue?", "कितने रुपये जमा हुए?")
+            self._set_pending({"kind": "fallback_amount", "choice": choice, "customer": pending.get("customer"),
+                               "prompt": text, "options": []})
+            return Reply(text, say, "ask", status="asked")
+        return self._do_credit_amount(p) if choice == "credit" else self._do_record_payment(p)
 
 
 def bill_closed_card(bill_id: int, payments: list[dict]) -> dict:
     return {"type": "bill.closed", "bill_id": bill_id, "payment": _bill_payment_status(payments)}
+
+
+def _subtract_lines(bill: dict, changes: list[dict]) -> None:
+    lines = {line["product_id"]: line for line in bill["lines"]}
+    for change in changes:
+        if line := lines.get(change["product_id"]):
+            line["qty"] = round(line["qty"] - change["qty"], 4)
+    bill["lines"] = [line for line in bill["lines"] if line["qty"] > 0]
+
+
+def _price_unit_labels(unit: str) -> tuple[str, str]:
+    return ("kilo" if unit == "kg" else unit), UNIT_SAY.get(unit, unit)
+
+
+def _spoken_price(heard: str) -> float | None:
+    tokens = tokenize(heard)
+    counted = read_number(tokens, 0)
+    if counted:
+        amount, end = counted
+        if end == len(tokens) or (end + 1 == len(tokens) and "MONEY" in tags_for(tokens[end].key)):
+            return amount
+    return None
 
 
 def _bill_payment_status(payments: list[dict]) -> str:
@@ -1450,6 +1626,8 @@ def _allows_new_customer(action: dict) -> bool:
 def _protected_pending(pending: dict | None) -> bool:
     if not pending:
         return False
+    if pending["kind"] in {"fallback", "fallback_amount"}:
+        return pending.get("choices") != ["items"]
     action = pending.get("action", {})
     return bool(pending["kind"] == "feature" or "feature" in action or action.get("type") in {
         "udhaar_bill", "credit", "payment", "balance", "reminder", "open_customer_bill", "switch_bill",

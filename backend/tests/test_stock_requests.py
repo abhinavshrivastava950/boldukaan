@@ -28,7 +28,7 @@ def db():
         CREATE TABLE products (
             id INTEGER PRIMARY KEY, shop_id INTEGER, name TEXT, name_hi TEXT, unit TEXT,
             price_paise INTEGER, cost_paise INTEGER, stock REAL, reorder_level REAL,
-            pack_size REAL, pack_unit TEXT, aliases TEXT DEFAULT '[]'
+            pack_size REAL, pack_unit TEXT, aliases TEXT DEFAULT '[]', archived INTEGER NOT NULL DEFAULT 0
         );
         CREATE TABLE customers (id INTEGER PRIMARY KEY, shop_id INTEGER, name TEXT, phone TEXT);
         CREATE TABLE bills (id INTEGER PRIMARY KEY, shop_id INTEGER, status TEXT, created_at TEXT);
@@ -40,7 +40,8 @@ def db():
             ref_type TEXT, ref_id INTEGER, note TEXT, created_at TEXT
         );
         INSERT INTO shops VALUES (1), (2), (3);
-        INSERT INTO products VALUES
+        INSERT INTO products (id, shop_id, name, name_hi, unit, price_paise, cost_paise, stock, reorder_level,
+                              pack_size, pack_unit, aliases) VALUES
             (1, 1, 'Aata', 'आटा', 'kg', 5000, 4000, 10, 10, NULL, NULL, '["flour"]'),
             (2, 1, 'Ande', 'अंडे', 'piece', 700, NULL, 20, 3, NULL, NULL, '["eggs"]'),
             (3, 2, 'Aata', 'आटा', 'kg', 5000, 4400, 30, 10, NULL, NULL, '["flour"]');

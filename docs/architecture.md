@@ -83,7 +83,8 @@ Core tables (owned by the engine):
 | Table | Purpose |
 |---|---|
 | `shops` | id, name, owner, slug, upi_id, upi_name, pin_hash, language, is_demo, created_at |
-| `products` | shop_id, name, name_hi, aliases, unit, price_paise, cost_paise, stock, reorder_level, pack_size, pack_unit |
+| `products` | shop_id, name, name_hi, aliases, unit, price_paise, cost_paise, stock, reorder_level, pack_size, pack_unit, archived |
+| `product_price_history` | shop_id, product_id, before_paise, after_paise, reverses_id, created_at |
 | `customers` | shop_id, name, name_hi, phone, credit_limit_paise (NULL = shop default), public_token, created_at |
 | `bills` | shop_id, customer_id, status (`closed`, `void`), total_paise, label, created_at, voided_at |
 | `bill_items` | bill_id, product_id, qty, unit_price_paise, line_paise |
@@ -113,7 +114,7 @@ Per shop, in `kv`:
 * **Split payment** — "dedh sau UPI, baaki Ramesh ke khaate mein" closes the
   active bill with `bill_payments` rows for UPI ₹150 and udhaar for the rest,
   after one read-back. Stock is deducted once.
-* **Pending question** — one at a time: `confirm`, `choose`, `name`, `price`,
+* **Pending question** — one at a time: `confirm`, `choose`, `name`, `price`, `fallback`, `fallback_amount`,
   or `feature` (a feature's own follow-up question).
 * **Undo stack** — "galat ho gaya" reverses the last entry with reversal rows.
 
@@ -258,6 +259,13 @@ Money is always `*_paise` (integers).
 `online`, `bills`, `activity` and `settings`. A navigation command preserves
 the pending read-back. Customer-specific khata queries and storefront share
 commands keep their usual replies.
+
+**Voice prices and clarification** — a `set_price` command reads back the
+item, price and unit before saving. A named price can answer an outstanding
+price question and add the original quantity to the bill after confirmation.
+Undo appends a reversal and restores the prior price or archives a newly
+priced item. Unclear utterances echo the transcript and offer contextual
+`actions` for the shopkeeper to choose from.
 
 **Open bills** — in `GET /api/state` and every command reply:
 

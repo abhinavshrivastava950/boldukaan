@@ -28,7 +28,7 @@ def activity(ctx: Ctx) -> list[dict]:
 
 def dashboard(ctx: Ctx, *, khata_unlocked: bool) -> dict:
     totals = today(ctx)
-    count = ctx.db.one("SELECT COUNT(*) FROM products WHERE shop_id = ?", (ctx.shop_id,))[0]
+    count = ctx.db.one("SELECT COUNT(*) FROM products WHERE shop_id = ? AND archived = 0", (ctx.shop_id,))[0]
     result = {"today": totals, "product_count": count, "low_stock": inventory.low_stock(ctx),
               "khata_locked": not khata_unlocked}
     if khata_unlocked:

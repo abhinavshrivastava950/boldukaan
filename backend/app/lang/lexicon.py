@@ -110,6 +110,12 @@ def _keys(words: list[str]) -> set[str]:
 
 CONCEPT_KEYS: dict[str, set[str]] = {name: _keys(words) for name, words in CONCEPTS.items()}
 FILLER_KEYS: set[str] = _keys(FILLERS)
+REQUEST_KEYS = _keys([
+    "lijiye", "lijie", "lijiyega", "leejiye", "dijiye", "dijie", "dijiyega", "de", "dena",
+    "dedo", "chahiye", "chaiye", "please", "plz", "लीजिए", "लीजिये", "लीजिएगा", "लीजियेगा",
+    "दीजिए", "दीजिये", "दीजिएगा", "दीजियेगा", "दे", "देना", "चाहिए", "चाहिये",
+])
+FILLER_KEYS.update(REQUEST_KEYS)
 
 # Every word that has a grammatical or intent meaning. Such words are never
 # taken as a (new) customer name or an unknown product name.
@@ -129,7 +135,7 @@ def register_concepts(concepts: dict[str, list[str]]) -> None:
 
 # Spoken units. factor converts to the base unit (kg, litre or count).
 UNITS: list[tuple[list[str], str, float]] = [
-    (["kilo", "kg", "kgs", "kilogram", "kilograms", "kilu", "किलो", "केजी"], "kg", 1.0),
+    (["kilo", "kilos", "kg", "kgs", "kilogram", "kilograms", "kilu", "किलो", "केजी"], "kg", 1.0),
     (["gram", "grams", "gm", "gms", "g", "gr", "ग्राम"], "kg", 0.001),
     (["litre", "liter", "litres", "liters", "ltr", "lit", "l", "लीटर"], "litre", 1.0),
     (["ml", "millilitre", "milliliter", "एमएल"], "litre", 0.001),

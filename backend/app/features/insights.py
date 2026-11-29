@@ -152,7 +152,7 @@ def day_summary(db, shop_id, at):
     gross_profit_paise = (int(gross_profit.quantize(Decimal(1), rounding=ROUND_HALF_UP))
                           if lines and not missing_costs else None)
     low_stock = [dict(row) for row in db.q("""SELECT id, name, name_hi, unit, stock, reorder_level
-        FROM products WHERE shop_id = ? AND stock <= reorder_level ORDER BY name, id""", (shop_id,))]
+        FROM products WHERE shop_id = ? AND archived = 0 AND stock <= reorder_level ORDER BY name, id""", (shop_id,))]
     drawer = drawer_report(db, shop_id, at)
     return {"start": iso(start), "end": iso(at), "sales_paise": sales,
             "total_sales_paise": sum(bill["total_paise"] for bill in bills), "bill_count": len(bills),

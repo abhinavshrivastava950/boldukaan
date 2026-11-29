@@ -109,7 +109,7 @@ def record_arrival(db, shop_id, movement_id):
         return []
     pid = incoming["product_id"]
     catalog = [dict(p, aliases=json.loads(p["aliases"] or "[]")) for p in db.q(
-        "SELECT id, name, name_hi, aliases FROM products WHERE shop_id = ?", (shop_id,),
+        "SELECT id, name, name_hi, aliases FROM products WHERE shop_id = ? AND archived = 0", (shop_id,),
     )]
     newly_ready = []
     for request in list_requests(db, shop_id):

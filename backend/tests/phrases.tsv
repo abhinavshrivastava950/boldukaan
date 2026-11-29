@@ -139,3 +139,14 @@ activity dikhao	nav.activity
 यूपीआई दिखाओ	nav.upi
 open stock	nav.stock
 Ramesh ka khata dikhao	balance_query		Ramesh Kumar
+
+# Unknown catalog items, explicit price setting and ambiguous speech.
+2 किलो आलू लीजिए	add_items	2 ? Aloo
+do kilo aloo dijiye	add_items	2 ? Aloo
+aloo do kilo de do	add_items	2 ? Aloo
+Maggi do na	add_items	1 packet Maggi
+आलू 30 रुपये किलो	set_price			30
+aloo 30 rupaye kilo	set_price			30
+aloo ka rate 30 kar do	set_price			30
+Parle-G 10 rupaye packet	set_price			10
+Ramesh 200	unknown		Ramesh Kumar	200
