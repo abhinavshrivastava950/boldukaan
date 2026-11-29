@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable
 import csv
 from dataclasses import asdict, dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from difflib import SequenceMatcher
 from io import BytesIO, StringIO
 import hashlib
+import json
 import os
 import re
 from secrets import compare_digest
@@ -29,6 +30,7 @@ from ..fmt import money, money_say
 from ..lang.normalize import canonical, tokenize
 from ..lang.numbers import read_number
 from ..lang.parse import Matcher, Parse
+from ..services import credit
 
 if TYPE_CHECKING:
     from ..engine import Reply
@@ -38,6 +40,8 @@ _VPA = r"[a-z0-9][a-z0-9._-]{1,127}@[a-z0-9][a-z0-9.-]{0,62}[a-z0-9]"
 _DEMO_VPA = "guptastore@upi"
 DEMO_QR_TEXT = "BolDukaan sample QR. No payment."
 _STATEMENT_MAX_BYTES = 1024 * 1024
+_BULK_MAX_CHARS = 32_000
+_BULK_MAX_MESSAGES = 100
 _AMOUNT = r"(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,2}(?:,[0-9]{2})+,[0-9]{3})(?:\.[0-9]{1,2})?"
 _CURRENCY = r"(?:₹|\b(?:rs\.?|inr)\s*:?\s*)"
 _MONEY = re.compile(rf"{_CURRENCY}\s*({_AMOUNT})(?![\d,]|\.\d)", re.I)
@@ -179,6 +183,24 @@ def is_duplicate_reference(payment: IncomingPayment, seen_references: Iterable[s
     """Check the current shop's references before proposing a payment."""
     reference = (payment.reference or "").strip().upper()
     return bool(reference) and any(reference == seen.strip().upper() for seen in seen_references)
+
+
+def _parse_bulk(text: str) -> tuple[list[IncomingPayment], int]:
+    """Split pasted notifications, retaining wrapped reference and balance lines."""
+    messages = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        continuation = re.match(r"(?:\(?upi (?:ref|txn)|utr\b|rrn\b|ref\b|avl\.?\b|available bal|bal\b)", line, re.I)
+        if messages and continuation:
+            messages[-1] += "\n" + line
+        else:
+            messages.append(line)
+        if len(messages) > _BULK_MAX_MESSAGES:
+            raise ValueError("At most 100 UPI messages per upload")
+    payments = [payment for message in messages if (payment := parse_incoming_payment(message))]
+    return payments, len(messages) - len(payments)
 
 
 def _customer_candidates(payer: str, customers: list[dict]) -> set[int]:
@@ -378,6 +400,61 @@ def _completed_inbox(ctx: Ctx, inbox_id: int) -> bool:
     ) is not None
 
 
+_ACTIVE_BULK = """
+    SELECT r.inbox_id, r.created_at, i.amount_paise, i.reference
+    FROM upi_bulk_receipts r JOIN upi_inbox i ON i.shop_id = r.shop_id AND i.id = r.inbox_id
+    WHERE r.shop_id = :shop AND NOT EXISTS (
+        SELECT 1 FROM upi_bulk_reversals u WHERE u.shop_id = r.shop_id AND u.batch_id = r.batch_id
+    )
+"""
+
+
+def daily_upi_totals(ctx: Ctx, day: date) -> dict[str, int]:
+    """Gross recorded receipts and their khata/unassigned components for one IST day."""
+    start, end = (iso(datetime.combine(d, datetime.min.time(), _IST)) for d in (day, day + timedelta(days=1)))
+    rows = ctx.db.q(f"""
+        WITH bulk AS ({_ACTIVE_BULK}), daily(kind, amount) AS (
+            SELECT CASE WHEN EXISTS (
+                SELECT 1 FROM upi_inbox_matches m JOIN ledger l ON l.shop_id = m.shop_id AND l.id = m.ledger_id
+                WHERE m.shop_id = :shop AND m.inbox_id = r.inbox_id AND l.reversed = 0
+            ) THEN 'khata' WHEN EXISTS (
+                SELECT 1 FROM upi_inbox_matches m JOIN bills b ON b.shop_id = m.shop_id AND b.id = m.bill_id
+                WHERE m.shop_id = :shop AND m.inbox_id = r.inbox_id AND b.status = 'closed'
+            ) THEN 'bill' ELSE 'unassigned' END, r.amount_paise
+            FROM bulk r WHERE r.created_at >= :start AND r.created_at < :end
+            UNION ALL
+            SELECT 'khata', l.amount_paise FROM ledger l
+            WHERE l.shop_id = :shop AND l.created_at >= :start AND l.created_at < :end
+                AND l.type = 'payment' AND l.pay_mode = 'upi' AND l.reversed = 0
+                AND NOT EXISTS (SELECT 1 FROM upi_inbox_matches m JOIN bulk r ON r.inbox_id = m.inbox_id
+                                WHERE m.shop_id = l.shop_id AND m.ledger_id = l.id)
+            UNION ALL
+            SELECT 'bill', p.amount_paise FROM bill_payments p
+            JOIN bills b ON b.shop_id = p.shop_id AND b.id = p.bill_id
+            WHERE p.shop_id = :shop AND b.created_at >= :start AND b.created_at < :end
+                AND p.mode = 'upi' AND b.status = 'closed'
+                AND NOT EXISTS (SELECT 1 FROM upi_inbox_matches m JOIN bulk r ON r.inbox_id = m.inbox_id
+                                WHERE m.shop_id = p.shop_id AND m.bill_id = b.id)
+        ) SELECT kind, amount FROM daily
+    """, {"shop": ctx.shop_id, "start": start, "end": end})
+    counts = Counter()
+    for row in rows:
+        counts[row["kind"]] += row["amount"]
+    return {"received_paise": sum(counts.values()), "khata_paise": counts["khata"],
+            "unassigned_paise": counts["unassigned"]}
+
+
+def _known_bulk_refs(ctx: Ctx) -> set[str]:
+    return {row["reference"] for row in ctx.db.q(f"""
+        SELECT UPPER(l.ref) AS reference FROM ledger l
+            WHERE l.shop_id = :shop AND l.type = 'payment' AND l.pay_mode = 'upi' AND l.ref IS NOT NULL AND l.reversed = 0
+        UNION
+        SELECT UPPER(p.ref) FROM bill_payments p JOIN bills b ON b.shop_id = p.shop_id AND b.id = p.bill_id
+            WHERE p.shop_id = :shop AND p.mode = 'upi' AND p.ref IS NOT NULL AND b.status = 'closed'
+        UNION SELECT reference FROM ({_ACTIVE_BULK}) WHERE reference IS NOT NULL
+    """, {"shop": ctx.shop_id})}
+
+
 def _book_entries(ctx: Ctx) -> list[StatementEntry]:
     args = (ctx.shop_id,)
     bill_rows = ctx.db.q(
@@ -393,9 +470,18 @@ def _book_entries(ctx: Ctx) -> list[StatementEntry]:
         " LEFT JOIN upi_inbox i ON i.shop_id = m.shop_id AND i.id = m.inbox_id"
         " WHERE l.shop_id = ? AND l.type = 'payment' AND l.reversed = 0 AND l.pay_mode = 'upi' ORDER BY l.id", args,
     )
+    bulk_rows = ctx.db.q(f"""
+        SELECT r.inbox_id AS id, r.amount_paise, r.created_at, r.reference FROM ({_ACTIVE_BULK}) r
+        WHERE NOT EXISTS (
+            SELECT 1 FROM upi_inbox_matches m
+            LEFT JOIN ledger l ON l.shop_id = m.shop_id AND l.id = m.ledger_id
+            LEFT JOIN bills b ON b.shop_id = m.shop_id AND b.id = m.bill_id
+            WHERE m.shop_id = :shop AND m.inbox_id = r.inbox_id AND (l.reversed = 0 OR b.status = 'closed')
+        )
+    """, {"shop": ctx.shop_id})
     return [
         StatementEntry(f"{kind}:{row['id']}", row["amount_paise"], datetime.fromisoformat(row["created_at"]), row["reference"])
-        for kind, rows in (("bill", bill_rows), ("ledger", ledger_rows)) for row in rows
+        for kind, rows in (("bill", bill_rows), ("ledger", ledger_rows), ("inbox", bulk_rows)) for row in rows
     ]
 
 
@@ -417,6 +503,10 @@ class _InboxBody(BaseModel):
 
 class _StatementBody(BaseModel):
     csv: str = Field(min_length=1, max_length=250_000)
+
+
+class _BulkBody(BaseModel):
+    text: str = Field(min_length=1, max_length=_BULK_MAX_CHARS)
 
 
 _router = APIRouter()
@@ -448,23 +538,55 @@ def _post_inbox(request: Request, body: _InboxBody, idempotency_key: str | None 
     return shop.handle(body.text, "share", idempotency_key)
 
 
-@_router.post("/statement")
-async def _receive_statement(request: Request, idempotency_key: Annotated[str | None, Header(max_length=64)] = None):
+async def _bounded_json(request: Request, limit: int) -> bytearray:
     if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
         raise HTTPException(415, "Expected application/json")
     length = request.headers.get("content-length", "")
-    if length.isascii() and length.isdecimal() and (len(length) > 10 or int(length) > _STATEMENT_MAX_BYTES):
-        raise HTTPException(413, "Statement upload is too large")
+    if length.isascii() and length.isdecimal() and (len(length) > 10 or int(length) > limit):
+        raise HTTPException(413, "Upload is too large")
     raw = bytearray()
     async for chunk in request.stream():
-        if len(raw) + len(chunk) > _STATEMENT_MAX_BYTES:
-            raise HTTPException(413, "Statement upload is too large")
+        if len(raw) + len(chunk) > limit:
+            raise HTTPException(413, "Upload is too large")
         raw.extend(chunk)
+    return raw
+
+
+@_router.post("/statement")
+async def _receive_statement(request: Request, idempotency_key: Annotated[str | None, Header(max_length=64)] = None):
+    raw = await _bounded_json(request, _STATEMENT_MAX_BYTES)
     try:
         body = _StatementBody.model_validate_json(raw)
     except ValidationError as exc:
         raise HTTPException(422, "Expected JSON with a valid csv field") from exc
     return await run_in_threadpool(_post_statement, request, body, idempotency_key)
+
+
+@_router.post("/bulk")
+async def _receive_bulk(request: Request, idempotency_key: Annotated[str | None, Header(max_length=64)] = None):
+    raw = await _bounded_json(request, 256 * 1024)
+    try:
+        body = _BulkBody.model_validate_json(raw)
+        payments, unread = _parse_bulk(body.text)
+    except ValidationError as exc:
+        raise HTTPException(422, "Paste up to 32,000 characters of UPI messages") from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return await run_in_threadpool(_stage_bulk, request.app.state.shop, body.text, payments, unread, idempotency_key)
+
+
+def _stage_bulk(shop, text: str, payments: list[IncomingPayment], unread: int, request_key: str | None) -> dict:
+    ctx = shop.ctx
+    digest = hashlib.sha256(text.strip().encode()).hexdigest()
+    key = "upi-bulk:" + hashlib.sha256(request_key.encode()).hexdigest()[:48] if request_key else None
+    with ctx.db.lock, ctx.db.transaction():
+        if key and ctx.db.one("SELECT 1 FROM voice_commands WHERE shop_id = ? AND request_id = ?", (ctx.shop_id, key)):
+            return shop.handle("UPI bulk review", "share", key)
+        ctx.db.run("INSERT INTO upi_bulk_batches (shop_id, digest, parsed, unread) VALUES (?, ?, ?, ?)"
+                   " ON CONFLICT (shop_id, digest) DO NOTHING",
+                   (ctx.shop_id, digest, json.dumps([asdict(payment) for payment in payments]), unread))
+        row = ctx.db.one("SELECT id FROM upi_bulk_batches WHERE shop_id = ? AND digest = ?", (ctx.shop_id, digest))
+        return shop.handle(f"UPI bulk review {row['id']}", "share", key)
 
 
 def _post_statement(request: Request, body: _StatementBody, idempotency_key: str | None = None):
@@ -545,6 +667,31 @@ class UpiFeature(Feature):
         PRIMARY KEY (shop_id, request_key),
         FOREIGN KEY (shop_id, digest) REFERENCES upi_statements(shop_id, digest)
     );
+    CREATE TABLE IF NOT EXISTS upi_bulk_batches (
+        id INTEGER PRIMARY KEY,
+        shop_id INTEGER NOT NULL REFERENCES shops(id),
+        digest TEXT NOT NULL,
+        parsed TEXT NOT NULL,
+        unread INTEGER NOT NULL,
+        UNIQUE (shop_id, digest),
+        UNIQUE (shop_id, id)
+    );
+    CREATE TABLE IF NOT EXISTS upi_bulk_receipts (
+        shop_id INTEGER NOT NULL REFERENCES shops(id),
+        batch_id INTEGER NOT NULL,
+        inbox_id INTEGER NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (shop_id, batch_id, inbox_id),
+        FOREIGN KEY (shop_id, batch_id) REFERENCES upi_bulk_batches(shop_id, id),
+        FOREIGN KEY (shop_id, inbox_id) REFERENCES upi_inbox(shop_id, id)
+    );
+    CREATE TABLE IF NOT EXISTS upi_bulk_reversals (
+        shop_id INTEGER NOT NULL REFERENCES shops(id),
+        batch_id INTEGER NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (shop_id, batch_id),
+        FOREIGN KEY (shop_id, batch_id) REFERENCES upi_bulk_batches(shop_id, id)
+    );
     """
 
     def detect(self, u: Utterance) -> Parse | None:
@@ -552,7 +699,11 @@ class UpiFeature(Feature):
         spoken = " ".join(u.text.casefold().strip(" .!।?").split()).replace("यू पी आई", "यूपीआई")
         words = [token.roman for token in u.words]
         op, extra = None, {"strong": True}
-        if match := re.fullmatch(r"(?:(?:mera|मेरी|मेरा|my)\s+)?(?:upi|यूपीआई)\s+(?:id|आईडी|आई डी)\s+(.+?)(?:\s+(?:hai|है|rakho|रखो))?", spoken):
+        if match := re.fullmatch(r"upi bulk review ([0-9]{1,18})", spoken):
+            op, extra["batch_id"] = "bulk", int(match[1])
+        elif spoken in {"aaj upi se kitna aaya", "aaj upi se kitne aaye", "आज यूपीआई से कितना आया", "आज यूपीआई से कितने आए"}:
+            op = "today"
+        elif match := re.fullmatch(r"(?:(?:mera|मेरी|मेरा|my)\s+)?(?:upi|यूपीआई)\s+(?:id|आईडी|आई डी)\s+(.+?)(?:\s+(?:hai|है|rakho|रखो))?", spoken):
             op = "id"
             extra["vpa"] = re.sub(r"\s+(?:at the rate|at|ऐट|एट)\s+", "@", match[1], flags=re.I)
         elif (text in {"qr dikhao", "qr kod dikhao", "upi se lena hai"} or words == ["kyu", "ar", "dikhao"]
@@ -581,6 +732,13 @@ class UpiFeature(Feature):
         from ..engine import Reply
 
         op = p.intent.partition(".")[2]
+        if op == "bulk":
+            return self._review_bulk(ctx, p.extra["batch_id"])
+        if op == "today":
+            today = daily_upi_totals(ctx, ctx.now().date())
+            total = today["received_paise"]
+            return Reply(f"Aaj UPI se {money(total)} aaye.", f"आज यूपीआई से {money_say(total)} आए।",
+                         card={"type": "upi.today", **today})
         if op == "id":
             vpa = configured_vpa(p.extra["vpa"])
             if not vpa:
@@ -635,6 +793,82 @@ class UpiFeature(Feature):
         from ..engine import Reply
 
         return Reply("Bill khali hai. Pehle saamaan boliye.", "बिल खाली है। पहले सामान बोलिए।", "warn", status="failed")
+
+    def _bulk_plan(self, ctx: Ctx, batch_id: int) -> dict | None:
+        batch = ctx.db.one("SELECT parsed, unread FROM upi_bulk_batches WHERE shop_id = ? AND id = ?", (ctx.shop_id, batch_id))
+        if batch is None:
+            return None
+        plan = {"rows": [], "unread": batch["unread"], "duplicates": 0, "conflicts": 0, "total_paise": 0}
+        payments = json.loads(batch["parsed"])
+        if ctx.db.one("SELECT 1 FROM upi_bulk_receipts WHERE shop_id = ? AND batch_id = ?", (ctx.shop_id, batch_id)):
+            plan["duplicates"] = len(payments)
+            return plan
+
+        by_reference = defaultdict(set)
+        for payment in payments:
+            if ref := payment["reference"]:
+                by_reference[ref].add(payment["amount_paise"])
+        seen = _known_bulk_refs(ctx)
+        customers = ctx.shop.customers()
+        names = {customer["id"]: customer["name"] for customer in customers}
+        for payment in payments:
+            ref = payment["reference"]
+            existing = ctx.db.one("SELECT id, amount_paise FROM upi_inbox WHERE shop_id = ? AND reference = ?",
+                                  (ctx.shop_id, ref)) if ref else None
+            if ref and (len(by_reference[ref]) > 1 or (existing and existing["amount_paise"] != payment["amount_paise"])):
+                plan["conflicts"] += 1
+                continue
+            if ref and (ref in seen or (existing and _completed_inbox(ctx, existing["id"]))):
+                plan["duplicates"] += 1
+                continue
+            if ref:
+                seen.add(ref)
+            candidates = find_payment_targets(IncomingPayment(**payment), customers, []).customer_ids
+            cid = candidates[0] if len(candidates) == 1 else None
+            plan["rows"].append({**payment, "customer_id": cid, "customer": names.get(cid),
+                                 "ambiguous": len(candidates) > 1, "inbox_id": existing["id"] if existing else None})
+            plan["total_paise"] += payment["amount_paise"]
+        return plan
+
+    def _review_bulk(self, ctx: Ctx, batch_id: int, plan: dict | None = None) -> Reply:
+        from ..engine import Reply
+
+        if plan is None:
+            plan = self._bulk_plan(ctx, batch_id)
+        if plan is None:
+            return Reply("UPI messages nahi mile.", "यूपीआई मैसेज नहीं मिले।", "warn", status="failed")
+        card = {"type": "upi.bulk", **plan}
+        if not plan["rows"]:
+            return Reply("Koi naya UPI payment nahi mila.", "कोई नया यूपीआई भुगतान नहीं मिला।", card=card)
+        count = len(plan["rows"])
+        total = plan["total_paise"]
+        matched = sum(row["customer_id"] is not None for row in plan["rows"])
+        return ctx.shop.confirm({"feature": self.name, "op": "bulk", "batch_id": batch_id, "plan": plan},
+                                f"{count} UPI payment, kul {money(total)}. {matched} khate mein. Sab likhun?",
+                                f"{count} यूपीआई भुगतान, कुल {money_say(total)}। {matched} खाते में। सब लिखूँ?", card=card)
+
+    def _confirm_bulk(self, ctx: Ctx, batch_id: int, reviewed: dict) -> Reply:
+        from ..engine import Reply
+
+        plan = self._bulk_plan(ctx, batch_id)
+        if plan != reviewed:
+            return self._review_bulk(ctx, batch_id, plan)
+        at = ctx.now()
+        for row in plan["rows"]:
+            inbox_id = row["inbox_id"] or ctx.db.run(
+                "INSERT INTO upi_inbox (shop_id, amount_paise, payer, vpa, reference, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (ctx.shop_id, row["amount_paise"], row["payer"], row["vpa"], row["reference"], iso(at)),
+            )
+            ctx.db.run("INSERT INTO upi_bulk_receipts (shop_id, batch_id, inbox_id, created_at) VALUES (?, ?, ?, ?)",
+                       (ctx.shop_id, batch_id, inbox_id, iso(at)))
+            if cid := row["customer_id"]:
+                ledger_id = credit.record(ctx, cid, "payment", row["amount_paise"], "UPI inbox jama",
+                                          at=at, pay_mode="upi", ref=row["reference"])
+                self._link_match(ctx, inbox_id, ledger_id=ledger_id)
+        ctx.shop.push_undo({"feature": self.name, "op": "bulk", "batch_id": batch_id, "label": "UPI payments"})
+        total = plan["total_paise"]
+        return Reply(f"{money(total)} UPI ke likh liye.", f"{money_say(total)} यूपीआई के लिख लिए।",
+                     card={"type": "upi.today", **daily_upi_totals(ctx, at.date())})
 
     def _confirm_bill(self, ctx: Ctx, inbox_id: int | None = None, bill_id: str | None = None) -> Reply:
         bill = _bill_snapshot(ctx, bill_id)
@@ -747,6 +981,8 @@ class UpiFeature(Feature):
         from ..engine import Reply, bill_closed_card
 
         op = action["op"]
+        if op == "bulk":
+            return self._confirm_bulk(ctx, action["batch_id"], action["plan"])
         if op == "id":
             old = shop_payment_details(ctx)
             ctx.db.run("UPDATE shops SET upi_id = ?, upi_name = COALESCE(upi_name, name) WHERE id = ?",
@@ -788,6 +1024,19 @@ class UpiFeature(Feature):
     def undo(self, ctx: Ctx, entry: dict) -> Reply:
         from ..engine import Reply
 
+        if entry.get("op") == "bulk":
+            batch_id = entry["batch_id"]
+            rows = ctx.db.q(
+                "SELECT l.id FROM upi_bulk_receipts r"
+                " JOIN upi_inbox_matches m ON m.shop_id = r.shop_id AND m.inbox_id = r.inbox_id"
+                " JOIN ledger l ON l.shop_id = m.shop_id AND l.id = m.ledger_id"
+                " WHERE r.shop_id = ? AND r.batch_id = ? AND l.reversed = 0", (ctx.shop_id, batch_id),
+            )
+            for row in rows:
+                credit.reverse(ctx, row["id"], "UPI batch undo")
+            ctx.db.run("INSERT INTO upi_bulk_reversals (shop_id, batch_id, created_at) VALUES (?, ?, ?)",
+                       (ctx.shop_id, batch_id, iso(ctx.now())))
+            return Reply("UPI payments ki list palat di.", "यूपीआई भुगतान की सूची पलट दी।")
         ctx.db.run("UPDATE shops SET upi_id = ?, upi_name = ? WHERE id = ?",
                    (entry["upi_id"], entry["upi_name"], ctx.shop_id))
         return Reply("Pehli UPI ID wapas rakh di.", "पहली यूपीआई आईडी वापस रख दी।")
@@ -799,6 +1048,7 @@ class UpiFeature(Feature):
         return {"configured": bool(vpa), "upi_id": vpa,
                 "payee": settings["upi_name"] or settings["name"],
                 "demo": bool(settings["is_demo"] and not vpa),
+                "today": daily_upi_totals(ctx, ctx.now().date()),
                 "inbox": [dict(row, matched=_completed_inbox(ctx, row["id"])) for row in rows]}
 
 

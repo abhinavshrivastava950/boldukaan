@@ -87,3 +87,12 @@
 .upi-entries small {
   color: var(--ink-3);
 }
+
+.upi-total {
+  font-size: 1.75rem;
+}
+
+.upi-stack .action,
+.upi-actions .action {
+  min-height: 3rem;
+}

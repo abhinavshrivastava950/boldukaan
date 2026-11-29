@@ -63,6 +63,35 @@ registerCard('upi.reconciliation', (card) => h('div', { class: 'upi-stack' },
   reconcileGroup('Sirf dukaan ke hisaab mein', card.books_only),
 ));
 
+registerCard('upi.bulk', (card) => {
+  const skipped = [
+    card.duplicates ? `${card.duplicates} pehle se` : '',
+    card.conflicts ? `${card.conflicts} ki rakam alag` : '',
+    card.unread ? `${card.unread} samajh nahi aaye` : '',
+  ].filter(Boolean);
+  return h('section', { class: 'upi-stack' },
+    h('header', { class: 'card-head' }, h('h3', { class: 'card-title' }, `${card.rows.length} naye UPI payment`),
+      h('strong', { class: 'num upi-total' }, rupees(card.total_paise))),
+    skipped.length ? h('p', {}, skipped.join(' · ')) : null,
+    h('ul', { class: 'upi-entries' }, card.rows.map((row) => h('li', {},
+      h('span', {}, h('strong', {}, row.payer || row.vpa || 'Naam nahi mila'),
+        h('small', {}, row.customer ? `${row.customer} ka khata`
+          : row.ambiguous ? 'Kai khate mile · sirf UPI mein' : 'Khata nahi mila · sirf UPI mein'),
+        row.reference ? h('small', {}, row.reference) : null),
+      h('strong', { class: 'num' }, rupees(row.amount_paise)),
+    ))),
+  );
+});
+
+registerCard('upi.today', (card) => h('section', { class: 'upi-stack' },
+  h('header', { class: 'card-head' }, h('h3', { class: 'card-title' }, 'Aaj UPI se aaye'),
+    h('strong', { class: 'num upi-total' }, rupees(card.received_paise))),
+  h('dl', { class: 'upi-entries' },
+    h('dt', {}, 'Khate mein jama'), h('dd', { class: 'num' }, rupees(card.khata_paise)),
+    h('dt', {}, 'Bina khata milaye'), h('dd', { class: 'num' }, rupees(card.unassigned_paise)),
+  ),
+));
+
 function inboxView(state, ctx) {
   const upi = state.features?.upi;
   const vpa = h('input', { type: 'text', spellcheck: 'false', autocapitalize: 'none', maxlength: 192, required: true });
@@ -76,14 +105,14 @@ function inboxView(state, ctx) {
     h('label', {}, 'UPI ID', vpa),
     h('button', { type: 'submit', class: 'action' }, 'UPI ID dekhein')),
   );
-  const message = h('textarea', { name: 'message', rows: 3, maxlength: 488, required: true });
+  const message = h('textarea', { name: 'message', rows: 4, maxlength: 32000, required: true });
   const receive = h('form', { class: 'upi-stack', onsubmit: (event) => {
     event.preventDefault();
     const text = message.value.trim();
-    if (text) ctx.send(`UPI message ${text}`, { source: 'share' });
+    if (text) ctx.reviewUpi(text);
   } },
-  h('label', {}, 'UPI SMS ya app notification', message),
-  h('button', { type: 'submit', class: 'action action--primary' }, 'Message dekhein'));
+  h('label', {}, 'UPI SMS ya app notifications', message),
+  h('button', { type: 'submit', class: 'action action--primary' }, 'UPI messages dekhein'));
 
   const file = h('input', { type: 'file', name: 'statement', accept: '.csv,text/csv', required: true });
   const submit = h('button', { type: 'submit', class: 'action action--primary' }, 'Statement milao');
@@ -122,6 +151,8 @@ function inboxView(state, ctx) {
   return h('section', { class: 'card upi-stack' },
     h('header', { class: 'card-head' }, h('h1', { class: 'card-title' }, 'UPI inbox'),
       h('small', {}, upi?.upi_id || 'UPI ID abhi set nahi hai')),
+    upi?.today ? h('div', { class: 'upi-actions' }, h('strong', { class: 'num upi-total' }, rupees(upi.today.received_paise)),
+      command(ctx, 'Aaj ka UPI hisaab', 'aaj UPI se kitna aaya')) : null,
     settings, receive, upload,
     rows.length ? h('ul', { class: 'upi-entries' }, rows) : h('p', { class: 'empty' }, 'Abhi koi UPI message nahi hai.'),
   );
