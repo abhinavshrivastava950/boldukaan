@@ -2,6 +2,7 @@ import { api, endpoints, post } from './api.js';
 import { renderOpenBills, applyMemoEvents, showClosedMemo } from './bill.js';
 import './bill-cards.js';
 import { renderCounter } from './counter.js';
+import { mountTour } from './features/tour.js';
 import { clearCustomerDrawer, renderKhata, wireKhata } from './khata.js';
 import { renderCard } from './registry.js';
 import { createScreen } from './screen.js';
@@ -107,6 +108,12 @@ export const ctx = {
   state: () => ui.state,
 };
 const screen = createScreen(ctx, renderSettings);
+const judgeTour = mountTour($('#judge-tour'), {
+  send: ctx.send,
+  readBack: ctx.readBack,
+  state: ctx.state,
+  reset: () => resetDemo({ forTour: true }),
+});
 const shopControls = createShopControls(changeShop, toast);
 const voice = mountVoice({ ...ctx, busy: () => ui.busy, commandField: () => els.input }, {
   speaker,
@@ -142,8 +149,8 @@ const offline = createOfflineCommands({
   replay: ({ text, ...options }) => sendCommand(text, { ...options, replay: true }),
 });
 
-/** Send one command and redraw from the reply. Resolves true on success. */
-async function sendCommand(text, { source = 'text', language = voice.language, id, pendingId, replay = false, bulkUpi = false } = {}) {
+/** Send one command and redraw from the reply. Resolves true on success (liveResult/replay: the server reply). */
+async function sendCommand(text, { source = 'text', language = voice.language, id, pendingId, replay = false, bulkUpi = false, liveResult = false } = {}) {
   const phrase = text.trim();
   if (!phrase || ui.busy) return false;
 
@@ -166,21 +173,22 @@ async function sendCommand(text, { source = 'text', language = voice.language, i
     method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': command.id },
     body: JSON.stringify({ text: phrase }),
   }) : endpoints.command(phrase, command);
+  const canQueue = !bulkUpi && !replay && !liveResult && offline.canQueue(source);
 
   try {
-    if (!bulkUpi && !replay && offline.canQueue(source) && !navigator.onLine) return await saveOffline(command);
+    if (canQueue && !navigator.onLine) return await saveOffline(command);
     let result;
     try {
       result = replay ? await transmit() : await offline.send(transmit);
     } catch (error) {
-      if (!bulkUpi && !replay && offline.canQueue(source) && error instanceof TypeError && !error.status) {
+      if (canQueue && error instanceof TypeError && !error.status) {
         return await saveOffline(command);
       }
       throw error;
     }
     clearTimeout(thinkingTimer);
     showCommandResult(bulkUpi ? { ...result, heard } : result, source, language);
-    return replay ? result : true;
+    return replay || liveResult ? result : true;
   } catch (error) {
     clearTimeout(thinkingTimer);
     if (replay) throw error;
@@ -206,17 +214,20 @@ function showCommandResult(result, source, language = voice.language) {
   speaker.speak(english ? reply?.text : (reply?.say || reply?.text));
 }
 
-async function readBack(path, body) {
+async function readBack(path, body, { id } = {}) {
   if (ui.busy) throw new Error('Finish the current command, then try again.');
   setBusy(true);
   speaker.cancel();
   voice.pause();
   try {
+    const headers = { 'Content-Type': 'application/json' };
+    if (id) headers['Idempotency-Key'] = id;
     const result = await offline.send(() => api(path, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      method: 'POST', headers, body: JSON.stringify(body),
     }));
     showCommandResult(result, 'button');
     revealReply();
+    return result;
   } finally {
     setBusy(false);
     voice.onIdle();
@@ -357,22 +368,24 @@ async function loadEverything() {
   renderConfig();
 }
 
-async function resetDemo() {
-  if (ui.busy || !canResetDemo(ui.state?.shop)) return;
-  const ok = window.confirm('Reset the demo? Bills, udhaar and activity go back to the starting data.');
-  if (!ok) return;
+async function resetDemo({ forTour = false } = {}) {
+  if (ui.busy || !canResetDemo(ui.state?.shop)) return false;
+  if (!forTour && !window.confirm('Reset the demo? Bills, udhaar and activity go back to the starting data.')) return false;
 
   speaker.cancel();
   voice.abort();
   setBusy(true);
   try {
-    const state = await endpoints.reset();
+    const state = forTour ? await post('/api/reset?tour=true') : await endpoints.reset();
     ui.state = null;
+    if (!forTour) judgeTour.clear();
     applyState(state);
     paintWelcome();
     hidePopover();
+    return state;
   } catch (error) {
     paintReply({ tone: 'error', text: `Reset nahi ho paaya. ${errorText(error)}` });
+    return false;
   } finally {
     setBusy(false);
   }
@@ -572,6 +585,7 @@ function applyState(state, highlight = null) {
   const newlyLocked = state.shop?.locked && !previous?.shop?.locked;
   const firstPaint = !previous || shopChanged;
   ui.state = state;
+  judgeTour.sync(state);
   offline.rememberShop(state);
 
   if (shopChanged || newlyLocked) {
