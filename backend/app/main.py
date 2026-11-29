@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from .db import Database
 from .engine import Shop
 from .features import FEATURES
+from .features.online import public_origin, public_router
 
 FRONTEND = Path(os.environ.get("BOLDUKAAN_FRONTEND", Path(__file__).resolve().parents[2] / "frontend"))
 
@@ -71,9 +72,13 @@ def customer(cid: int) -> dict:
 @app.middleware("http")
 async def fresh_screen_files(request, call_next):
     """Always revalidate the screen files, so an update is never hidden by a browser cache."""
-    response = await call_next(request)
+    origin = public_origin.set(str(request.base_url).rstrip("/"))
+    try:
+        response = await call_next(request)
+    finally:
+        public_origin.reset(origin)
     if not request.url.path.startswith("/api/"):
-        response.headers["Cache-Control"] = "no-cache"
+        response.headers.setdefault("Cache-Control", "no-cache")
     return response
 
 
@@ -93,6 +98,8 @@ def index():
 for feature in FEATURES:
     if feature.router is not None:
         app.include_router(feature.router, prefix=f"/api/{feature.name}")
+
+app.include_router(public_router)
 
 
 if FRONTEND.exists():
