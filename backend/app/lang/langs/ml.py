@@ -36,6 +36,31 @@ WORDS = {
     "haan": "അതെ|athe|ശരി|shari", "nahi": "ഇല്ല|വേണ്ട|illa|venda", "aur": "കൂടാതെ|koodathe",
 }
 
+ITEM_NAMES = {
+    "Aloo": "ഉരുളക്കിഴങ്ങ്|urulakizhangu|urulakkizhangu",
+    "Pyaaz": "സവാള|savaala|savala",
+    "Tamatar": "തക്കാളി|thakkaali|thakkali",
+    "Gajar": "കാരറ്റ്|kaarattu",
+    "Bhindi": "വെണ്ടയ്ക്ക|വെണ്ടക്ക|vendakka|vendaykka",
+    "Baingan": "വഴുതന|vazhuthana",
+    "Matar": "പച്ചപ്പട്ടാണി|pachappataani",
+    "Kheera": "വെള്ളരിക്ക|vellarikka",
+    "Adrak": "ഇഞ്ചി|inji",
+    "Lahsun": "വെളുത്തുള്ളി|veluthulli",
+    "Nimbu": "നാരങ്ങ|naaranga|naranga",
+    "Kela": "വാഴപ്പഴം|പഴം|vaazhappazham|vazhappazham",
+    "Seb": "ആപ്പിൾ|aappil",
+    "Aam": "മാമ്പഴം|maambazham|mambazham",
+    "Angoor": "മുന്തിരി|munthiri",
+    "Chawal": "അരി|ari",
+    "Aata": "ഗോതമ്പുപൊടി|ഗോതമ്പ് പൊടി|gothambupodi|gothambu podi",
+    "Toor Dal": "തുവരപ്പരിപ്പ്|thuvarapparippu",
+    "Namak": "ഉപ്പ്|uppu",
+    "Cheeni": "പഞ്ചസാര|panchasaara|panchasara",
+    "Doodh": "പാൽ|paal",
+    "Sooji": "റവ|rava",
+}
+
 NAVIGATION = {
     "show": "കാണിക്കൂ|കാണിക്കണം|kaanikkuka|kaanikkoo|kaanikkane",
     "open": "തുറക്കൂ|തുറക്കുക|thurakkoo|thurakkuka",

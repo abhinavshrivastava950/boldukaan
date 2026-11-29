@@ -37,6 +37,31 @@ WORDS = {
     "undo": "రద్దు చేయండి|raddu cheyandi", "haan": "అవును|avunu", "nahi": "కాదు|వద్దు|kaadu|vaddu", "aur": "మరియు|mariyu",
 }
 
+ITEM_NAMES = {
+    "Aloo": "బంగాళాదుంప|bangaladumpa|bangaaladumpa|బంగాళాదుంపలు|bangaladumpalu",
+    "Pyaaz": "ఉల్లిపాయ|ullipaaya|ఉల్లిపాయలు|ullipayalu",
+    "Tamatar": "టమాటా|టమోటా|tamaata|tamota",
+    "Gajar": "క్యారెట్|kyaret",
+    "Bhindi": "బెండకాయ|bendakaaya",
+    "Baingan": "వంకాయ|vankaaya",
+    "Matar": "బఠాణీలు|bataaneelu",
+    "Kheera": "కీరదోసకాయ|keera dosakaaya",
+    "Adrak": "అల్లం|allam",
+    "Lahsun": "వెల్లుల్లి|vellulli",
+    "Nimbu": "నిమ్మకాయ|nimmakaaya",
+    "Kela": "అరటిపండు|aratipandu",
+    "Seb": "ఆపిల్|aapil",
+    "Aam": "మామిడిపండు|maamidipandu|mamidipandu",
+    "Angoor": "ద్రాక్ష|draaksha",
+    "Chawal": "బియ్యం|biyyam",
+    "Aata": "గోధుమ పిండి|godhuma pindi",
+    "Toor Dal": "కందిపప్పు|కంది పప్పు|kandi pappu|kandipappu",
+    "Namak": "ఉప్పు|uppu",
+    "Cheeni": "చక్కెర|పంచదార|chakkera|panchadaara",
+    "Doodh": "పాలు|paalu",
+    "Sooji": "రవ్వ|ravva",
+}
+
 NAVIGATION = {
     "show": "చూపించండి|చూపండి|choopinchandi|chupinchandi|choopandi",
     "open": "తెరవండి|teravandi|theravandi",
