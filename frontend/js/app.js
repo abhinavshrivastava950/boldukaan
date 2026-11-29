@@ -17,12 +17,6 @@ import { mountSharedCommand } from './voice/share.js';
 import { mountReplySheet } from './voice/reply-sheet.js';
 import './features/index.js';
 
-// Additional Counter examples beside its primary voice hint.
-const EXAMPLES = [
-  'Sita ne 150 diye',
-  'aaj galle mein 4200 hai',
-];
-
 const STATUS = {
   pending: 'Jawab boliye, ya button dabaiye',
   listening: 'Listening… boliye',
@@ -207,6 +201,7 @@ async function sendCommand(text, { source = 'text', language = voice.language, i
 
 function showCommandResult(result, source, language = voice.language) {
   applyState(result.state, result.reply?.highlight ?? result.highlight);
+  if (result.ok && result.reply?.navigate) screen.navigate(result.reply.navigate);
   if (result.ok && result.status === 'done') applyMemoEvents(result.events);
   paintResult(result, source);
   if (result.status === 'asked') replySheet.open({ focus: true });
@@ -659,12 +654,6 @@ function toast(text, tone = 'ok') {
 /* ------------------------------------------------------------------ */
 
 function wire() {
-  els.chips.replaceChildren(
-    ...EXAMPLES.map((phrase) =>
-      h('li', {}, h('button', { type: 'button', class: 'chip', lang: langOf(phrase), onclick: () => ctx.send(phrase, { source: 'chip' }) }, phrase)),
-    ),
-  );
-
   els.composer.addEventListener('submit', async (event) => {
     event.preventDefault();
     const text = els.input.value.trim();

@@ -3,18 +3,21 @@ import { $, desktop, h, icon } from './ui.js';
 
 const PHONE_TABS = new Set(['counter', 'khata', 'stock', 'galla']);
 
-const VIEW_HINTS = {
-  counter: { example: 'रमेश 200 उधार', english: 'Add credit' },
-  khata: { example: 'किससे पैसे लेने हैं', english: 'Check dues' },
-  stock: { example: 'आज 20 ब्रेड आए', english: 'Receive stock' },
-  requests: { example: 'ग्राहकों के लिए क्या मँगवाना है', english: 'Buy list' },
-  suppliers: { example: 'गुप्ता से क्या लेना बाकी है', english: 'Shortfalls' },
-  galla: { example: 'आज गल्ले में 4200 है', english: 'Count cash' },
-  upi: { example: 'आज यूपीआई से कितना आया', english: 'UPI total' },
-  online: { example: 'दुकान का लिंक दो', english: 'Shop link' },
-  bills: { example: 'कितना हुआ', english: 'Bill total' },
-  activity: { example: 'आज की बिक्री कितनी हुई', english: 'Today’s sales' },
-  settings: { example: 'क्या क्या बोल सकते हैं', english: 'Voice help' },
+const SCREEN_HELP = {
+  counter: {
+    hint: 'Bikri, udhaar ya jama boliye.',
+    examples: ['Ramesh ko 200 udhaar likho', 'Sita ne 150 diye', 'aaj galle mein 4200 hai'],
+  },
+  khata: { hint: 'Baaki poochhein ya jama batayein.', example: 'kiska kitna baaki hai' },
+  stock: { hint: 'Stock, aamad ya kami boliye.', example: 'aata kitna bacha hai' },
+  requests: { hint: 'Grahak ki maang ya aaya saamaan poochhein.', example: 'customers ke liye kya mangwana hai' },
+  suppliers: { hint: 'Supplier ka baaki ya follow-up poochhein.', example: 'Sharma se kya lena baaki hai' },
+  galla: { hint: 'Ginti, kharcha ya aaj ka hisaab boliye.', example: 'din ka hisaab' },
+  upi: { hint: 'UPI message ya aaj ka jama poochhein.', example: 'UPI inbox' },
+  online: { hint: 'Dukaan ka link bolkar maangiye.', example: 'dukaan ka link do' },
+  bills: { hint: 'Bill mein saamaan bolkar jodiye.', example: 'ek Maggi' },
+  activity: { hint: 'Aaj ki bikri ya pichhla bill poochhein.', example: 'aaj ki bikri kitni hui' },
+  settings: { hint: 'Purana khata import karne ko boliye.', example: 'purani khata daalni hai' },
 };
 
 export function createScreen(ctx, renderSettings) {
@@ -25,9 +28,6 @@ export function createScreen(ctx, renderSettings) {
   const moreList = $('#view-more-list');
   const counter = $('#counter-view');
   const commandSurface = $('#command-surface');
-  const hintButton = $('#view-hint');
-  const hintExample = $('#view-hint-example');
-  const hintEnglish = $('#view-hint-english');
   const secondary = $('#secondary-view');
   const content = $('#view-content');
   const storage = $('#view-storage');
@@ -35,6 +35,8 @@ export function createScreen(ctx, renderSettings) {
   const activity = $('#activity-view');
   const chart = $('#sales-chart');
   const khata = $('#khata');
+  const hint = $('#chips-label');
+  const examples = $('#chips');
   const khataAnchor = document.createComment('Khata position on Counter');
   khata.before(khataAnchor);
 
@@ -53,10 +55,6 @@ export function createScreen(ctx, renderSettings) {
   const counterPanels = $('#counter-panels');
   let active = 'counter';
   let loadFailed = false;
-  hintButton.addEventListener('click', () => {
-    const hint = VIEW_HINTS[active];
-    if (hint) ctx.send(hint.example, { source: 'chip' });
-  });
   moreButton.prepend(icon('more'));
   moreButton.addEventListener('click', () => {
     more.showModal();
@@ -87,13 +85,10 @@ export function createScreen(ctx, renderSettings) {
     const views = listViews(defaults);
     const view = views.find(({ id }) => id === active);
     const state = ctx.state();
+    renderScreenHelp(active);
     drawNavigation(views, state);
     main.setAttribute('aria-label', view.label);
     chart.toggleAttribute('data-active', active === 'galla');
-    const hint = VIEW_HINTS[active];
-    hintButton.hidden = !hint;
-    hintExample.textContent = hint?.example ?? '';
-    hintEnglish.textContent = hint?.english ?? '';
 
     if (active === 'counter' && view.render === defaults[0].render) {
       if (commandSurface.parentElement !== counter) counter.prepend(commandSurface);
@@ -110,6 +105,18 @@ export function createScreen(ctx, renderSettings) {
     placeView(node);
     if (node === bills) drawPanels(counterPanels, 'counter', state, ctx);
     if (node === activity) drawPanels(homePanels, 'home', state, ctx);
+  }
+
+  function renderScreenHelp(id) {
+    const help = SCREEN_HELP[id] ?? { hint: 'Is screen par apna sawaal boliye.', example: 'kya kya bol sakte hain' };
+    hint.textContent = help.hint;
+    const phrases = help.examples ?? [help.example];
+    examples.replaceChildren(...phrases.map((phrase) => h('li', {},
+      h('button', {
+        type: 'button', class: 'chip', lang: 'hi-Latn',
+        onclick: () => ctx.send(phrase, { source: 'chip' }),
+      }, phrase),
+    )));
   }
 
   function placeView(node) {
