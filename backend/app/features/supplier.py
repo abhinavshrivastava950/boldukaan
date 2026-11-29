@@ -390,11 +390,15 @@ def follow_up(ctx, issues):
             line += f", {issue['promised_by']} tak"
         lines.append(line)
     lines.append("Bacha hua samaan kab bhejenge?")
-    phone = supplier_phone(ctx, supplier["supplier_id"]) or ""
-    digits = "".join(digit for digit in phone if digit in "0123456789")
-    if len(digits) == 10:
-        digits = "91" + digits
-    phone_path = digits if 11 <= len(digits) <= 15 else ""
+    phone = (supplier_phone(ctx, supplier["supplier_id"]) or "").strip()
+    international = phone.startswith("+")
+    digits = phone.removeprefix("+").translate(str.maketrans("", "", " ()-"))
+    phone_path = ""
+    if digits.isascii() and digits.isdecimal() and not digits.startswith("0"):
+        if (international and 11 <= len(digits) <= 15) or (digits.startswith("91") and len(digits) == 12):
+            phone_path = digits
+        elif not international and len(digits) == 10:
+            phone_path = "91" + digits
     return {"label": "WhatsApp draft", "url": f"https://wa.me/{phone_path}?"
             + urlencode({"text": "\n".join(lines)})}
 

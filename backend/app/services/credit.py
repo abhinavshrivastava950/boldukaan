@@ -71,10 +71,10 @@ def period_totals(ctx: Ctx, start: str) -> dict:
 
 def record(ctx: Ctx, customer_id: int, kind: str, amount_paise: int, note: str, bill_id: int | None = None,
            at=None, *, reverses: int | None = None, delta: int | None = None,
-           pay_mode: str | None = None, notify: bool = True) -> int:
+           pay_mode: str | None = None, ref: str | None = None, notify: bool = True) -> int:
     """Append an entry and notify features in the caller's transaction."""
     customer(ctx, customer_id)
-    if type(amount_paise) is not int or amount_paise <= 0:
+    if type(amount_paise) is not int or not 0 < amount_paise <= 2**63 - 1:
         raise InvalidRecord("amount must be positive integer paise")
     if kind == "credit" and pay_mode not in {None, "udhaar"}:
         raise InvalidRecord("credit uses udhaar")
@@ -82,25 +82,28 @@ def record(ctx: Ctx, customer_id: int, kind: str, amount_paise: int, note: str, 
         raise InvalidRecord("payment uses cash or UPI")
     if kind not in {"credit", "payment", "reversal"}:
         raise InvalidRecord("unknown ledger entry type")
+    if ref is not None and not isinstance(ref, str):
+        raise InvalidRecord("payment reference must be text")
     pay_mode = pay_mode or {"credit": "udhaar", "payment": "cash"}.get(kind)
     if delta is None:
         delta = amount_paise if kind == "credit" else -amount_paise
     entry_id = ctx.db.run(
-        "INSERT INTO ledger (shop_id, customer_id, type, amount_paise, delta_paise, pay_mode, bill_id,"
-        " note, reverses_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (ctx.shop_id, customer_id, kind, amount_paise, delta, pay_mode, bill_id, note, reverses, iso(at or ctx.now())),
+        "INSERT INTO ledger (shop_id, customer_id, type, amount_paise, delta_paise, pay_mode, ref, bill_id,"
+        " note, reverses_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (ctx.shop_id, customer_id, kind, amount_paise, delta, pay_mode, ref, bill_id, note, reverses, iso(at or ctx.now())),
     )
     event = {"credit": "credit_written", "payment": "payment_recorded"}.get(kind)
     if notify and event:
         ctx.shop.emit(event, customer_id=customer_id, amount_paise=amount_paise, pay_mode=pay_mode,
-                      bill_id=bill_id, ledger_id=entry_id)
+                      bill_id=bill_id, ledger_id=entry_id, ref=ref)
     return entry_id
 
 
-def reverse(ctx: Ctx, entry_id: int, note: str) -> None:
+def reverse(ctx: Ctx, entry_id: int, note: str) -> int | None:
     row = ctx.db.one("SELECT * FROM ledger WHERE shop_id = ? AND id = ?", (ctx.shop_id, entry_id))
     if row is None or row["reversed"]:
         return
-    record(ctx, row["customer_id"], "reversal", row["amount_paise"], note, row["bill_id"],
-           reverses=entry_id, delta=-row["delta_paise"], pay_mode=row["pay_mode"])
+    reversal_id = record(ctx, row["customer_id"], "reversal", row["amount_paise"], note, row["bill_id"],
+                         reverses=entry_id, delta=-row["delta_paise"], pay_mode=row["pay_mode"])
     ctx.db.run("UPDATE ledger SET reversed = 1 WHERE shop_id = ? AND id = ?", (ctx.shop_id, entry_id))
+    return reversal_id

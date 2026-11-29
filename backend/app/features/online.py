@@ -14,7 +14,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from . import Ctx, Feature, Utterance
-from .upi import normalize_vpa, qr_image, shop_payment_details, upi_pay_url
+from .upi import normalize_vpa, qr_image, qr_svg, shop_payment_details, upi_pay_url
 from ..fmt import money, qty_label
 from ..lang.normalize import canonical
 from ..lang.parse import Parse
@@ -44,6 +44,19 @@ def _shop_path(slug: str) -> str:
     return "/dukaan/" + quote(slug, safe="")
 
 
+def _whatsapp(message: str) -> str:
+    return "https://wa.me/?" + urlencode({"text": message})
+
+
+def _customer_url(ctx: Ctx, customer: dict) -> str:
+    token = customer["public_token"]
+    if not token:
+        token = token_urlsafe(32)
+        ctx.db.run("UPDATE customers SET public_token = ? WHERE shop_id = ? AND id = ?",
+                   (token, ctx.shop_id, customer["id"]))
+    return _public_url("/khata/" + quote(token, safe=""))
+
+
 def _catalog(db: Database, shop_id: int) -> list[dict]:
     return [dict(row) for row in db.q(
         "SELECT id, name, unit, price_paise, stock FROM products WHERE shop_id = ? AND stock > 0 ORDER BY name, id",
@@ -66,6 +79,7 @@ def _pay_url(settings: dict, amount_paise: int | None = None, note: str = "") ->
 
 
 def _page(title: str, body: str, *, private: bool = False) -> HTMLResponse:
+    shared_css = escape(_public_url("/styles.css"), quote=True)
     css_url = escape(_public_url("/css/online.css"), quote=True)
     document = f"""<!doctype html>
 <html lang="hi-Latn">
@@ -73,6 +87,7 @@ def _page(title: str, body: str, *, private: bool = False) -> HTMLResponse:
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{escape(title)} · BolDukaan</title>
+  <link rel="stylesheet" href="{shared_css}">
   <link rel="stylesheet" href="{css_url}">
 </head>
 <body class="public-page"><main>{body}</main></body>
@@ -121,7 +136,7 @@ def _order(request: Request, slug: str, item: list[int] = Query(default=[])):
         return RedirectResponse(_public_url(_shop_path(slug)), status_code=303)
     lines = "\n".join(f"- {row['name']} ({money(row['price_paise'])}/{row['unit']})" for row in products)
     message = f"Namaste, {shop['name']} se yeh saamaan chahiye:\n{lines}"
-    return RedirectResponse("https://wa.me/?" + urlencode({"text": message}), status_code=303)
+    return RedirectResponse(_whatsapp(message), status_code=303)
 
 
 @public_router.get("/khata/{token}", response_class=HTMLResponse)
@@ -170,6 +185,28 @@ def _catalog_api(request: Request):
             "providers": [{"id": settings["slug"], "descriptor": {"name": settings["name"]}, "items": items}]}
 
 
+@_api.get("/qr.svg")
+def _shop_qr(request: Request):
+    ctx = request.app.state.shop.ctx
+    with ctx.db.lock:
+        shop = shop_payment_details(ctx)
+    return qr_svg(_public_url(_shop_path(shop["slug"])))
+
+
+@_api.post("/khata/{customer_id}/link")
+def _share_khata(request: Request, customer_id: int):
+    ctx = request.app.state.shop.ctx
+    if not 1 <= customer_id <= 2**63 - 1:
+        raise HTTPException(404, "Khata nahi mila")
+    with ctx.db.lock, ctx.db.transaction():
+        customer = ctx.db.one("SELECT id, name, public_token FROM customers WHERE shop_id = ? AND id = ?",
+                              (ctx.shop_id, customer_id))
+        if customer is None:
+            raise HTTPException(404, "Khata nahi mila")
+        url = _customer_url(ctx, dict(customer))
+        return {"url": url, "share_url": _whatsapp(f"Namaste {customer['name']} ji, yeh aapke khate ka link hai: {url}")}
+
+
 class OnlineFeature(Feature):
     name = "online"
     router = _api
@@ -184,25 +221,23 @@ class OnlineFeature(Feature):
 
         shop = shop_payment_details(ctx)
         url = _public_url(_shop_path(shop["slug"]))
-        share = "https://wa.me/?" + urlencode({"text": f"{shop['name']} · {url}"})
+        share = _whatsapp(f"{shop['name']} · {url}")
         return Reply("Dukaan ka link taiyaar hai.", "दुकान का लिंक तैयार है।",
                      card={"type": "online.share", "url": url, "qr": qr_image(url), "share_url": share},
                      link={"label": "Dukaan ka link kholein", "url": url})
 
     def reminder_extras(self, ctx: Ctx, customer: dict, due_paise: int) -> dict:
-        token = customer["public_token"]
-        if not token:
-            token = token_urlsafe(32)
-            ctx.db.run("UPDATE customers SET public_token = ? WHERE shop_id = ? AND id = ?",
-                       (token, ctx.shop_id, customer["id"]))
-        links = [{"label": "Aapka khata", "url": _public_url("/khata/" + quote(token, safe=""))}]
+        links = [{"label": "Aapka khata", "url": _customer_url(ctx, customer)}]
         pay_url = _pay_url(shop_payment_details(ctx), due_paise, "Khata")
         if pay_url:
             links.append({"label": f"UPI se {money(due_paise)}", "url": pay_url})
         return {"links": links}
 
     def state(self, ctx: Ctx) -> dict:
-        return {"url": _public_url(_shop_path(shop_payment_details(ctx)["slug"]))}
+        return {"url": _public_url(_shop_path(shop_payment_details(ctx)["slug"])),
+                "customers": [dict(row) for row in ctx.db.q(
+                    "SELECT id, name FROM customers WHERE shop_id = ? ORDER BY name, id", (ctx.shop_id,),
+                )]}
 
 
 FEATURE = OnlineFeature()

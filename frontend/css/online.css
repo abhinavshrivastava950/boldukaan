@@ -1,4 +1,27 @@
-@import url("../styles.css");
+.online-view,
+.online-khata-links {
+  display: grid;
+  gap: .75rem;
+}
+
+.online-actions,
+.online-khata-links li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+}
+
+.online-khata-links li {
+  justify-content: space-between;
+  padding: .55rem 0;
+  border-block-end: 1px solid var(--line);
+}
+
+:is(.online-actions, .online-share) .btn--primary {
+  color: var(--card);
+  background: var(--green-deep);
+}
 
 .public-page main {
   width: min(100% - 2rem, 42rem);

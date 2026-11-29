@@ -344,6 +344,12 @@ def qr_image(value: str) -> str:
     return segno.make_qr(value, error="M").svg_data_uri(scale=4, light="white", dark="black")
 
 
+def qr_svg(value: str) -> Response:
+    svg = BytesIO()
+    segno.make_qr(value, error="M").save(svg, kind="svg", scale=4, light="white", dark="black")
+    return Response(svg.getvalue(), media_type="image/svg+xml", headers={"Cache-Control": "no-store"})
+
+
 def _bill_snapshot(ctx: Ctx, bill_id: str | None = None) -> dict | None:
     session = ctx.shop._session()
     bill = session["bills"].get(bill_id or session["active"])
@@ -381,7 +387,7 @@ def _book_entries(ctx: Ctx) -> list[StatementEntry]:
         " WHERE p.shop_id = ? AND p.mode = 'upi' AND b.status = 'closed' ORDER BY p.id", args,
     )
     ledger_rows = ctx.db.q(
-        "SELECT l.id, l.amount_paise, l.created_at, i.reference FROM ledger l"
+        "SELECT l.id, l.amount_paise, l.created_at, COALESCE(l.ref, i.reference) AS reference FROM ledger l"
         " LEFT JOIN upi_inbox_matches m ON m.shop_id = l.shop_id AND m.ledger_id = l.id"
         " LEFT JOIN upi_inbox i ON i.shop_id = m.shop_id AND i.id = m.inbox_id"
         " WHERE l.shop_id = ? AND l.type = 'payment' AND l.reversed = 0 AND l.pay_mode = 'upi' ORDER BY l.id", args,
@@ -424,9 +430,7 @@ def _qr_svg(request: Request, amount_paise: int = Query(gt=0, le=2**63 - 1), not
     if not vpa:
         return JSONResponse({"error": "upi id not set"}, status_code=404)
     uri = upi_pay_url(vpa, settings["upi_name"] or settings["name"], amount_paise, note)
-    svg = BytesIO()
-    segno.make_qr(uri, error="M").save(svg, kind="svg", scale=4, light="white", dark="black")
-    return Response(svg.getvalue(), media_type="image/svg+xml", headers={"Cache-Control": "no-store"})
+    return qr_svg(uri)
 
 
 @_router.post("/inbox")
@@ -728,27 +732,18 @@ class UpiFeature(Feature):
                 return Reply("Bill badal gaya. UPI rakam phir dekhiye.", "बिल बदल गया। यूपीआई रकम फिर देखिए।",
                              "warn", status="failed")
             payment = {"mode": "upi", "amount_paise": bill["total_paise"], "ref": entry["reference"] if entry else None}
-            session = ctx.shop._session()
-            previous = session["active"]
-            if previous != bill["id"]:
-                ctx.shop._activate_bill(session, bill["id"])
-            reply = ctx.shop._finish_checkout({"type": "paid_bill", "open_bill_id": bill["id"],
-                                               "customer_id": bill["customer_id"], "payments": [payment]})
-            if previous != bill["id"]:
-                ctx.shop._activate_bill(ctx.shop._session(), previous)
-            if inbox_id is not None and reply.status == "done":
-                bill = ctx.db.one("SELECT id FROM bills WHERE shop_id = ? ORDER BY id DESC LIMIT 1", (ctx.shop_id,))
-                self._link_match(ctx, inbox_id, bill_id=bill["id"])
-            return reply
+            bill_id = ctx.shop.close_bill(bill["id"], payments=[payment])
+            if inbox_id is not None:
+                self._link_match(ctx, inbox_id, bill_id=bill_id)
+            total = bill["total_paise"]
+            return Reply(f"{money(total)} ka bill band.", f"{money_say(total)} का बिल बंद।", highlight={"type": "today"})
 
         cid = action["customer_id"]
-        reply = ctx.shop._run_action({"type": "payment", "pay_mode": "upi", "customer_id": cid,
-                                      "amount_paise": entry["amount_paise"]})
-        if reply.status == "done":
-            row = ctx.db.one("SELECT id FROM ledger WHERE shop_id = ? AND customer_id = ? ORDER BY id DESC LIMIT 1",
-                             (ctx.shop_id, cid))
-            self._link_match(ctx, inbox_id, ledger_id=row["id"])
-        return reply
+        amount = entry["amount_paise"]
+        ledger_id = ctx.shop.record_confirmed_payment(cid, amount, "upi", "Paise jama", ref=entry["reference"])
+        self._link_match(ctx, inbox_id, ledger_id=ledger_id)
+        return Reply(f"{money(amount)} jama kar liye.", f"{money_say(amount)} जमा कर लिए।",
+                     highlight={"type": "customer", "id": cid})
 
     def _link_match(self, ctx: Ctx, inbox_id: int, *, ledger_id: int | None = None, bill_id: int | None = None) -> None:
         ctx.db.run("INSERT INTO upi_inbox_matches (shop_id, inbox_id, ledger_id, bill_id) VALUES (?, ?, ?, ?)",

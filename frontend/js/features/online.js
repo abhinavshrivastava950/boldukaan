@@ -1,23 +1,54 @@
 import { registerCard, registerView } from '../registry.js';
 import { h } from '../ui.js';
 
-registerCard('online.share', (card) => h('div', { class: 'upi-qr' },
+function link(label, href, primary = false) {
+  return h('a', { class: primary ? 'btn btn--primary' : 'btn', href,
+    target: '_blank', rel: 'noopener noreferrer' }, label);
+}
+
+function khataRow(customer, ctx) {
+  const actions = h('div', { class: 'online-actions' });
+  const button = h('button', { type: 'button', class: 'btn', 'aria-label': `${customer.name} ka khata link dekhein`, onclick: async () => {
+    button.disabled = true;
+    try {
+      const shared = await ctx.api(`/api/online/khata/${customer.id}/link`, { method: 'POST' });
+      actions.replaceChildren(link('Khata kholein', shared.url), link('WhatsApp par share karein', shared.share_url, true));
+      if (actions.isConnected) actions.firstElementChild.focus();
+    } catch (error) {
+      ctx.toast(error.message, 'error');
+    } finally {
+      button.disabled = false;
+    }
+  } }, 'Khata ka link dekhein');
+  actions.append(button);
+  return h('li', {}, h('strong', {}, customer.name), actions);
+}
+
+registerCard('online.share', (card) => h('div', { class: 'upi-qr online-share' },
   h('img', { src: card.qr, alt: 'Dukaan ka QR', width: 180, height: 180 }),
-  h('a', { class: 'action action--primary', href: card.share_url, target: '_blank', rel: 'noopener noreferrer' },
-    'WhatsApp par share karein'),
+  link('WhatsApp par share karein', card.share_url, true),
 ));
 
 registerView({
   id: 'online',
   render: (state, ctx) => {
-    const url = state.features?.online?.url;
-    return h('section', { class: 'card upi-stack' },
+    const online = state.features?.online;
+    return h('section', { class: 'card online-view' },
       h('header', { class: 'card-head' }, h('h1', { class: 'card-title' }, 'Dukaan Online')),
-      url ? h('div', { class: 'upi-actions' },
-        h('a', { class: 'action', href: url, target: '_blank', rel: 'noopener noreferrer' }, 'Dukaan kholein'),
-        h('button', { type: 'button', class: 'action action--primary',
-          onclick: () => ctx.send('dukaan ka link do', { source: 'button' }) }, 'Link aur QR share karein'),
-      ) : null,
+      online ? [
+        h('div', { class: 'upi-qr' },
+          h('img', { src: '/api/online/qr.svg', alt: 'Dukaan ka QR', width: 180, height: 180 }),
+          h('div', { class: 'online-actions' },
+            link('Dukaan kholein', online.url),
+            h('button', { type: 'button', class: 'btn btn--primary',
+              onclick: () => ctx.send('dukaan ka link do', { source: 'button' }) }, 'Dukaan ka link share karein'),
+          ),
+        ),
+        h('h2', { class: 'card-title' }, 'Grahakon ke khata link'),
+        online.customers.length
+          ? h('ul', { class: 'online-khata-links' }, online.customers.map((customer) => khataRow(customer, ctx)))
+          : h('p', { class: 'empty' }, 'Abhi koi grahak nahi hai.'),
+      ] : h('p', { class: 'empty' }, 'Khata ke link dekhne ke liye dukaan ka PIN daliye.'),
     );
   },
 });
