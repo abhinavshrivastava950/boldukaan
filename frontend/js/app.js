@@ -109,6 +109,7 @@ speaker.onSpeakingChange = (speaking) => els.reply.toggleAttribute('data-speakin
 
 export const ctx = {
   send: sendCommand,
+  readBack,
   api,
   speak: (say) => speaker.speak(say),
   navigate: (id) => screen.navigate(id),
@@ -148,7 +149,7 @@ const offline = createOfflineCommands({
 });
 
 /** Send one command and redraw from the reply. Resolves true on success. */
-async function sendCommand(text, { source = 'text', language = voice.language, id, replay = false } = {}) {
+async function sendCommand(text, { source = 'text', language = voice.language, id, pendingId, replay = false } = {}) {
   const phrase = text.trim();
   if (!phrase || ui.busy) return false;
 
@@ -161,7 +162,7 @@ async function sendCommand(text, { source = 'text', language = voice.language, i
   setBusy(true);
   // Show "thinking" only if the server takes a moment, so quick replies don't flicker.
   thinkingTimer = setTimeout(() => paintThinking(phrase), 180);
-  const command = { text: phrase, source, language, id: id ?? newRequestId() };
+  const command = { text: phrase, source, language, id: id ?? newRequestId(), pendingId };
   const transmit = () => endpoints.command(phrase, command);
 
   try {
@@ -176,11 +177,7 @@ async function sendCommand(text, { source = 'text', language = voice.language, i
       throw error;
     }
     clearTimeout(thinkingTimer);
-    applyState(result.state, result.reply?.highlight ?? result.highlight);
-    paintResult(result, source);
-    const reply = result.reply;
-    const english = speaker.voice?.lang.startsWith('en') || (!speaker.voice && language.startsWith('en'));
-    speaker.speak(english ? reply?.text : (reply?.say || reply?.text));
+    showCommandResult(result, source, language);
     return replay ? result : true;
   } catch (error) {
     clearTimeout(thinkingTimer);
@@ -195,6 +192,31 @@ async function sendCommand(text, { source = 'text', language = voice.language, i
     if (!replay) void offline.run();
     showTranscript('');
     revealReply();
+  }
+}
+
+function showCommandResult(result, source, language = voice.language) {
+  applyState(result.state, result.reply?.highlight ?? result.highlight);
+  paintResult(result, source);
+  const reply = result.reply;
+  const english = speaker.voice?.lang.startsWith('en') || (!speaker.voice && language.startsWith('en'));
+  speaker.speak(english ? reply?.text : (reply?.say || reply?.text));
+}
+
+async function readBack(path, body) {
+  if (ui.busy) throw new Error('Finish the current command, then try again.');
+  setBusy(true);
+  speaker.cancel();
+  voice.pause();
+  try {
+    const result = await offline.send(() => api(path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    }));
+    showCommandResult(result, 'button');
+    revealReply();
+  } finally {
+    setBusy(false);
+    voice.onIdle();
   }
 }
 
@@ -387,7 +409,7 @@ function paintReply({ tone = 'idle', heard = '', text = '', intent = '', confide
 }
 
 function paintResult(result, source) {
-  const pending = ui.state?.pending;
+  const pending = result.intent === 'stale_confirmation' ? null : ui.state?.pending;
   paintReply({
     source,
     tone: result.reply?.tone ?? (result.ok ? 'ok' : 'error'),
@@ -438,7 +460,7 @@ function actionButton(action, primary) {
       type: 'button',
       class: primary ? 'action action--primary' : 'action',
       lang: langOf(action.label),
-      onclick: () => (action.run ? action.run() : ctx.send(action.send, { source: 'button' })),
+      onclick: () => (action.run ? action.run() : ctx.send(action.send, { source: 'button', pendingId: action.pending_id })),
     },
     action.label,
   );
@@ -591,6 +613,9 @@ function renderSettings() {
     settingsCard = h('section', { class: 'card', 'aria-labelledby': 'settings-title' },
       h('header', { class: 'card-head' }, h('h1', { class: 'card-title', id: 'settings-title' }, 'Settings')),
       h('dl', { class: 'config' }),
+      h('button', {
+        type: 'button', class: 'btn', onclick: () => ctx.send('purani khata daalni hai', { source: 'button' }),
+      }, 'Purani khata ki photo'),
       h('p', { class: 'pop-note' }, 'Hold ', h('kbd', {}, 'Space'), ' to talk whenever you are not typing.'),
       h('button', { type: 'button', class: 'btn btn--danger', 'data-demo-reset': true, onclick: resetDemo }, 'Reset demo'),
       shopControls.settings,
