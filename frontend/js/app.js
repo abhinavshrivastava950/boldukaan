@@ -9,7 +9,7 @@ import { updateSalesChart } from './sales-chart.js';
 import { renderTodayPayments } from './today.js';
 import { createShopControls } from './shops.js';
 import { prefs, ui } from './state.js';
-import { $, desktop, errorText, finePointer, h, icon, langOf, replay, safeUrl, scrollBehavior, setLang } from './ui.js';
+import { $, desktop, errorText, h, icon, langOf, replay, safeUrl, scrollBehavior, setLang } from './ui.js';
 import { mountVoice, Speaker } from './voice/index.js';
 import { createOfflineCommands, newRequestId, registerOfflineShell } from './voice/offline.js';
 import { mountSharedCommand } from './voice/share.js';
@@ -23,8 +23,6 @@ const EXAMPLES = [
 ];
 
 const STATUS = {
-  idle: 'Tap the mic or hold Space',
-  idleTouch: 'Tap the mic to speak',
   pending: 'Jawab boliye, ya button dabaiye',
   listening: 'Listening… boliye',
   thinking: 'Samajh raha hoon…',
@@ -123,6 +121,10 @@ const voice = mountVoice({ ...ctx, busy: () => ui.busy, commandField: () => els.
   },
   onTranscript: showTranscript,
   onError: (code) => showVoiceNotice(VOICE_ERRORS[code] ?? VOICE_ERRORS.default),
+  onModeChange() {
+    clearVoiceNotice();
+    updateVoiceStatus();
+  },
 });
 const voiceRoot = $('#voice-root');
 const offline = createOfflineCommands({
@@ -224,10 +226,11 @@ async function readBack(path, body) {
 async function saveOffline(command) {
   clearTimeout(thinkingTimer);
   try {
-    await offline.add(command);
+    const storage = await offline.add(command);
     paintReply({
       tone: 'warn', heard: command.text, source: command.source,
-      text: 'Saved on this device. BolDukaan will send it when the shop reconnects.',
+      text: storage === 'device' ? 'Queued on this device. BolDukaan will send it when the shop reconnects.'
+        : 'Queued for this session. Keep this page open until the shop reconnects.',
     });
     return true;
   } catch (error) {
@@ -285,6 +288,7 @@ async function changeShop(path, body, failureMessage) {
     try {
       const result = await post(path, body);
       saved = result?.ok !== false;
+      if (path === '/api/shops/current/pin') offline.rememberShop(result, true);
     } catch (error) {
       if (error.status && error.status < 500) {
         toast(failureMessage, 'error');
@@ -296,6 +300,7 @@ async function changeShop(path, body, failureMessage) {
     try {
       const state = await endpoints.state();
       if (!state?.shop) throw new Error('Missing shop state');
+      offline.rememberShop(state, true);
       applyState(state);
       paintWelcome();
     } catch {
@@ -311,7 +316,10 @@ async function changeShop(path, body, failureMessage) {
     if (!saved) toast(failureMessage, 'error');
     return saved;
   } finally {
-    if (!reload) setBusy(false);
+    if (!reload) {
+      setBusy(false);
+      void offline.run();
+    }
   }
 }
 
@@ -331,6 +339,7 @@ async function loadEverything() {
 
   if (state.status === 'fulfilled') {
     ui.state = null; // a first paint: nothing flashes as "new"
+    offline.rememberShop(state.value, true);
     applyState(state.value);
     paintWelcome();
     shopControls.refresh();
@@ -519,12 +528,13 @@ function updateVoiceStatus() {
   if (noticeTimer) return; // a voice error is still showing
   let text;
   let tone = 'idle';
-  if (!voice.supported) [text, tone] = [STATUS.noVoice, 'warn'];
-  else if (!window.isSecureContext) [text, tone] = [STATUS.insecure, 'warn'];
-  else if (voice.listening) [text, tone] = [STATUS.listening, 'listening'];
+  if (voice.listening) [text, tone] = [STATUS.listening, 'listening'];
   else if (ui.busy) text = STATUS.thinking;
+  else if (voice.flowEnabled) text = voice.idleHint;
+  else if (!voice.supported) [text, tone] = [STATUS.noVoice, 'warn'];
+  else if (!window.isSecureContext) [text, tone] = [STATUS.insecure, 'warn'];
   else if (ui.state?.pending) text = STATUS.pending;
-  else text = finePointer.matches ? STATUS.idle : STATUS.idleTouch;
+  else text = voice.idleHint;
 
   els.voiceStatus.textContent = text;
   els.voiceStatus.dataset.tone = tone;
@@ -630,7 +640,8 @@ function renderSettings() {
       h('button', {
         type: 'button', class: 'btn', onclick: () => ctx.send('purani khata daalni hai', { source: 'button' }),
       }, 'Purani khata ki photo'),
-      h('p', { class: 'pop-note' }, 'Hold ', h('kbd', {}, 'Space'), ' to talk whenever you are not typing.'),
+      h('p', { class: 'pop-note' }, 'Tap the mic or hold ', h('kbd', {}, 'Ctrl + Space'),
+        '. Open Voice options to use Wispr Flow mode.'),
       h('button', { type: 'button', class: 'btn btn--danger', 'data-demo-reset': true, onclick: resetDemo }, 'Reset demo'),
       shopControls.settings,
     );
@@ -702,6 +713,7 @@ function wire() {
       const previous = ui.state;
       const state = await endpoints.state();
       if (!ui.busy && ui.state === previous) {
+        offline.rememberShop(state, true);
         applyState(state);
         shopControls.refresh();
       }
@@ -710,7 +722,6 @@ function wire() {
     }
   });
 
-  finePointer.addEventListener?.('change', updateVoiceStatus);
   window.addEventListener('online', () => {
     if (!ui.state && !ui.busy) void loadEverything();
   });

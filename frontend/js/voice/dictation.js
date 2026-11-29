@@ -16,7 +16,7 @@ export function insertDictation(field, transcript) {
   field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: insertion }));
 }
 
-export function watchDictation({ onUpdate }) {
+export function watchDictation({ onUpdate, shouldAutoSend }) {
   const dictation = new WeakSet();
   const automatic = new WeakSet();
   const pending = new WeakMap();
@@ -51,7 +51,7 @@ export function watchDictation({ onUpdate }) {
     if (!field.value.trim()) dictation.delete(field);
     clearTimeout(pending.get(field));
     onUpdate(field, dictation.has(field));
-    if (dictation.has(field) && automatic.has(field)) {
+    if (shouldAutoSend() && dictation.has(field) && automatic.has(field)) {
       pending.set(field, setTimeout(() => onUpdate(field, true, { settled: true }), 1100));
     }
   }, true);

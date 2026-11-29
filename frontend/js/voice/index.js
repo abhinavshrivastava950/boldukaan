@@ -1,7 +1,7 @@
 import { insertDictation, textField, watchDictation } from './dictation.js';
 import { speechLanguages } from './languages.js';
 import { MicMeter } from './meter.js';
-import { createVoicePanel, flowShortcut } from './panel.js';
+import { browserMicHint, createVoicePanel, flowReviewHint, flowShortcut } from './panel.js';
 import { Speaker, VoiceInput } from './speech.js';
 
 export { Speaker };
@@ -46,11 +46,13 @@ export function mountVoice(ctx, {
   onListening = () => {},
   onTranscript = () => {},
   onError = () => {},
+  onModeChange = () => {},
   canUseSpace = () => true,
 } = {}) {
   const controls = createVoicePanel(settingsRoot, bubbleRoot);
   let handsFree = false;
   let flowEnabled = readPreference('boldukaan.voice.flow', '0') === '1';
+  let autoSend = readPreference('boldukaan.voice.flowAutoSend', '0') === '1';
   let wake = readPreference('boldukaan.voice.wake', '');
   if (!Object.hasOwn(wakeWords, wake)) wake = '';
   let target = null;
@@ -129,9 +131,13 @@ export function mountVoice(ctx, {
   function render() {
     const listening = voice.listening;
     controls.flow.checked = flowEnabled;
+    controls.auto.checked = autoSend;
+    controls['auto-label'].hidden = !flowEnabled;
     controls.wake.value = wake;
-    controls.status.textContent = error || (flowEnabled ? flowShortcut : listening ? 'Listening…'
-      : voice.active ? 'Opening microphone…' : handsFree ? 'Hands-free paused' : 'Tap the mic or hold Ctrl + Space.');
+    controls.status.textContent = error || (flowEnabled
+      ? flowShortcut + (autoSend ? ' Commands run after a pause.' : ' Review the text before running it.')
+      : listening ? 'Listening…' : voice.active ? 'Opening microphone…'
+        : handsFree ? 'Hands-free paused' : browserMicHint + ' For Wispr Flow, turn on Wispr Flow mode below.');
     controls.meter.hidden = !listening;
     controls.transcript.hidden = !transcript || Boolean(previewField);
     controls.transcript.textContent = transcript;
@@ -170,6 +176,7 @@ export function mountVoice(ctx, {
   }
 
   const dictation = watchDictation({
+    shouldAutoSend: () => flowEnabled && autoSend,
     onUpdate(field, fromFlow, { settled = false } = {}) {
       if (!fromFlow) {
         if (previewField === field) previewField = null;
@@ -182,7 +189,7 @@ export function mountVoice(ctx, {
         render();
         return;
       }
-      if (flowEnabled && previewField === field && (field === inlineField() || field === controls.draft)) {
+      if (flowEnabled && autoSend && previewField === field && (field === inlineField() || field === controls.draft)) {
         void send(field.value.trim(), 'flow', field);
       }
     },
@@ -332,6 +339,14 @@ export function mountVoice(ctx, {
     error = '';
     stop();
     if (flowEnabled) focusCommand();
+    onModeChange();
+  });
+  controls.auto.addEventListener('change', () => {
+    autoSend = controls.auto.checked;
+    savePreference('boldukaan.voice.flowAutoSend', autoSend ? '1' : '0');
+    if (!autoSend && previewField) dictation.suspend(previewField);
+    onModeChange();
+    render();
   });
   controls.wake.addEventListener('change', () => {
     wake = controls.wake.value;
@@ -372,5 +387,8 @@ export function mountVoice(ctx, {
     get language() { return language; },
     get supported() { return voice.supported; },
     get listening() { return voice.listening; },
+    get flowEnabled() { return flowEnabled; },
+    get idleHint() { return flowEnabled ? (autoSend ? 'Wispr Flow mode. Commands run after a pause.' : flowReviewHint)
+      : browserMicHint + ' For Wispr Flow, open Voice options.'; },
   };
 }

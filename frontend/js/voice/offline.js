@@ -32,8 +32,21 @@ async function stored(mode, operate) {
   });
 }
 
-function forShop(shop) {
-  return stored('readonly', (store) => store.index('shop').getAll(shop));
+function countStored(shop) {
+  return stored('readonly', (store) => store.index('shop').count(shop));
+}
+
+function clearStored(shop) {
+  return stored('readwrite', (store) => {
+    const request = store.index('shop').openKeyCursor(IDBKeyRange.only(shop));
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return;
+      store.delete(cursor.primaryKey);
+      cursor.continue();
+    };
+    return request;
+  });
 }
 
 function exclusive(work) {
@@ -50,93 +63,218 @@ export function createOfflineCommands({ root, prefs, busy, refreshState, replay 
   banner.className = 'voice-queue';
   const status = document.createElement('p');
   status.setAttribute('role', 'status');
-  const retry = document.createElement('button');
-  retry.type = 'button';
-  retry.className = 'btn';
-  retry.textContent = 'Retry queued commands';
-  retry.hidden = true;
-  banner.append(status, retry);
+  function button(text) {
+    const element = document.createElement('button');
+    element.type = 'button';
+    element.className = 'btn';
+    element.textContent = text;
+    element.hidden = true;
+    return element;
+  }
+  const retry = button('Retry queued commands');
+  const clear = button('Clear offline queue');
+  const actions = document.createElement('div');
+  actions.className = 'voice-queue-actions';
+  actions.append(retry, clear);
+  banner.append(status, actions);
   root.append(banner);
 
+  const memory = new Map();
+  const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(databaseName) : null;
   let shop = prefs.get('voice.offlineShop', null);
+  let verifiedPublic = null;
   let draining = false;
+  let clearing = false;
   let issue = '';
   let revision = 0;
-  const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(databaseName) : null;
+
+  function privacyKey(scope) {
+    return 'voice.offlinePrivacy.' + scope;
+  }
+
+  function isPrivate(scope) {
+    return prefs.get(privacyKey(scope), '') === 'private';
+  }
+
+  function mayPersist(scope) {
+    return verifiedPublic === scope && !isPrivate(scope);
+  }
+
+  function changed() {
+    channel?.postMessage('changed');
+    void update();
+  }
 
   async function update() {
     const current = ++revision;
-    let count = 0;
+    const scope = shop;
+    const inMemory = memory.get(scope)?.length ?? 0;
+    let onDevice = 0;
     try {
-      if (shop) count = (await forShop(shop)).length;
+      if (scope && !isPrivate(scope)) onDevice = await countStored(scope);
     } catch {
-      // The composer surfaces storage errors if saving a command fails.
+      // An unavailable IndexedDB must not prevent the session queue.
     }
     if (current !== revision) return;
+    const count = inMemory + onDevice;
     const messages = [];
     if (!navigator.onLine) messages.push('Offline. Browser speech recognition needs internet.');
-    if (count) messages.push(count === 1 ? '1 command saved on this device.' : count + ' commands saved on this device.');
+    if (count) messages.push(count === 1 ? '1 queued command.' : count + ' queued commands.');
+    if (inMemory) messages.push('Commands held for this session are lost when you close or reload the page.');
     if (issue) messages.push(issue);
     status.textContent = messages.join(' ');
-    retry.hidden = !navigator.onLine || !count || draining;
+    retry.hidden = !navigator.onLine || !count;
+    retry.disabled = draining || clearing;
+    clear.hidden = !count && !issue;
+    clear.disabled = clearing;
     banner.hidden = messages.length === 0;
   }
 
-  function rememberShop(state) {
-    const id = state?.shop?.id;
-    if (id == null || String(id) === shop) return;
-    shop = String(id);
-    prefs.set('voice.offlineShop', shop);
-    issue = '';
+  async function purgePrivate(scope) {
+    try {
+      await clearStored(scope);
+      changed();
+    } catch {
+      if (shop === scope) issue = 'Could not clear older commands from this device.';
+      void update();
+    }
+  }
+
+  function rememberShop(state, verified = false) {
+    const current = state?.shop;
+    if (current?.id == null) return;
+    const scope = String(current.id);
+    if (scope !== shop) {
+      shop = scope;
+      verifiedPublic = null;
+      prefs.set('voice.offlineShop', scope);
+      issue = '';
+    }
+    if (current.pin_set === true || current.locked) {
+      verifiedPublic = null;
+      if (!isPrivate(scope)) {
+        prefs.set(privacyKey(scope), 'private');
+        void purgePrivate(scope);
+      }
+    } else if (verified && current.pin_set === false) {
+      verifiedPublic = scope;
+      prefs.set(privacyKey(scope), 'public');
+    }
     void update();
   }
 
   async function add(command) {
-    if (!shop) throw new Error('Open your shop online once before saving offline commands.');
-    await stored('readwrite', (store) => store.add({ ...command, shop }));
-    channel?.postMessage('changed');
-    await update();
+    const scope = shop;
+    if (!scope) throw new Error('Open your shop online once before saving offline commands.');
+    let persisted = false;
+    if (mayPersist(scope) && !clearing) {
+      try {
+        await stored('readwrite', (store) => {
+          if (!mayPersist(scope) || clearing) return store.count(0);
+          persisted = true;
+          return store.add({ ...command, shop: scope });
+        });
+      } catch {
+        persisted = false;
+      }
+    }
+    if (!persisted) {
+      const entries = memory.get(scope) ?? [];
+      entries.push(command);
+      memory.set(scope, entries);
+    }
+    changed();
+    return persisted ? 'device' : 'session';
+  }
+
+  async function clearQueue() {
+    const scope = shop;
+    if (!scope || clearing) return;
+    clearing = true;
+    memory.delete(scope);
+    issue = '';
+    void update();
+    try {
+      await clearStored(scope);
+    } catch {
+      if (shop === scope) issue = 'Could not clear older commands from this device.';
+    } finally {
+      clearing = false;
+      changed();
+    }
+  }
+
+  async function nextStored(scope) {
+    try {
+      return await stored('readonly', (store) => store.index('shop').get(scope));
+    } catch {
+      return null;
+    }
   }
 
   async function run() {
-    if (!shop || draining || busy() || !navigator.onLine || document.hidden) {
+    if (!shop || draining || clearing || busy() || !navigator.onLine || document.hidden) {
       void update();
       return;
     }
     draining = true;
     issue = '';
+    void update();
     try {
       await exclusive(async () => {
         const scope = shop;
-        const entries = await forShop(scope);
-        if (!entries.length || busy() || !navigator.onLine) return;
+        const inMemory = memory.get(scope)?.length;
+        if (!inMemory && (isPrivate(scope) || !await countStored(scope))) return;
+        if (busy() || clearing) return;
         let state = await refreshState();
         if (String(state?.shop?.id) !== scope) return;
-        for (const entry of entries) {
-          if (busy() || !navigator.onLine || shop !== scope || document.hidden) break;
+        rememberShop(state, true);
+        while (!busy() && !clearing && navigator.onLine && shop === scope && !document.hidden) {
+          const entryOnDevice = mayPersist(scope) ? await nextStored(scope) : null;
+          if (clearing || busy() || shop !== scope || (entryOnDevice && !mayPersist(scope))) break;
+          const entry = entryOnDevice ?? memory.get(scope)?.[0];
+          if (!entry) break;
+          if (state.shop.locked) {
+            issue = 'Unlock khata to send queued commands.';
+            break;
+          }
           if (state.pending) {
             issue = 'Answer the shop’s open question to resume the queue.';
             break;
           }
           const result = await replay(entry);
           if (!result) break;
-          await stored('readwrite', (store) => store.delete(entry.sequence));
-          channel?.postMessage('changed');
+          if (entryOnDevice) await stored('readwrite', (store) => store.delete(entry.sequence));
+          else {
+            const entries = memory.get(scope);
+            if (entries?.[0] === entry) entries.shift();
+          }
+          changed();
           state = result.state;
           if (!state || String(state.shop?.id) !== scope) break;
         }
       });
     } catch {
-      issue = 'Queued commands will stay here until the shop reconnects.';
+      if (!clearing) issue = 'Queued commands will stay here until the shop reconnects.';
     } finally {
       draining = false;
       void update();
     }
   }
 
+  if (shop && isPrivate(shop)) void purgePrivate(shop);
   retry.addEventListener('click', run);
+  clear.addEventListener('click', clearQueue);
   window.addEventListener('online', run);
   window.addEventListener('offline', update);
+  window.addEventListener('storage', (event) => {
+    const prefix = 'boldukaan.voice.offlinePrivacy.';
+    if (event.key?.startsWith(prefix) && event.newValue === 'private') {
+      const scope = event.key.slice(prefix.length);
+      if (scope === shop) verifiedPublic = null;
+      void purgePrivate(scope);
+    }
+  });
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) void run();
   });
