@@ -4,28 +4,29 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from app.db import Database
-from app.features import supplier
+from app.db import Database, iso
+from app.engine import Shop
+from app.features import Utterance, supplier
 from app.lang.normalize import tokenize
 from app.lang.parse import Matcher, parse
 
 
 @pytest.fixture
-def ctx():
-    # The current worktree still has the v1 core tables. Supply only the v2
-    # columns the feature reads while exercising real SQLite transactions.
+def db():
     db = Database(":memory:")
-    db.conn.executescript("""
-        DROP TABLE products;
-        CREATE TABLE shops (id INTEGER PRIMARY KEY);
-        INSERT INTO shops VALUES (1), (2);
-        CREATE TABLE products (id INTEGER PRIMARY KEY, shop_id INTEGER, name TEXT, unit TEXT);
-        INSERT INTO products VALUES (1, 1, 'Surf', 'packet'), (2, 2, 'Surf', 'packet');
-    """)
-    db.conn.executescript(supplier.SCHEMA)
-    now = datetime(2026, 11, 29, 19, tzinfo=timezone(timedelta(hours=5, minutes=30)))
-    yield SimpleNamespace(db=db, shop_id=1, now=lambda: now)
+    yield db
     db.conn.close()
+
+
+@pytest.fixture
+def ctx(db):
+    now = datetime(2026, 11, 29, 19, tzinfo=timezone(timedelta(hours=5, minutes=30)))
+    for shop_id in (1, 2):
+        db.run("INSERT INTO shops (id, name, owner, slug, created_at) VALUES (?, ?, 'Owner', ?, ?)",
+               (shop_id, f"Shop {shop_id}", f"shop-{shop_id}", iso(now)))
+        db.run("""INSERT INTO products (id, shop_id, name, name_hi, unit, price_paise)
+                  VALUES (?, ?, 'Surf', 'सर्फ', 'packet', 9600)""", (shop_id, shop_id))
+    return SimpleNamespace(db=db, shop_id=1, now=lambda: now)
 
 
 def report(ctx, request="report", **overrides):
@@ -132,8 +133,7 @@ def utterance(text, matcher=None):
     ], [])
     tokens = tokenize(text)
     core = parse(text, matcher)
-    return SimpleNamespace(text=text, tokens=tokens, words=[t for t in tokens if not t.sep],
-                           tags=core.tags, core=core, m=matcher, language="hi-IN")
+    return Utterance(text, tokens, [t for t in tokens if not t.sep], core.tags, core, matcher, "hi-IN")
 
 
 @pytest.mark.parametrize("text", [
@@ -177,135 +177,118 @@ def test_detect_leaves_core_commands_alone(text):
     assert supplier.detect(utterance(text)) is None
 
 
-class Counter:
-    def __init__(self, ctx, matcher=None):
-        self.ctx = ctx
-        self.matcher = matcher or utterance("").m
-        self.pending = None
-        self.events = []
-        self.undo = []
+def test_empty_shop_read_back_before_write_then_replace_close_and_undo(ctx, monkeypatch):
+    shop = Shop(ctx.db, 2)
+    events = []
 
-    def products(self):
-        return list(self.matcher.products.values())
+    def record_event(event, **data):
+        assert ctx.db.conn.in_transaction
+        events.append((event, data))
 
-    def product(self, product_id):
-        return next(product for product in self.products() if product["id"] == product_id)
+    monkeypatch.setattr(shop, "emit", record_event)
+    first = shop.handle("Sharma Traders ne Surf ke das ke saath do free bole the. "
+                        "₹960 ka bill hai, lekin das hi aaye.")
+    assert first["intent"] == "supplier.report"
+    assert "Naya supplier Sharma Traders" in first["reply"]["text"]
+    preview = shop.handle("haan")
+    assert all(amount in preview["reply"]["text"] for amount in ("₹960", "₹80", "₹96"))
+    card = preview["card"]
+    assert card["type"] == "supplier.review"
+    assert (card["promised_qty"], card["received_qty"], card["pending_qty"]) == (12, 10, 2)
+    assert shop.state()["features"]["supplier"] == {"suppliers": [], "issues": []}
+    saved = shop.handle("haan", request_id="confirm-note")
+    assert saved["card"]["issue"]["pending_qty"] == 2
+    assert shop.handle("haan", request_id="confirm-note") == saved
+    assert [event for event, _ in events] == ["supplier_reported"]
 
-    def ask(self, feature, kind, text, say, data, options=None):
-        self.pending = {"feature_kind": kind, "data": data}
-        return SimpleNamespace(status="asked", text=text, say=say, actions=options)
+    shop.handle("bill number 432")
+    shop.handle("haan")
+    shop.handle("kal tak denge bola")
+    issue = shop.handle("haan")["card"]["issue"]
+    assert issue["promised_by"] == (shop.ctx.now().date() + timedelta(days=1)).isoformat()
+    draft = shop.handle("Sharma ko message bhejo")
+    message = parse_qs(urlsplit(draft["link"]["url"]).query)["text"][0]
+    assert f"2 packet baaki (ref: 432), {issue['promised_by']} tak" in message
 
-    def confirm(self, action, text, say, card=None):
-        self.pending = {"action": action}
-        return SimpleNamespace(status="asked", text=text, say=say, card=card)
-
-    def emit(self, event, **data):
-        self.events.append((event, data))
-
-    def push_undo(self, entry):
-        self.undo.append(entry)
-
-    def send(self, text):
-        u = utterance(text, self.matcher)
-        pending, self.pending = self.pending, None
-        if pending and "action" in pending:
-            assert u.core.intent == "confirm"
-            return supplier.confirmed(self.ctx, pending["action"])
-        if pending:
-            return supplier.answer(self.ctx, pending, u.core)
-        return supplier.handle(self.ctx, supplier.detect(u))
-
-
-def test_empty_shop_read_back_before_write_then_replace_close_and_undo(ctx):
-    ctx.shop = counter = Counter(ctx)
-    first = counter.send("Sharma Traders ne Surf ke das ke saath do free bole the. "
-                         "₹960 ka bill hai, lekin das hi aaye.")
-    assert "Naya supplier Sharma Traders" in first.text
-    preview = counter.send("haan")
-    assert "₹960" in preview.text
-    assert preview.card["type"] == "supplier.review"
-    assert "₹80" in preview.text and "₹96" in preview.text
-    assert (preview.card["promised_qty"], preview.card["received_qty"], preview.card["pending_qty"]) == (12, 10, 2)
-    assert supplier.list_suppliers(ctx) == []
-    assert supplier.list_issues(ctx) == []
-    action = counter.pending["action"]
-    saved = counter.send("haan")
-    assert saved.card["issue"]["pending_qty"] == 2
-    assert supplier.confirmed(ctx, action).card == saved.card
-    assert [event for event, _ in counter.events] == ["supplier_reported"]
-
-    counter.send("bill number 432")
-    counter.send("haan")
-    counter.send("kal tak denge bola")
-    counter.send("haan")
-    draft = counter.send("Sharma ko message bhejo")
-    message = parse_qs(urlsplit(draft.link["url"]).query)["text"][0]
-    assert "2 packet baaki (ref: 432), 2026-11-30 tak" in message
-
-    counter.send("Sharma ne ek packet de diya")
-    assert counter.send("haan").card["issue"]["pending_qty"] == 1
-    counter.send("Sharma ka hisaab clear")
-    assert counter.send("haan").card["issue"]["status"] == "closed"
-    supplier.undo(ctx, counter.undo.pop())
-    supplier.undo(ctx, counter.undo.pop())
-    assert counter.events[-1][0] == "supplier_replacement"
-    assert counter.events[-1][1]["qty"] == -1
-    assert supplier.list_issues(ctx)[0]["pending_qty"] == 2
+    shop.handle("Sharma ne ek packet de diya")
+    assert shop.handle("haan")["card"]["issue"]["pending_qty"] == 1
+    assert events[-1][0] == "supplier_replacement"
+    assert events[-1][1]["qty"] == 1
+    assert events[-1][1]["product_id"] == 2
+    shop.handle("Sharma ka hisaab clear")
+    assert shop.handle("haan")["card"]["issue"]["status"] == "closed"
+    shop.handle("galat ho gaya")
+    shop.handle("galat ho gaya")
+    assert events[-1][0] == "supplier_replacement"
+    assert events[-1][1]["qty"] == -1
+    assert shop.state()["features"]["supplier"]["issues"][0]["pending_qty"] == 2
+    assert Shop(ctx.db).state()["features"]["supplier"] == {"suppliers": [], "issues": []}
 
 
 def test_empty_product_catalog_asks_for_unit_and_accepts_free_text(ctx):
-    ctx.shop = counter = Counter(ctx, Matcher([], []))
-    ctx.db.run("DELETE FROM products")
-    counter.send("Sharma Traders se 12 Surf aane the, 10 aaye")
-    assert "Ginti kis mein" in counter.send("haan").text
-    preview = counter.send("packet")
-    assert preview.card["item"] == "Surf"
-    assert preview.card["product_id"] is None
-    assert counter.send("haan").card["issue"]["pending_qty"] == 2
+    ctx.db.run("DELETE FROM products WHERE shop_id = ?", (2,))
+    shop = Shop(ctx.db, 2)
+    shop.handle("Sharma Traders se 12 Surf aane the, 10 aaye")
+    assert "Ginti kis mein" in shop.handle("haan")["reply"]["text"]
+    preview = shop.handle("packet")["card"]
+    assert preview["item"] == "Surf"
+    assert preview["product_id"] is None
+    assert shop.handle("haan")["card"]["issue"]["pending_qty"] == 2
 
 
-def test_confirm_rolls_back_report_and_supplier_if_an_event_receiver_fails(ctx):
-    ctx.shop = counter = Counter(ctx)
-    counter.send("Sharma Traders se 12 Surf aane the, 10 aaye")
-    counter.send("haan")
+def test_confirm_rolls_back_report_and_supplier_if_an_event_receiver_fails(ctx, monkeypatch):
+    shop = Shop(ctx.db)
+    shop.handle("Sharma Traders se 12 Surf aane the, 10 aaye")
+    shop.handle("haan")
 
     def reject_event(event, **data):
         raise RuntimeError("receiver failed")
 
-    counter.emit = reject_event
-    with pytest.raises(RuntimeError, match="receiver failed"):
-        counter.send("haan")
+    with monkeypatch.context() as patch:
+        patch.setattr(shop, "emit", reject_event)
+        with pytest.raises(RuntimeError, match="receiver failed"):
+            shop.handle("haan", request_id="recoverable")
     assert supplier.list_suppliers(ctx) == []
     assert supplier.list_issues(ctx) == []
+    assert shop.handle("haan", request_id="recoverable")["card"]["issue"]["pending_qty"] == 2
 
 
 def test_flow_asks_which_supplier_and_missing_promised_quantity(ctx):
-    ctx.shop = counter = Counter(ctx)
+    shop = Shop(ctx.db)
     report(ctx)
     report(ctx, "second", supplier_name="Sharma Wholesale")
-    choice = counter.send("Sharma se Surf aane the, das aaye")
-    assert "Kaun se Sharma?" in choice.text
-    assert [option["send"] for option in choice.actions] == ["1", "2"]
-    assert counter.send("2").text == "Kitne aane the?"
-    preview = counter.send("barah")
-    assert "Sharma Wholesale" in preview.text
-    assert preview.card["pending_qty"] == 2
+    choice = shop.handle("Sharma se Surf aane the, das aaye")
+    assert "Kaun se Sharma?" in choice["reply"]["text"]
+    assert [option["send"] for option in choice["actions"]] == ["1", "2"]
+    assert shop.handle("2")["reply"]["text"] == "Kitne aane the?"
+    preview = shop.handle("barah")
+    assert "Sharma Wholesale" in preview["reply"]["text"]
+    assert preview["card"]["pending_qty"] == 2
     assert len(supplier.list_issues(ctx)) == 2
 
 
 def test_credit_reads_back_amount_after_owner_identifies_quantity(ctx):
-    ctx.shop = counter = Counter(ctx)
+    shop = Shop(ctx.db)
     event, _ = report(ctx)
-    assert "kitna samaan" in counter.send("Sharma ne 96 rupaye kam kar diye").text
-    preview = counter.send("ek packet")
-    assert "₹96" in preview.text
+    assert "kitna samaan" in shop.handle("Sharma ne 96 rupaye kam kar diye")["reply"]["text"]
+    preview = shop.handle("ek packet")
+    assert "₹96" in preview["reply"]["text"]
     assert supplier.get_issue(ctx, event["issue_id"])["credit_paise"] == 0
-    assert counter.send("haan").card["issue"]["credit_paise"] == 9600
+    assert shop.handle("haan")["card"]["issue"]["credit_paise"] == 9600
 
 
-def test_seed_leaves_headline_sharma_follow_up_unambiguous(ctx):
-    supplier.seed(ctx, ctx.now())
-    supplier.seed(ctx, ctx.now())
-    assert [entry["name"] for entry in supplier.list_suppliers(ctx)] == ["Gupta Wholesale", "Sharma Traders"]
-    assert {entry["status"] for entry in supplier.list_issues(ctx)} == {"open", "resolved"}
-    assert supplier.list_issues(ctx, open_only=True)[0]["supplier_name"] == "Gupta Wholesale"
+def test_demo_seed_reset_and_headline_shortfall(db):
+    shop = Shop(db)
+    seeded = shop.state()["features"]["supplier"]
+    assert [entry["name"] for entry in seeded["suppliers"]] == ["Gupta Wholesale", "Sharma Traders"]
+    assert {entry["status"] for entry in seeded["issues"]} == {"open", "resolved"}
+    assert supplier.list_issues(shop.ctx, open_only=True)[0]["supplier_name"] == "Gupta Wholesale"
+    preview = shop.handle("Sharma wale ne Surf ke das ke saath do free bole the. "
+                          "₹960 ka bill hai, lekin das hi aaye.")
+    assert preview["card"]["pending_qty"] == 2
+    assert shop.handle("haan")["status"] == "done"
+    shop.handle("Sharma ne ek packet de diya")
+    assert shop.handle("haan")["card"]["issue"]["pending_qty"] == 1
+    shop.reset()
+    assert len(shop.state()["features"]["supplier"]["issues"]) == 2
+    assert not db.q("PRAGMA foreign_key_check")

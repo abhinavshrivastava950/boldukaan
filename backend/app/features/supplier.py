@@ -8,7 +8,9 @@ from math import isfinite
 from urllib.parse import urlencode
 from uuid import uuid4
 
+from . import Ctx, Feature, Utterance
 from ..db import iso
+from ..fmt import UNIT_SAY, money, money_say, to_paise
 from ..lang.lexicon import UNIT_KEYS
 from ..lang.normalize import pkey, tokenize
 from ..lang.numbers import read_number
@@ -31,20 +33,22 @@ CREATE TABLE IF NOT EXISTS supplier_issues (
     id INTEGER PRIMARY KEY,
     shop_id INTEGER NOT NULL,
     supplier_id INTEGER NOT NULL,
-    product_id INTEGER REFERENCES products(id),
+    product_id INTEGER,
     item TEXT NOT NULL,
     unit TEXT NOT NULL,
     promised_qty REAL CHECK (promised_qty > 0),
     received_qty REAL CHECK (received_qty >= 0),
     shortage_qty REAL NOT NULL CHECK (shortage_qty > 0),
-    total_paise INTEGER CHECK (total_paise >= 0),
-    unit_price_paise INTEGER CHECK (unit_price_paise >= 0),
+    total_paise INTEGER CHECK (typeof(total_paise) = 'integer' AND total_paise >= 0 OR total_paise IS NULL),
+    unit_price_paise INTEGER CHECK (typeof(unit_price_paise) = 'integer' AND unit_price_paise >= 0
+                                    OR unit_price_paise IS NULL),
     reference TEXT,
     promised_by TEXT,
     note TEXT,
     created_at TEXT NOT NULL,
     UNIQUE (shop_id, id),
-    FOREIGN KEY (shop_id, supplier_id) REFERENCES suppliers(shop_id, id)
+    FOREIGN KEY (shop_id, supplier_id) REFERENCES suppliers(shop_id, id),
+    FOREIGN KEY (shop_id, product_id) REFERENCES products(shop_id, id)
 );
 
 CREATE TABLE IF NOT EXISTS supplier_events (
@@ -55,7 +59,7 @@ CREATE TABLE IF NOT EXISTS supplier_events (
         'report', 'replacement', 'credit', 'refund', 'correction', 'close', 'reversal'
     )),
     qty REAL CHECK (qty >= 0),
-    amount_paise INTEGER CHECK (amount_paise >= 0),
+    amount_paise INTEGER CHECK (typeof(amount_paise) = 'integer' AND amount_paise >= 0 OR amount_paise IS NULL),
     reference TEXT,
     promised_by TEXT,
     note TEXT,
@@ -430,7 +434,7 @@ def _price(words):
 
 def _to_paise(amount):
     if isfinite(amount) and 0 <= amount < 2**63 / 100:
-        return int((Decimal(str(amount)) * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+        return to_paise(amount)
     return None
 
 
@@ -513,7 +517,7 @@ def _reference_and_date(words):
     return fields
 
 
-def detect(u):
+def detect(u: Utterance) -> Parse | None:
     """Propose supplier commands from the registry's Utterance fields."""
     words = u.words
     markers = _marker(words, "wale ne", "wala ne", "ne", "se", "ko", "ka")
@@ -552,10 +556,7 @@ def detect(u):
         original = " ".join(word.raw for word in name_words)
         if has_devanagari(original):
             fields["name_hi"] = original
-    parse = Parse(f"supplier.{op}", 0.95, u.text)
-    # Standalone mode still supports the pre-registry Parse shape.
-    parse.extra = fields | {"strong": True}
-    return parse
+    return Parse(f"supplier.{op}", 0.95, u.text, extra=fields | {"strong": True})
 
 
 _REPORT_FIELDS = ("item", "unit", "product_id", "promised_qty", "received_qty", "shortage_qty",
@@ -584,9 +585,7 @@ _ERRORS = {
 def _reply(text, say, *, card=None, link=None, tone="ok", status="done"):
     from ..engine import Reply
 
-    reply = Reply(text, say, tone, link=link, status=status)
-    reply.card = card
-    return reply
+    return Reply(text, say, tone, link=link, status=status, card=card)
 
 
 def _failed(error):
@@ -612,15 +611,7 @@ def _supplier_name_hi(supplier):
     return supplier.get("name_hi") or supplier["name"]
 
 
-def _money(paise, *, spoken=False):
-    amount = Decimal(paise) / 100
-    text = f"{amount:.2f}" if paise % 100 else f"{amount:.0f}"
-    return f"{text} रुपये" if spoken else f"₹{text}"
-
-
 def _qty(qty, unit, *, spoken=False):
-    from ..fmt import UNIT_SAY
-
     return f"{qty:.9f}".rstrip("0").rstrip(".") + " " + (UNIT_SAY.get(unit, unit) if spoken else unit)
 
 
@@ -652,8 +643,8 @@ def _review_report(ctx, action, supplier):
     for field, label, spoken_label in (("total_paise", "Bill", "बिल"),
                                        ("unit_price_paise", "Har ek ka daam", "हर एक का दाम")):
         if details[field] is not None:
-            text += f" {label} {_money(details[field])}."
-            say += f" {spoken_label} {_money(details[field], spoken=True)}।"
+            text += f" {label} {money(details[field])}."
+            say += f" {spoken_label} {money_say(details[field])}।"
     if details["reference"]:
         text += f" Ref {details['reference']}."
         say += f" रेफ़रेंस {details['reference']}।"
@@ -668,8 +659,8 @@ def _review_report(ctx, action, supplier):
                                    else _cost(details["total_paise"], details["promised_qty"])),
                 received_unit_paise=_cost(details["total_paise"], details["received_qty"]))
     if card["quoted_unit_paise"] is not None and card["received_unit_paise"] is not None:
-        text += (f" Har {unit} ka daam vaade par {_money(card['quoted_unit_paise'])}, "
-                 f"mili ginti par {_money(card['received_unit_paise'])}.")
+        text += (f" Har {unit} ka daam vaade par {money(card['quoted_unit_paise'])}, "
+                 f"mili ginti par {money(card['received_unit_paise'])}.")
     return ctx.shop.confirm(action, text + " Likhun?", say + " लिखूँ?", card=card)
 
 
@@ -696,8 +687,8 @@ def _review_resolution(ctx, action, issue):
     if money_op:
         word, say_word = ("credit", "क्रेडिट") if op == "credit" else ("refund", "रिफ़ंड")
         amount = fields["amount_paise"]
-        return ctx.shop.confirm(action, f"{name}. {qty} ke liye {_money(amount)} {word} likhun?",
-                                f"{say_name}। {say_qty} के लिए {_money(amount, spoken=True)} {say_word} लिखूँ?")
+        return ctx.shop.confirm(action, f"{name}. {qty} ke liye {money(amount)} {word} likhun?",
+                                f"{say_name}। {say_qty} के लिए {money_say(amount)} {say_word} लिखूँ?")
     return ctx.shop.confirm(action, f"{name}. {qty} aur mila, likhun?",
                             f"{say_name}। {say_qty} और मिला, लिखूँ?")
 
@@ -877,3 +868,22 @@ def seed(ctx, t0):
                                reference=reference, promised_by=(t0.date() - timedelta(days=1)).isoformat())
         if i == 0:
             save_resolution(ctx, "supplier:seed:replacement", event["issue_id"], "replacement", qty=1)
+
+
+class SupplierFeature(Feature):
+    name = "supplier"
+    schema = SCHEMA
+    detect = staticmethod(detect)
+    handle = staticmethod(handle)
+    answer = staticmethod(answer)
+    confirmed = staticmethod(confirmed)
+    undo = staticmethod(undo)
+    seed = staticmethod(seed)
+
+    def state(self, ctx: Ctx) -> dict:
+        suppliers = [{"id": row["id"], "name": row["name"], "name_hi": row["name_hi"]}
+                     for row in list_suppliers(ctx)]
+        return {"suppliers": suppliers, "issues": list_issues(ctx)}
+
+
+FEATURE = SupplierFeature()

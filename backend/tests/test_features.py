@@ -66,6 +66,7 @@ class DemoFeature(features.Feature):
 
 @pytest.fixture
 def shop(monkeypatch):
+    features.load()
     monkeypatch.setattr(features, "FEATURES", [])
     monkeypatch.setattr(lexicon, "CONCEPT_KEYS", deepcopy(lexicon.CONCEPT_KEYS))
     monkeypatch.setattr(lexicon, "FUNCTION_KEYS", set(lexicon.FUNCTION_KEYS))
