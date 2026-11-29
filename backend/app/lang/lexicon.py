@@ -120,6 +120,13 @@ def tags_for(key: str) -> set[str]:
     return {name for name, keys in CONCEPT_KEYS.items() if key in keys}
 
 
+def register_concepts(concepts: dict[str, list[str]]) -> None:
+    for name, words in concepts.items():
+        keys = _keys(words)
+        CONCEPT_KEYS.setdefault(name, set()).update(keys)
+        FUNCTION_KEYS.update(keys)
+
+
 # Spoken units. factor converts to the base unit (kg, litre or count).
 UNITS: list[tuple[list[str], str, float]] = [
     (["kilo", "kg", "kgs", "kilogram", "kilograms", "kilu", "किलो", "केजी"], "kg", 1.0),
