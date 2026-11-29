@@ -11,9 +11,16 @@ export async function api(path, init) {
   return data;
 }
 
+export function post(path, body) {
+  const key = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  const headers = { 'Idempotency-Key': key };
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  return api(path, { method: 'POST', headers, body: JSON.stringify(body) });
+}
+
 export const endpoints = {
-  state: () => api('/api/state'),
-  config: () => api('/api/config'),
+  state: () => api('/api/state', { cache: 'no-store' }),
+  config: () => api('/api/config', { cache: 'no-store' }),
   command: (text, { source, language, id }) => api('/api/command', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
