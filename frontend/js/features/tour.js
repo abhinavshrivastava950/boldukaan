@@ -212,6 +212,9 @@ export function mountTour(root, { send, reset, state, reply, dismissReply }) {
 
   return {
     clear,
+    open() {
+      if (visible) show('intro');
+    },
     sync(state) {
       const available = Boolean(state?.shop?.is_demo && !state.shop.locked
         && state.features?.upi?.today && state.features?.galla?.sales_estimate);

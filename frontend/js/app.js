@@ -15,6 +15,7 @@ import { mountVoice, Speaker } from './voice/index.js';
 import { createOfflineCommands, newRequestId, registerOfflineShell } from './voice/offline.js';
 import { mountSharedCommand } from './voice/share.js';
 import { mountReplySheet } from './voice/reply-sheet.js';
+import { mountSetup } from './voice/setup.js';
 import './features/index.js';
 
 const STATUS = {
@@ -109,7 +110,8 @@ const judgeTour = mountTour($('#judge-tour'), {
   dismissReply: () => replySheet.close(false),
 });
 const shopControls = createShopControls(changeShop, toast);
-const voice = mountVoice({ ...ctx, busy: () => ui.busy, commandField: () => els.input }, {
+const setupDialog = $('#first-run-assistant');
+const voice = mountVoice({ ...ctx, busy: () => ui.busy, commandField: () => els.input, suspended: () => setupDialog.open }, {
   speaker,
   language: prefs.get('voice.language', ui.lang),
   canUseSpace: () => !document.querySelector('dialog[open]') && !isPopoverOpen(),
@@ -131,7 +133,7 @@ const voiceRoot = $('#voice-root');
 const offline = createOfflineCommands({
   root: voiceRoot,
   prefs,
-  busy: () => ui.busy,
+  busy: () => ui.busy || setupDialog.open,
   async refreshState() {
     const state = await endpoints.state();
     if (!ui.busy) {
@@ -143,11 +145,32 @@ const offline = createOfflineCommands({
   },
   replay: ({ text, ...options }) => sendCommand(text, { ...options, replay: true }),
 });
+const setup = mountSetup(setupDialog, {
+  prefs, voice, newId: newRequestId,
+  pause() {
+    voice.abort();
+    speaker.cancel();
+    replySheet.close(false);
+  },
+  create: (names, key) => changeShop('/api/shops', names, 'Nayi shop nahi bani.', { key, allowReload: false }),
+  async demo() {
+    const { shops } = await api('/api/shops', { cache: 'no-store' });
+    const demoShop = shops.find(({ is_demo }) => is_demo);
+    return demoShop && await changeShop(`/api/shops/${demoShop.id}/select`, undefined,
+      'Demo dukaan nahi khuli.', { allowReload: false });
+  },
+  onComplete({ demo, upi }) {
+    voice.dismissIntro();
+    if (demo) judgeTour.open();
+    if (upi) void ctx.send(`Mera UPI ID ${upi} hai`, { source: 'button' });
+    void offline.run();
+  },
+});
 
 /** Send one command and redraw from the reply. Resolves true on success (liveResult/replay: the server reply). */
 async function sendCommand(text, { source = 'text', language = voice.language, id, pendingId, replay = false, bulkUpi = false, liveResult = false } = {}) {
   const phrase = text.trim();
-  if (!phrase || ui.busy) return false;
+  if (!phrase || ui.busy || setupDialog.open) return false;
 
   speaker.cancel();
   if (source !== 'voice') voice.pause();
@@ -281,7 +304,7 @@ function createBill() {
   changeBill('/api/bills');
 }
 
-async function changeShop(path, body, failureMessage) {
+async function changeShop(path, body, failureMessage, { key, allowReload = true } = {}) {
   if (ui.busy) return false;
   speaker.cancel();
   voice.abort();
@@ -290,7 +313,7 @@ async function changeShop(path, body, failureMessage) {
   try {
     let saved = false;
     try {
-      const result = await post(path, body);
+      const result = await post(path, body, { key });
       saved = result?.ok !== false;
       if (path === '/api/shops/current/pin') offline.rememberShop(result, true);
     } catch (error) {
@@ -308,6 +331,7 @@ async function changeShop(path, body, failureMessage) {
       applyState(state);
       paintWelcome();
     } catch {
+      if (!allowReload) return false;
       reload = true;
       window.location.reload();
       return false;
@@ -327,13 +351,18 @@ async function changeShop(path, body, failureMessage) {
   }
 }
 
+function applyConfig(config) {
+  ui.config = config;
+  voice.setLanguages(config.languages);
+  setup.setLanguages(config.languages);
+}
+
 async function loadEverything() {
   const previousState = ui.state;
   screen.setLoadFailed(false);
   const [state, config] = await Promise.allSettled([endpoints.state(), endpoints.config()]);
   if (config.status === 'fulfilled') {
-    ui.config = config.value;
-    voice.setLanguages(ui.config.languages);
+    applyConfig(config.value);
   }
 
   if (ui.busy || ui.state !== previousState) {
@@ -628,6 +657,7 @@ function renderSettings() {
     settingsCard = h('section', { class: 'card', 'aria-labelledby': 'settings-title' },
       h('header', { class: 'card-head' }, h('h1', { class: 'card-title', id: 'settings-title' }, 'Settings')),
       h('dl', { class: 'config' }),
+      h('button', { type: 'button', class: 'btn', onclick: () => setup.show() }, 'दुकान सेटअप · Shop setup'),
       h('button', {
         type: 'button', class: 'btn', onclick: () => ctx.send('purani khata daalni hai', { source: 'button' }),
       }, 'Purani khata ki photo'),
@@ -708,7 +738,7 @@ function wire() {
   });
 
   window.addEventListener('online', () => {
-    if (!ui.state && !ui.busy) void loadEverything();
+    if (!ui.state && !ui.busy && !setup.required) void loadEverything();
   });
 }
 
@@ -717,5 +747,10 @@ screen.render();
 paintWelcome();
 updateVoiceStatus();
 mountSharedCommand(voiceRoot, ctx);
-loadEverything().then(offline.run);
+if (setup.required) {
+  setup.show();
+  void endpoints.config().then(applyConfig).catch(() => {});
+} else {
+  loadEverything().then(offline.run);
+}
 void registerOfflineShell();

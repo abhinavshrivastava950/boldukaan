@@ -16,7 +16,7 @@ export function insertDictation(field, transcript) {
   field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: insertion }));
 }
 
-export function watchDictation({ onUpdate, shouldAutoSend }) {
+export function watchDictation({ onUpdate, shouldAutoSend, allowField = () => true }) {
   const dictation = new WeakSet();
   const automatic = new WeakSet();
   const pending = new WeakMap();
@@ -25,7 +25,7 @@ export function watchDictation({ onUpdate, shouldAutoSend }) {
 
   document.addEventListener('keydown', (event) => {
     const field = textField(event.target);
-    if (!field) return;
+    if (!field || !allowField(field)) return;
     if (event.key.length === 1 || ['Backspace', 'Delete'].includes(event.key)) {
       recentKeys.set(field, performance.now());
       recentUnkeyedInput.delete(field);
@@ -36,7 +36,7 @@ export function watchDictation({ onUpdate, shouldAutoSend }) {
 
   document.addEventListener('input', (event) => {
     const field = textField(event.target);
-    if (!field) return;
+    if (!field || !allowField(field)) return;
     const now = performance.now();
     const keyboardEdit = now - (recentKeys.get(field) ?? -Infinity) < 160;
     if (event.isTrusted && !event.isComposing && !keyboardEdit && inputTypes.has(event.inputType)) {
