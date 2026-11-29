@@ -731,6 +731,10 @@ def _advance(ctx, action):
         if not issues:
             return _reply("Kuch baaki nahi hai.", "कुछ बाकी नहीं है।")
         link = follow_up(ctx, issues) if op == "follow_up" else None
+        if link:
+            for issue in issues:
+                ctx.shop.emit("supplier_followed_up", issue_id=issue["id"],
+                              supplier_id=issue["supplier_id"], channel="whatsapp")
         text = "WhatsApp draft taiyar hai." if link else " · ".join(
             f"{issue['item']} {_qty(issue['pending_qty'], issue['unit'])} baaki"
             + (" (tareekh nahi)" if issue["undated"] else f" ({issue['promised_by']} tak"
