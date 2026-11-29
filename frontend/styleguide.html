@@ -118,6 +118,11 @@
       color: var(--ink-3);
     }
 
+    .sg-more-preview .more-sheet {
+      position: static;
+      width: min(260px, 100%);
+    }
+
     .sg-halftone-strip {
       position: relative;
       height: 68px;
@@ -305,16 +310,14 @@
       <div>
         <div class="sg-section-head">
           <h2 class="sg-section-title">Printed Cash Memo</h2>
-          <span class="sg-section-sub">Serrated top &amp; bottom, memo paper, PAID / UDHAAR stamps</span>
+          <span class="sg-section-sub">Serrated edges, .cash-memo-head masthead, [data-payment] stamps</span>
         </div>
 
-        <section class="card bill" data-stamp="paid">
-          <header class="card-head">
-            <div>
-              <h3 class="card-title">Bill 1</h3>
-              <p class="card-sub">Gupta General Store · 29 Nov</p>
-            </div>
-            <span class="pill">3 items</span>
+        <section class="card bill">
+          <header class="card-head cash-memo-head">
+            <span class="cash-memo-label">Cash memo · कैश मेमो</span>
+            <h3 class="cash-memo-shop">Gupta General Store</h3>
+            <span class="cash-memo-date">29 Nov 2026</span>
           </header>
 
           <ol class="bill-items">
@@ -336,7 +339,7 @@
               </span>
               <span class="bill-amount num">₹65</span>
             </li>
-            <li class="bill-row">
+            <li class="bill-row is-new">
               <span class="bill-qty num">½ kg</span>
               <span class="bill-name">
                 <span class="bill-name-en">Cheeni</span>
@@ -348,6 +351,7 @@
           </ol>
 
           <footer class="bill-foot">
+            <span class="cash-memo-stamp" data-payment="paid">PAID</span>
             <div class="bill-total-row">
               <span class="bill-total-label">Total</span>
               <span class="bill-total num">₹177</span>
@@ -357,8 +361,9 @@
         </section>
 
         <div class="sg-row" style="margin-top: 18px;">
-          <span class="bill-stamp bill-stamp--paid">PAID</span>
-          <span class="bill-stamp bill-stamp--udhaar">UDHAAR</span>
+          <span class="cash-memo-stamp" data-payment="paid">PAID</span>
+          <span class="cash-memo-stamp" data-payment="udhaar">UDHAAR</span>
+          <span class="cash-memo-stamp" data-payment="split">SPLIT</span>
           <button type="button" class="btn btn--primary">Haan, likh do</button>
           <button type="button" class="btn">Nahi</button>
           <button type="button" class="chip">do kilo aata</button>
@@ -515,6 +520,29 @@
         </div>
       </section>
     </div>
+
+    <!-- 6. Phone 'More' Sheet Navigation -->
+    <section>
+      <div class="sg-section-head">
+        <h2 class="sg-section-title">Phone &lsquo;More&rsquo; Sheet</h2>
+        <span class="sg-section-sub">.view-more-sheet / .more-sheet for Suppliers, Online &amp; Settings</span>
+      </div>
+
+      <div class="sg-more-preview">
+        <nav class="more-sheet" aria-label="More views preview">
+          <button type="button" class="view-tab more-sheet-item" aria-current="page">
+            <span>Suppliers</span>
+            <span class="view-badge num">2</span>
+          </button>
+          <button type="button" class="view-tab more-sheet-item">
+            <span>Online</span>
+          </button>
+          <button type="button" class="view-tab more-sheet-item">
+            <span>Settings</span>
+          </button>
+        </nav>
+      </div>
+    </section>
   </main>
 
   <script>

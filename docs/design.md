@@ -43,15 +43,15 @@
 
 1. **Shop Fascia Header Band (`halftone-band.svg` on `.topbar::before` + `.topbar::after`):** Two flat ink plates — deep peacock green (`#04473F`) and offset electric lavender (`#8E5CFF`, shifted `5px, 3px` with `mix-blend-mode: multiply`) — ramping smoothly from sparse pinpoints into dense cinema-poster dots across the header. Purpose: gives every screen an unmistakable Indian risograph print-poster signature and introduces the peacock × lavender visual pairing without gradients or page wallpaper.
 2. **Listening Mic Rubber-Stamp Ring (`halftone-stamp.svg` on `.mic-halo::before` + `.mic-halo::after`):** Quiet (`0.28`) at rest; expands to `0.95` two-colour lavender × peacock overprint when `aria-pressed="true"`. Purpose: replaces blurred glow with a tactile riso print ring when listening.
-3. **Printed Cash-Memo Teeth & Stamps (`conic-gradient` serrated edges on `.bill::before`/`.bill::after`, `perforation.svg` tear line, `.bill-stamp` halftone impression):** Physically frames the live bill as a paper cash-memo slip with `Cash memo · कैश मेमो` head and `PAID` (leaf green) / `UDHAAR` (marigold) rubber stamps.
+3. **Printed Cash-Memo Teeth & Stamps (`conic-gradient` serrated edges on `.bill::before`/`.bill::after`, `perforation.svg` tear line, `.cash-memo-head`, `.cash-memo-stamp`):** Physically frames the live bill as a paper cash-memo slip using `.cash-memo-head` (`.cash-memo-label`, `.cash-memo-shop`, `.cash-memo-date`) and `.cash-memo-stamp` with halftone rubber-stamp impressions keyed on `[data-payment="paid"]` (leaf green), `[data-payment="udhaar"]` (marigold), and `[data-payment="split"]` (peacock brand) when a bill closes.
 
 ---
 
-## 5. Views, Feature CSS & Mobile Navigation Proposal
+## 5. Views, Feature CSS & Mobile Navigation Contract
 
 - **All views restyled:** `styles.css`, `css/shell.css`, `css/supplier.css`, `css/galla.css`, `css/online.css`, `css/stock.css`, `css/requests.css`, `css/score.css`, `css/upi.css`, `styleguide.html`, plus `#voice-root` / `.voice-bubble` overrides.
-- **Mobile navigation recommendation (to Kaarigar/Seth):** Replace the 9-tab bottom bar on `< 1024px` phones with **4 primary tabs (`Counter`, `Khata`, `Stock`, `Suppliers`) + `More` (`Aur`)** opening a compact sheet for `Requests`, `Galla`, `UPI`, `Online`, and `Settings`.
-- **Bill markup hook recommendation (to Kaarigar/Seth):** Toggle `data-stamp="paid" | "udhaar"` on `#bill` when a bill closes and render shop name + date inside `#bill .card-head`.
+- **Phone `'More'` sheet (`css/shell.css`):** Keep the `< 1024px` bottom tab bar to primary tabs (`Counter`, `Khata`, `Stock`, `Galla`/`Requests` + `More`), opening `.view-more-sheet` / `.more-sheet` anchored directly above `--view-nav-h` with 46px `.view-tab` / `.more-sheet-item` rows for `Suppliers`, `Online`, and `Settings` (supports both `[hidden]` and `[popover]`).
+- **Cash-memo hooks (`styles.css`):** `.cash-memo-head` (with `.cash-memo-label`, `.cash-memo-shop`, `.cash-memo-date`) for the printed header inside `#bill`, and `.cash-memo-stamp[data-payment="paid"|"udhaar"|"split"]` inside `.bill-foot` (rendered when a bill closes; `:empty` stays hidden).
 
 ---
 

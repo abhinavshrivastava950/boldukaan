@@ -107,6 +107,75 @@
   color: var(--marigold-ink);
 }
 
+/* Phone 'More' sheet for secondary views (Suppliers, Online, Settings, etc.) */
+.view-more-sheet,
+.more-sheet {
+  position: fixed;
+  z-index: 33;
+  inset: auto var(--gutter) calc(var(--view-nav-h) + 8px) auto;
+  width: min(260px, calc(100vw - 32px));
+  margin: 0;
+  padding: 8px;
+  border: 1.5px solid var(--brand);
+  border-radius: var(--radius);
+  background: var(--memo);
+  color: var(--ink);
+  box-shadow: var(--shadow-lift);
+}
+
+.view-more-sheet[hidden],
+.more-sheet[hidden] {
+  display: none;
+}
+
+.view-more-sheet:popover-open,
+.more-sheet:popover-open {
+  animation: rise 0.2s var(--ease-out);
+}
+
+.view-more-sheet .view-tab,
+.more-sheet .view-tab,
+.more-sheet-item {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  width: 100%;
+  min-height: 46px;
+  padding: 0 12px;
+  border: 0;
+  border-left: 2.5px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.view-more-sheet .view-tab:hover,
+.more-sheet .view-tab:hover,
+.more-sheet-item:hover {
+  background: var(--paper-2);
+  color: var(--ink);
+}
+
+.view-more-sheet .view-tab[aria-current="page"],
+.more-sheet .view-tab[aria-current="page"],
+.more-sheet-item[aria-current="page"] {
+  border-top-color: transparent;
+  border-left-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.view-more-sheet .view-badge,
+.more-sheet .view-badge {
+  position: static;
+  margin-left: auto;
+  font-size: 12px;
+}
+
 .app-shell .dock {
   bottom: var(--view-nav-h);
   padding-inline: var(--gutter);

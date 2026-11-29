@@ -1387,7 +1387,7 @@ body[data-busy] .mic::after {
   border-bottom: 1px solid var(--line-2);
 }
 
-.bill .card-head::before {
+.bill:not(:has(.cash-memo-head)) .card-head::before {
   content: "Cash memo · कैश मेमो";
   flex: 1 0 100%;
   padding-bottom: 6px;
@@ -1396,6 +1396,99 @@ body[data-busy] .mic::after {
   font-size: 12.5px;
   font-weight: 650;
   color: var(--marigold-ink);
+}
+
+/* Cash-memo masthead & rubber-stamp contract hooks */
+.bill .cash-memo-head,
+.cash-memo-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px 12px;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px dashed var(--line-2);
+}
+
+.cash-memo-label {
+  grid-column: 1 / -1;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--marigold-ink);
+}
+
+.cash-memo-shop {
+  font-family: var(--font-display);
+  font-size: 18px;
+  color: var(--brand);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cash-memo-date {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.cash-memo-stamp {
+  position: relative;
+  display: inline-block;
+  padding: 4px 12px;
+  border: 2px solid currentColor;
+  border-radius: 3px;
+  font-size: 13px;
+  font-weight: 800;
+  font-stretch: 110%;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  transform: rotate(-5deg);
+  pointer-events: none;
+}
+
+.cash-memo-stamp::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0.16;
+  background-color: currentColor;
+  -webkit-mask-image: url("./patterns/halftone-stamp.svg");
+  mask-image: url("./patterns/halftone-stamp.svg");
+  -webkit-mask-size: cover;
+  mask-size: cover;
+  pointer-events: none;
+}
+
+.cash-memo-stamp:empty {
+  display: none;
+}
+
+.cash-memo-stamp[data-payment="paid"] {
+  color: var(--green);
+  background: var(--green-soft);
+}
+
+.cash-memo-stamp[data-payment="udhaar"] {
+  color: var(--marigold-ink);
+  background: var(--marigold-soft);
+}
+
+.cash-memo-stamp[data-payment="split"] {
+  color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.bill-foot:has(.cash-memo-stamp:not(:empty)) {
+  padding-bottom: 38px;
+}
+
+.bill-foot .cash-memo-stamp {
+  position: absolute;
+  right: 4px;
+  bottom: 0;
 }
 
 .bill-items {
@@ -1487,6 +1580,7 @@ body[data-busy] .mic::after {
 
 .bill-foot {
   position: relative;
+  display: flow-root;
   margin-top: 14px;
   padding-top: 18px;
 }
