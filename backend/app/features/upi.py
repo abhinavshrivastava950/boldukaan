@@ -344,6 +344,12 @@ def qr_image(value: str) -> str:
     return segno.make_qr(value, error="M").svg_data_uri(scale=4, light="white", dark="black")
 
 
+def qr_svg(value: str) -> Response:
+    svg = BytesIO()
+    segno.make_qr(value, error="M").save(svg, kind="svg", scale=4, light="white", dark="black")
+    return Response(svg.getvalue(), media_type="image/svg+xml", headers={"Cache-Control": "no-store"})
+
+
 def _bill_snapshot(ctx: Ctx, bill_id: str | None = None) -> dict | None:
     session = ctx.shop._session()
     bill = session["bills"].get(bill_id or session["active"])
@@ -424,9 +430,7 @@ def _qr_svg(request: Request, amount_paise: int = Query(gt=0, le=2**63 - 1), not
     if not vpa:
         return JSONResponse({"error": "upi id not set"}, status_code=404)
     uri = upi_pay_url(vpa, settings["upi_name"] or settings["name"], amount_paise, note)
-    svg = BytesIO()
-    segno.make_qr(uri, error="M").save(svg, kind="svg", scale=4, light="white", dark="black")
-    return Response(svg.getvalue(), media_type="image/svg+xml", headers={"Cache-Control": "no-store"})
+    return qr_svg(uri)
 
 
 @_router.post("/inbox")

@@ -7,7 +7,7 @@ from fastapi import HTTPException, Request
 
 from app.db import Database, iso, now
 from app.engine import Shop
-from app.features.online import _catalog_api, _customer_page, _order, _storefront, public_origin
+from app.features.online import _catalog_api, _customer_page, _order, _share_khata, _shop_qr, _storefront, public_origin
 from app.main import app
 
 
@@ -82,3 +82,21 @@ def test_customer_statement_reflects_payment_and_undo(online):
     shop.handle("galat ho gaya")
     assert shop.balance(customer["id"]) == due
     assert "Sudhaar" in _customer_page(request, token).body.decode()
+
+
+def test_online_view_creates_only_the_selected_customers_link(online):
+    shop, request = online
+    state = shop.state()["features"]["online"]
+    customer = state["customers"][0]
+    assert customer.keys() == {"id", "name"}
+    assert shop.customer(customer["id"])["public_token"] is None
+    result = _share_khata(request, customer["id"])
+    assert _share_khata(request, customer["id"]) == result
+    assert result["url"] in parse_qs(urlsplit(result["share_url"]).query)["text"][0]
+    token = shop.customer(customer["id"])["public_token"]
+    assert customer["name"] in _customer_page(request, token).body.decode()
+    assert not any(row["public_token"] for row in shop.customers() if row["id"] != customer["id"])
+    assert _shop_qr(request).media_type == "image/svg+xml"
+    with pytest.raises(HTTPException) as missing:
+        _share_khata(request, 2**63)
+    assert missing.value.status_code == 404
