@@ -25,10 +25,10 @@ from .lang.normalize import tokenize
 from .lang.lexicon import tags_for
 from .lang.translit import has_devanagari
 from .lang.parse import CustomerRef, ItemReq, Matcher, Parse, parse, pretty_name
+from .services import InvalidRecord, MissingRecord, analytics, credit, inventory, sales
+from .services.inventory import MAX_PAISE, MAX_QTY
 
 VERSION = "0.1.0"
-MAX_QTY = 1_000_000
-MAX_PAISE = 100_000_000_000
 
 
 @dataclass
@@ -47,13 +47,16 @@ YES_NO = [{"label": "Haan ✓", "send": "haan"}, {"label": "Nahi", "send": "nahi
 
 
 class Shop:
-    def __init__(self, db: Database, shop_id: int = 1):
+    def __init__(self, db: Database, shop_id: int = 1, *, khata_unlocked: bool = True):
         self.db = db
         self.shop_id = shop_id
+        self.khata_unlocked = khata_unlocked
         if shop_id == 1:
-            with db.lock, db.transaction():
+            with db.lock:
                 if db.is_empty():
-                    self.reset()
+                    with db.transaction():
+                        if db.is_empty():
+                            self.reset()
         elif not db.one("SELECT id FROM shops WHERE id = ?", (shop_id,)):
             raise ValueError("Unknown shop")
 
@@ -74,13 +77,10 @@ class Shop:
                    " upi_id = NULL, upi_name = NULL, pin_hash = NULL, language = 'hi-IN', is_demo = 1",
                    (self.shop_id, seed.SHOP["name"], seed.SHOP["owner"], iso(t0)))
             for name, name_hi, unit, price, stock, reorder, pack, pack_unit, aliases in seed.PRODUCTS:
-                db.run(
-                    "INSERT INTO products (shop_id, name, name_hi, aliases, unit, price_paise, stock,"
-                    " reorder_level, pack_size, pack_unit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (self.shop_id, name, name_hi, json.dumps(aliases, ensure_ascii=False), unit,
-                     to_paise(price), stock, reorder, pack, pack_unit),
-                )
-            cust_ids = [self._create_customer(name, name_hi, phone, t0 - _days(60))
+                inventory.add_product(self.ctx, name=name, name_hi=name_hi, unit=unit, price_paise=to_paise(price),
+                                      opening_stock=stock, reorder_level=reorder, pack_size=pack, pack_unit=pack_unit,
+                                      aliases=aliases)
+            cust_ids = [credit.add_customer(self.ctx, name, name_hi, phone, t0 - _days(60))
                         for name, name_hi, phone in seed.CUSTOMERS]
             by_name = {product["name"]: product for product in self.products()}
             for ci, days, hour, kind, what in seed.HISTORY:
@@ -88,14 +88,14 @@ class Shop:
                 cid = cust_ids[ci]
                 if kind == "bill":
                     lines = [(by_name[name], qty) for name, qty in what]
-                    self._write_bill(lines, cid, [_payment("udhaar", _lines_total(lines))], at, adjust_stock=False)
+                    sales.close(self.ctx, lines, cid, [_payment("udhaar", sales.total_for(lines))], at, adjust_stock=False)
                 else:
-                    self._ledger(cid, "payment", to_paise(what), "Cash diya", None, at, pay_mode="cash", notify=False)
+                    credit.record(self.ctx, cid, "payment", to_paise(what), "Cash diya", at=at, notify=False)
             for hour, what in seed.TODAY_CASH:
                 at = t0.replace(hour=hour, minute=12, second=0)
                 if at < t0:
                     lines = [(by_name[name], qty) for name, qty in what]
-                    self._write_bill(lines, None, [_payment("cash", _lines_total(lines))], at, adjust_stock=False)
+                    sales.close(self.ctx, lines, None, [_payment("cash", sales.total_for(lines))], at, adjust_stock=False)
             for feature in features.FEATURES:
                 feature.seed(self.ctx, t0)
 
@@ -103,28 +103,19 @@ class Shop:
     # Reading
     # =====================================================================
     def products(self) -> list[dict]:
-        rows = self.db.q("SELECT * FROM products WHERE shop_id = ? ORDER BY id", (self.shop_id,))
-        return [dict(row, aliases=json.loads(row["aliases"])) for row in rows]
+        return inventory.products(self.ctx)
 
     def product(self, pid: int) -> dict:
-        row = self.db.one("SELECT * FROM products WHERE shop_id = ? AND id = ?", (self.shop_id, pid))
-        return dict(row, aliases=json.loads(row["aliases"]))
+        return inventory.product(self.ctx, pid)
 
     def customers(self) -> list[dict]:
-        return [dict(row) for row in self.db.q("SELECT * FROM customers WHERE shop_id = ? ORDER BY id", (self.shop_id,))]
+        return credit.customers(self.ctx)
 
     def customer(self, cid: int) -> dict:
-        return dict(self.db.one("SELECT * FROM customers WHERE shop_id = ? AND id = ?", (self.shop_id, cid)))
+        return credit.customer(self.ctx, cid)
 
     def balance(self, cid: int) -> int:
-        return self.db.one(
-            "SELECT COALESCE(SUM(delta_paise), 0) AS balance FROM ledger WHERE shop_id = ? AND customer_id = ?",
-            (self.shop_id, cid),
-        )["balance"]
-
-    def last_activity(self, cid: int) -> str | None:
-        return self.db.one("SELECT MAX(created_at) AS t FROM ledger WHERE shop_id = ? AND customer_id = ?",
-                           (self.shop_id, cid))["t"]
+        return credit.balance(self.ctx, cid)
 
     def _days_since(self, at: str | None) -> int | None:
         if not at:
@@ -132,12 +123,13 @@ class Shop:
         return (now().date() - parse_iso(at).date()).days
 
     def customer_row(self, cid: int) -> dict:
-        customer = self.customer(cid)
-        last = self.last_activity(cid)
-        balance = self.balance(cid)
-        return {"id": cid, "name": customer["name"], "name_hi": customer["name_hi"],
-                "balance_paise": balance, "balance": balance / 100,
-                "last_activity": last, "days_since": self._days_since(last)}
+        return self._customer_public(credit.customer_row(self.ctx, cid))
+
+    def _customer_public(self, row: dict) -> dict:
+        return dict(row, balance=row["balance_paise"] / 100, days_since=self._days_since(row["last_activity"]))
+
+    def customer_list(self) -> list[dict]:
+        return [self._customer_public(row) for row in credit.customer_rows(self.ctx)]
 
     def bill_lines(self, bill: dict | None = None) -> list[dict]:
         out = []
@@ -152,161 +144,61 @@ class Shop:
                         "unit_price": price / 100, "line_total": total / 100})
         return out
 
-    def today_start(self) -> str:
-        return iso(now().replace(hour=0, minute=0, second=0, microsecond=0))
-
     def today(self) -> dict:
-        args = (self.shop_id, self.today_start())
-        bills = self.db.one(
-            "SELECT COALESCE(SUM(total_paise), 0) AS sales_total, COUNT(*) AS bills_count"
-            " FROM bills WHERE shop_id = ? AND status = 'closed' AND created_at >= ?", args)
-        paid = self.db.one(
-            "SELECT COALESCE(SUM(p.amount_paise), 0) AS cash_total FROM bill_payments p"
-            " JOIN bills b ON b.shop_id = p.shop_id AND b.id = p.bill_id"
-            " WHERE b.shop_id = ? AND b.status = 'closed' AND b.created_at >= ? AND p.mode IN ('cash', 'upi')", args)
-        ledger = self.db.one(
-            "SELECT COALESCE(SUM(CASE WHEN type = 'credit' THEN amount_paise END), 0) AS udhaar_given,"
-            " COALESCE(SUM(CASE WHEN type = 'payment' THEN amount_paise END), 0) AS collected"
-            " FROM ledger WHERE shop_id = ? AND reversed = 0 AND created_at >= ?", args)
-        amounts = {"sales_total": bills["sales_total"], "cash_total": paid["cash_total"], **dict(ledger)}
-        return {**{f"{key}_paise": value for key, value in amounts.items()},
-                **{key: value / 100 for key, value in amounts.items()}, "bills_count": bills["bills_count"]}
+        totals = analytics.today(self.ctx)
+        return {**totals, **{key.removesuffix("_paise"): amount / 100
+                             for key, amount in totals.items() if key.endswith("_paise")}}
 
     def state(self) -> dict:
-        shop = self.db.one("SELECT id, name, owner, language, is_demo FROM shops WHERE id = ?", (self.shop_id,))
+        shop = self.db.one(
+            "SELECT id, name, owner, slug, language, is_demo, pin_hash IS NOT NULL AS pin_set FROM shops WHERE id = ?",
+            (self.shop_id,))
         session = self._session()
         bills = [self._bill_public(session["bills"][bid]) for bid in session["order"]]
         active = next(bill for bill in bills if bill["id"] == session["active"])
-        owing = [self.customer_row(customer["id"]) for customer in self.customers()]
-        owing = sorted((row for row in owing if row["balance_paise"]), key=lambda row: -row["balance_paise"])
-        outstanding = sum(row["balance_paise"] for row in owing if row["balance_paise"] > 0)
-        low = [dict(row) for row in self.db.q(
-            "SELECT id, name, stock, unit, reorder_level FROM products WHERE shop_id = ?"
-            " AND stock <= reorder_level ORDER BY stock / MAX(reorder_level, 1)", (self.shop_id,))]
-        activity = [dict(row) for row in self.db.q(
-            "SELECT id, created_at AS at, heard, source, language, intent, confidence, reply, status"
-            " FROM voice_commands WHERE shop_id = ? ORDER BY id DESC LIMIT 15", (self.shop_id,))]
-        return {
-            "shop": dict(shop),
+        pending = self._pending()
+        state = {
+            "shop": dict(shop, pin_set=bool(shop["pin_set"]), locked=not self.khata_unlocked),
             "bill": active,
             "active_bill": active,
             "open_bills": bills,
-            "pending": self._pending_public(),
+            "bills": {"active": session["active"],
+                      "list": [{key: bill[key] for key in
+                                ("id", "label", "customer_id", "customer_name", "count", "total_paise")} for bill in bills]},
+            "pending": self._pending_public(pending),
             "today": self.today(),
-            "khata": {"total_outstanding_paise": outstanding, "total_outstanding": outstanding / 100,
-                      "customers": owing},
-            "low_stock": low,
-            "activity": activity,
-            "features": {feature.name: value for feature in features.FEATURES
-                         if (value := feature.state(self.ctx)) is not None},
+            "low_stock": inventory.low_stock(self.ctx),
         }
+        if not self.khata_unlocked:
+            if _protected_pending(pending):
+                state["pending"] = None
+            return _locked_state(state)
+        owing = sorted((row for row in self.customer_list() if row["balance_paise"]), key=lambda row: -row["balance_paise"])
+        outstanding = sum(row["balance_paise"] for row in owing if row["balance_paise"] > 0)
+        state.update(
+            khata={"total_outstanding_paise": outstanding, "total_outstanding": outstanding / 100, "customers": owing},
+            activity=analytics.activity(self.ctx),
+            features={feature.name: value for feature in features.FEATURES
+                      if (value := feature.state(self.ctx)) is not None},
+        )
+        return state
 
     def customer_detail(self, cid: int) -> dict | None:
-        if not self.db.one("SELECT id FROM customers WHERE shop_id = ? AND id = ?", (self.shop_id, cid)):
+        try:
+            customer = self.customer(cid)
+        except MissingRecord:
             return None
-        customer = self.customer(cid)
-        entries, running = [], 0
-        for row in self.db.q("SELECT * FROM ledger WHERE shop_id = ? AND customer_id = ? ORDER BY created_at, id",
-                             (self.shop_id, cid)):
-            running += row["delta_paise"]
-            entries.append({"id": row["id"], "at": row["created_at"], "type": row["type"], "amount_paise": row["amount_paise"],
-                            "amount": row["amount_paise"] / 100, "pay_mode": row["pay_mode"], "note": row["note"],
-                            "running_balance_paise": running, "running_balance": running / 100})
-        entries.reverse()
+        entries = [
+            dict(row, at=row["created_at"], amount=row["amount_paise"] / 100,
+                 running_balance=row["running_balance_paise"] / 100)
+            for row in credit.history(self.ctx, cid)
+        ]
         return {"customer": dict(self.customer_row(cid), phone=customer["phone"]), "entries": entries}
 
     def config(self) -> dict:
         shop = self.db.one("SELECT name, language FROM shops WHERE id = ?", (self.shop_id,))
         return {"shop_name": shop["name"], "language": shop["language"], "version": VERSION, "speech": {"browser": True},
                 "ai_fallback_key_set": ai.enabled()}
-
-    # =====================================================================
-    # Writing (always inside a transaction)
-    # =====================================================================
-    def _create_customer(self, name: str, name_hi: str, phone: str | None = None, at=None) -> int:
-        return self.db.run(
-            "INSERT INTO customers (shop_id, name, name_hi, phone, created_at) VALUES (?, ?, ?, ?, ?)",
-            (self.shop_id, name, name_hi, phone, iso(at or now())),
-        )
-
-    def _ledger(self, cid: int, typ: str, amount_paise: int, note: str, bill_id: int | None, at=None,
-                reverses: int | None = None, delta: int | None = None, pay_mode: str | None = None,
-                notify: bool = True) -> int:
-        if delta is None:
-            delta = amount_paise if typ == "credit" else -amount_paise
-        entry_id = self.db.run(
-            "INSERT INTO ledger (shop_id, customer_id, type, amount_paise, delta_paise, pay_mode, bill_id,"
-            " note, reverses_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (self.shop_id, cid, typ, amount_paise, delta, pay_mode, bill_id, note, reverses, iso(at or now())),
-        )
-        event = {"credit": "credit_written", "payment": "payment_recorded"}.get(typ)
-        if notify and event:
-            self.emit(event, customer_id=cid, amount_paise=amount_paise, pay_mode=pay_mode,
-                      bill_id=bill_id, ledger_id=entry_id)
-        return entry_id
-
-    def _stock_movement(self, pid: int, kind: str, qty: float, bill_id: int, at: str) -> None:
-        self.db.run("INSERT INTO stock_movements (shop_id, product_id, type, qty, ref_type, ref_id, created_at)"
-                    " VALUES (?, ?, ?, ?, 'bill', ?, ?)", (self.shop_id, pid, kind, qty, bill_id, at))
-        self.db.run("UPDATE products SET stock = ROUND(stock + ?, 4) WHERE shop_id = ? AND id = ?",
-                    (qty, self.shop_id, pid))
-        self.emit("stock_changed", product_id=pid, qty=qty, type=kind, ref_type="bill", ref_id=bill_id)
-
-    def _write_bill(self, lines: list[tuple[dict, float]], cid: int | None, payments: list[dict],
-                    at=None, adjust_stock: bool = True, label: str | None = None) -> tuple[int, int | None]:
-        at = at or now()
-        amounts = [line_amount(qty, product["price_paise"]) for product, qty in lines]
-        total = sum(amounts)
-        if sum(part["amount_paise"] for part in payments) != total:
-            raise ValueError("Bill payments must match the total")
-        bill_id = self.db.run(
-            "INSERT INTO bills (shop_id, customer_id, status, total_paise, label, created_at)"
-            " VALUES (?, ?, 'closed', ?, ?, ?)", (self.shop_id, cid, total, label, iso(at)),
-        )
-        for (product, qty), amount in zip(lines, amounts):
-            self.db.run(
-                "INSERT INTO bill_items (shop_id, bill_id, product_id, qty, unit_price_paise, line_paise)"
-                " VALUES (?, ?, ?, ?, ?, ?)",
-                (self.shop_id, bill_id, product["id"], qty, product["price_paise"], amount))
-            if adjust_stock:
-                self._stock_movement(product["id"], "sale", -qty, bill_id, iso(at))
-        ledger_id = None
-        for payment in payments:
-            mode, amount = payment["mode"], payment["amount_paise"]
-            self.db.run("INSERT INTO bill_payments (shop_id, bill_id, mode, amount_paise, ref) VALUES (?, ?, ?, ?, ?)",
-                        (self.shop_id, bill_id, mode, amount, payment.get("ref")))
-            if mode == "udhaar":
-                note = ", ".join(f"{qty_label(qty, product['unit'])} {product['name']}" for product, qty in lines)
-                ledger_id = self._ledger(cid, "credit", amount, note, bill_id, at, pay_mode="udhaar",
-                                         notify=adjust_stock)
-        if adjust_stock:
-            self.emit("bill_closed", bill_id=bill_id, payments=payments, total_paise=total, customer_id=cid)
-        return bill_id, ledger_id
-
-    def _reverse(self, entry_id: int, note: str) -> None:
-        row = self.db.one("SELECT * FROM ledger WHERE shop_id = ? AND id = ?", (self.shop_id, entry_id))
-        if row is None or row["reversed"]:
-            return
-        self._ledger(row["customer_id"], "reversal", row["amount_paise"], note, row["bill_id"],
-                     reverses=entry_id, delta=-row["delta_paise"], pay_mode=row["pay_mode"])
-        self.db.run("UPDATE ledger SET reversed = 1 WHERE shop_id = ? AND id = ?", (self.shop_id, entry_id))
-
-    def _void_bill(self, bill_id: int) -> list[dict]:
-        """Void a bill, reverse the original stock movements, and return its lines."""
-        args = (self.shop_id, bill_id)
-        if not self.db.one("SELECT id FROM bills WHERE shop_id = ? AND id = ? AND status = 'closed'", args):
-            return []
-        at = iso(now())
-        movements = self.db.q(
-            "SELECT product_id, qty FROM stock_movements WHERE shop_id = ? AND ref_id = ?"
-            " AND ref_type = 'bill' AND type = 'sale'", args)
-        for row in movements:
-            self._stock_movement(row["product_id"], "reversal", -row["qty"], bill_id, at)
-        self.db.run("UPDATE bills SET status = 'void', voided_at = ? WHERE shop_id = ? AND id = ?", (at, *args))
-        payments = [dict(row) for row in self.db.q(
-            "SELECT mode, amount_paise, ref FROM bill_payments WHERE shop_id = ? AND bill_id = ? ORDER BY id", args)]
-        self.emit("bill_voided", bill_id=bill_id, payments=payments)
-        return [dict(row) for row in self.db.q("SELECT * FROM bill_items WHERE shop_id = ? AND bill_id = ?", args)]
 
     # -- session (the open bill, the pending question, the undo stack) ----------
     def _session(self) -> dict:
@@ -346,7 +238,9 @@ class Shop:
     def _bill_public(self, bill: dict) -> dict:
         lines = self.bill_lines(bill)
         total = sum(line["line_paise"] for line in lines)
+        cid = bill["customer_id"]
         return {"id": bill["id"], "label": bill["label"], "customer_id": bill["customer_id"],
+                "customer_name": self.customer(cid)["name"] if cid and self.khata_unlocked else None,
                 "items": lines, "total_paise": total, "total": total / 100, "count": len(lines)}
 
     def _pending(self) -> dict | None:
@@ -355,8 +249,7 @@ class Shop:
     def _set_pending(self, pending: dict | None) -> None:
         self.db.set_kv("pending", pending, shop_id=self.shop_id)
 
-    def _pending_public(self) -> dict | None:
-        p = self._pending()
+    def _pending_public(self, p: dict | None) -> dict | None:
         if not p:
             return None
         return {"kind": p["kind"], "prompt": p["prompt"], "options": p.get("options", [])}
@@ -373,6 +266,32 @@ class Shop:
         entry = stack.pop()
         self.db.set_kv("undo", stack, shop_id=self.shop_id)
         return entry
+
+    def _requires_khata(self, p: Parse) -> bool:
+        if "." in p.intent or p.extra.get("reply_feature") or p.intent in {
+            "checkout_udhaar", "credit_amount", "record_payment", "balance_query", "all_dues", "send_reminder",
+            "open_customer_bill", "sales_today",
+        }:
+            return True
+        if p.intent == "checkout_split" and any(part["mode"] == "udhaar" for part in p.extra["payments"]):
+            return True
+        if p.intent == "switch_bill":
+            if p.ordinal is None:
+                return True
+            session = self._session()
+            if 1 <= p.ordinal <= len(session["order"]):
+                target = session["bills"][session["order"][p.ordinal - 1]]
+                if target["customer_id"]:
+                    return True
+        pending = self._pending()
+        if pending:
+            return p.intent not in {"deny", "cancel", "undo"} and _protected_pending(pending)
+        if p.intent in {"undo", "cancel"}:
+            stack = self.db.get_kv("undo", [], shop_id=self.shop_id)
+            if stack:
+                entry = stack[-1]
+                return bool("feature" in entry or entry.get("ledger_id") or entry.get("has_udhaar"))
+        return False
 
     def ask(self, feature: str, kind: str, text: str, say: str, data: dict,
             options: list[dict] | None = None) -> Reply:
@@ -411,44 +330,48 @@ class Shop:
                 prior = self.db.one("SELECT result_json FROM voice_commands WHERE shop_id = ? AND request_id = ?",
                                     (self.shop_id, request_id))
                 if prior is not None:
-                    return json.loads(prior["result_json"])
+                    result = json.loads(prior["result_json"])
+                    protected = result.pop("_requires_khata", True)
+                    if not self.khata_unlocked:
+                        if protected:
+                            return self._result(Parse("locked", 1, ""), "", _locked_reply())
+                        result["state"] = _locked_state(result["state"])
+                    return result
             text = (text or "").strip()[:500]
             matcher = Matcher(self.products(), self.customers())
             p = self.parse_command(text, matcher, language)
             used_ai = False
-            if p.intent == "unknown" and ai.enabled():
+            if p.intent == "unknown" and self.khata_unlocked and ai.enabled():
                 rewritten = ai.rewrite(text, self.products(), self.customers())
                 if rewritten:
                     p2 = parse(rewritten, matcher)
                     if p2.intent != "unknown":
                         p, used_ai = p2, True
                         p.confidence = round(min(p.confidence, 0.8), 2)
-            reply = self._respond(p)
+            protected = self._requires_khata(p)
+            reply = _locked_reply() if protected and not self.khata_unlocked else self._respond(p)
             if used_ai and reply.status != "failed":
                 reply.text += "  (AI se samjha)"
             command_id = self.db.run(
                 "INSERT INTO voice_commands (shop_id, request_id, heard, source, language, intent, confidence,"
                 " status, reply, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (self.shop_id, request_id, text or "?", source, language, p.intent, p.confidence,
+                (self.shop_id, request_id, text or "—", source, language, p.intent, p.confidence,
                  reply.status, reply.text, iso(now())),
             )
-            result = {
-                "ok": reply.status != "failed",
-                "intent": p.intent,
-                "confidence": p.confidence,
-                "heard": text,
-                "status": reply.status,
-                "reply": {"text": reply.text, "say": reply.say, "tone": reply.tone},
-                "actions": reply.actions,
-                "link": reply.link,
-                "highlight": reply.highlight,
-                "card": reply.card,
-                "state": self.state(),
-            }
+            result = self._result(p, text, reply)
             if request_id is not None:
                 self.db.run("UPDATE voice_commands SET result_json = ? WHERE shop_id = ? AND id = ?",
-                            (json.dumps(result, ensure_ascii=False), self.shop_id, command_id))
+                            (json.dumps(dict(result, _requires_khata=protected), ensure_ascii=False),
+                             self.shop_id, command_id))
             return result
+
+    def _result(self, p: Parse, text: str, reply: Reply) -> dict:
+        return {
+            "ok": reply.status != "failed", "intent": p.intent, "confidence": p.confidence, "heard": text,
+            "status": reply.status, "reply": {"text": reply.text, "say": reply.say, "tone": reply.tone},
+            "actions": reply.actions, "link": reply.link, "highlight": reply.highlight, "card": reply.card,
+            "state": self.state(),
+        }
 
     def _respond(self, p: Parse) -> Reply:
         pending = self._pending()
@@ -640,6 +563,10 @@ class Shop:
         return self.confirm(action, text, say, action.get("card"))
 
     def _confirm(self, action: dict) -> Reply:
+        text, say = self.credit_readback(action)
+        return self.confirm(action, text, say)
+
+    def credit_readback(self, action: dict) -> tuple[str, str]:
         amt = action.get("amount_paise", 0)
         if "new_name" in action:
             name, name_hi = action["new_name"], action["new_name_hi"]
@@ -648,7 +575,7 @@ class Shop:
         else:
             c = self.customer(action["customer_id"])
             bal = self.balance(c["id"])
-            if action["type"] in ("udhaar_bill", "credit"):
+            if action["type"] == "credit":
                 text = f"{c['name']} ke khaate mein {money(amt)} likhun?"
                 say = f"{c['name_hi']} के खाते में {money_say(amt)} लिखूँ?"
                 if bal > 0:
@@ -668,7 +595,12 @@ class Shop:
                     say += f" बाकी {money_say(bal - amt)} बचेगा।"
         if action["type"] == "credit":
             text, say = self._add_confirm_notes(action, text, say)
-        return self.confirm(action, text, say)
+        return text, say
+
+    def record_confirmed_credit(self, action: dict) -> Reply:
+        if action.get("type") not in {"credit", "payment"}:
+            raise InvalidRecord("unknown ledger entry type")
+        return self._run_action(action)
 
     def _add_confirm_notes(self, action: dict, text: str, say: str) -> tuple[str, str]:
         for feature in features.FEATURES:
@@ -703,7 +635,7 @@ class Shop:
         c = self.customer(cid)
         if kind == "credit":
             amt = action["amount_paise"]
-            lid = self._ledger(cid, "credit", amt, "Udhaar likha", None, pay_mode="udhaar")
+            lid = credit.record(self.ctx, cid, "credit", amt, action.get("note") or "Udhaar likha")
             self.push_undo({"type": "ledger", "ledger_id": lid, "label": f"{money(amt)} udhaar ({c['name']})"})
             bal = self.balance(cid)
             return Reply(f"Likh diya: {c['name']} ke khaate mein {money(amt)}. Ab kul {money(bal)} baaki.",
@@ -711,7 +643,8 @@ class Shop:
                          highlight={"type": "customer", "id": cid})
         if kind == "payment":
             amt = action["amount_paise"]
-            lid = self._ledger(cid, "payment", amt, "Paise jama", None, pay_mode=action.get("pay_mode", "cash"))
+            lid = credit.record(self.ctx, cid, "payment", amt, action.get("note") or "Paise jama",
+                                pay_mode=action.get("pay_mode"))
             self.push_undo({"type": "ledger", "ledger_id": lid, "label": f"{money(amt)} jama ({c['name']})"})
             bal = self.balance(cid)
             if bal > 0:
@@ -731,7 +664,7 @@ class Shop:
 
     def _with_new_customer(self, action: dict) -> dict:
         if action.get("new_name") and not action.get("customer_id"):
-            cid = self._create_customer(action["new_name"], action["new_name_hi"])
+            cid = credit.add_customer(self.ctx, action["new_name"], action["new_name_hi"])
             return dict(action, customer_id=cid)
         return action
 
@@ -794,13 +727,15 @@ class Shop:
         return warning or self._add_to_bill(p.items)
 
     def _check_items(self, items: list[ItemReq], action: dict) -> Reply | None:
+        on_bill = {line["product_id"]: line["qty"] for line in self._bill()["lines"]}
         quantities: dict[int, float] = {}
         for item in items:
             if item.product_id is not None:
                 product = self.product(item.product_id)
                 qty = self._qty_for(item, product)
                 if qty > 0:
-                    quantities[product["id"]] = quantities.get(product["id"], 0) + qty
+                    pid = product["id"]
+                    quantities[pid] = round(quantities.get(pid, on_bill.get(pid, 0)) + qty, 4)
         return self._check_lines(quantities, action)
 
     def _check_lines(self, quantities: dict[int, float], action: dict) -> Reply | None:
@@ -861,10 +796,7 @@ class Shop:
         unit = item.get("unit") or "piece"
         if unit not in ("kg", "litre", "packet", "piece"):
             unit = "piece"
-        pid = self.db.run(
-            "INSERT INTO products (shop_id, name, name_hi, aliases, unit, price_paise, stock, reorder_level)"
-            " VALUES (?, ?, ?, '[]', ?, ?, 0, 0)",
-            (self.shop_id, item["name"], item["name_hi"], unit, price))
+        pid = inventory.add_product(self.ctx, name=item["name"], name_hi=item["name_hi"], unit=unit, price_paise=price)
         req = ItemReq(pid, item["name"], item["name_hi"], item.get("value"), item.get("unit"), item.get("factor") or 1.0)
         warning = self._check_items([req], {"type": "add_checked", "items": [asdict(req)]})
         if warning is not None:
@@ -902,11 +834,25 @@ class Shop:
         return Reply("Naya bill shuru. Saamaan boliye.", "नया बिल शुरू। सामान बोलिए।", highlight={"type": "bill"})
 
     def _do_new_bill(self, p: Parse) -> Reply:
+        bill = self.new_counter_bill()
+        return Reply(f"{bill['label']} shuru. Saamaan boliye.", "नया बिल शुरू। सामान बोलिए।",
+                     highlight={"type": "bill"})
+
+    def new_counter_bill(self) -> dict:
         session = self._session()
         bill = self._new_open_bill(session)
         self._save_session(session)
-        return Reply(f"{bill['label']} shuru. Saamaan boliye.", "नया बिल शुरू। सामान बोलिए।",
-                     highlight={"type": "bill"})
+        self._set_pending(None)
+        return bill
+
+    def activate_counter_bill(self, bid: str) -> None:
+        session = self._session()
+        if bid not in session["bills"]:
+            raise MissingRecord("open bill not found")
+        if session["active"] != bid:
+            session["active"] = bid
+            self._save_session(session)
+            self._set_pending(None)
 
     def _do_open_customer_bill(self, p: Parse) -> Reply:
         return self._with_customer(p, {"type": "open_customer_bill"})
@@ -934,12 +880,14 @@ class Shop:
         return self._activate_bill(session, bid)
 
     def _activate_bill(self, session: dict, bid: str) -> Reply:
+        bill = session["bills"][bid]
         session["active"] = bid
         self._save_session(session)
-        bill = session["bills"][bid]
-        name_hi = self.customer(bill["customer_id"])["name_hi"] if bill["customer_id"] else f"बिल {bid[1:]}"
+        private = not self.khata_unlocked and bool(bill["customer_id"])
+        label = f"Bill {bid[1:]}" if private else bill["label"]
+        name_hi = self.customer(bill["customer_id"])["name_hi"] if bill["customer_id"] and not private else f"बिल {bid[1:]}"
         total = self._bill_total()
-        return Reply(f"{bill['label']} khula. Total {money(total)}.",
+        return Reply(f"{label} khula. Total {money(total)}.",
                      f"{name_hi} खुला। कुल {money_say(total)}।", highlight={"type": "bill"})
 
     def _no_open_bill(self) -> Reply:
@@ -966,7 +914,7 @@ class Shop:
         if item.value is None or not math.isfinite(qty) or qty < 0 or qty > MAX_QTY:
             return Reply("Kitna karun?", "कितना करूँ?", "ask", status="asked")
         if qty > line["qty"]:
-            warning = self._check_lines({product["id"]: qty - line["qty"]},
+            warning = self._check_lines({product["id"]: qty},
                                         {"type": "edit_checked", "product_id": product["id"], "qty": qty})
             if warning is not None:
                 return warning
@@ -1019,6 +967,14 @@ class Shop:
             return Reply(f"Bill {money(total)} ka hai. Kitne paise mile?",
                          f"बिल {money_say(total)} का है। कितने पैसे मिले?", "ask", status="asked")
         return self._start_checkout(p, "paid_bill", [_payment(p.pay_mode or "cash", total)], total)
+
+    def close_confirmed_paid_bill(self, mode: str, bill_id: str, total_paise: int) -> Reply:
+        """Close a cash or UPI bill after the caller completed its read-back."""
+        if mode not in {"cash", "upi"}:
+            raise InvalidRecord("a paid bill uses cash or UPI")
+        return self._finish_checkout({"type": "paid_bill", "open_bill_id": bill_id,
+                                      "payments": [_payment(mode, total_paise)],
+                                      "customer_id": self._bill()["customer_id"]})
 
     def _do_checkout_split(self, p: Parse) -> Reply:
         total = self._bill_total()
@@ -1098,7 +1054,15 @@ class Shop:
                     text += f" Pehle se {money(balance)} baaki hai."
                     say += f" पहले से {money_say(balance)} बाकी है।"
             text, say = self._add_confirm_notes(action, text, say)
-        return self.confirm(action, text, say)
+        card = None
+        if action["type"] == "split_bill":
+            parts = [dict(part, customer_id=customer_id, customer_name=name) if part["mode"] == "udhaar" else part
+                     for part in payments]
+            card = {"type": "bill.split", "bill_id": action["open_bill_id"], "total_paise": total, "payments": parts}
+        reply = self.confirm(action, text, say, card)
+        if not action.get("amount_paise"):
+            reply.highlight = {"type": "bill"}
+        return reply
 
     def _finish_checkout(self, action: dict) -> Reply:
         session = self._session()
@@ -1107,13 +1071,13 @@ class Shop:
             return self._empty_bill_reply()
         lines = [(self.product(line["product_id"]), line["qty"]) for line in bill["lines"]]
         payments = _checkout_payments(action)
-        total = _lines_total(lines)
+        total = sales.total_for(lines)
         if bill["id"] != action.get("open_bill_id", bill["id"]) or total != sum(part["amount_paise"] for part in payments):
             return Reply("Bill badal gaya. Paise phir se batayein.", "बिल बदल गया। पैसे फिर से बताइए।",
                          "warn", status="failed")
         cid = self._with_new_customer(action).get("customer_id")
         label = self.customer(cid)["name"] if cid else bill["label"]
-        bill_id, ledger_id = self._write_bill(lines, cid, payments, label=label)
+        bill_id = sales.close(self.ctx, lines, cid, payments, label=label)
         index = session["order"].index(bill["id"])
         session["order"].remove(bill["id"])
         del session["bills"][bill["id"]]
@@ -1123,9 +1087,9 @@ class Shop:
         else:
             blank = self._new_open_bill(session)["id"]
         self._save_session(session)
-        self.push_undo({"type": "bill", "bill_id": bill_id, "ledger_id": ledger_id,
+        self.push_undo({"type": "bill", "bill_id": bill_id, "has_udhaar": bool(action.get("amount_paise")),
                         "bill": bill, "order_index": index, "auto_blank": blank, "label": f"{money(total)} bill"})
-        if ledger_id is not None:
+        if action.get("amount_paise"):
             customer = self.customer(cid)
             balance = self.balance(cid)
             if len(payments) == 1:
@@ -1291,9 +1255,7 @@ class Shop:
             return Reply("Saamaan wapas bill mein daal diya.", "सामान वापस बिल में डाल दिया।",
                          highlight={"type": "bill"})
         if kind == "bill":
-            if entry.get("ledger_id"):
-                self._reverse(entry["ledger_id"], "Galti sudhaari: bill radd")
-            lines = self._void_bill(entry["bill_id"])
+            lines = sales.void(self.ctx, entry["bill_id"])
             bill = entry.get("bill")
             if bill is None:
                 bill = self._new_open_bill(session)
@@ -1312,8 +1274,11 @@ class Shop:
             return Reply(f"Radd kiya: {entry['label']}. Saamaan wapas counter par hai.",
                          "बिल रद्द किया। सामान वापस काउंटर पर है।", highlight={"type": "bill"})
         if kind == "ledger":
-            self._reverse(entry["ledger_id"], "Galti sudhaari")
+            credit.reverse(self.ctx, entry["ledger_id"], "Galti sudhaari")
             return Reply(f"Radd kiya: {entry['label']}.", "आख़िरी एंट्री रद्द कर दी।")
+        if kind == "stock_movement":
+            inventory.reverse(self.ctx, entry["movement_id"])
+            return Reply("Stock ki aakhiri entry radd ki.", "स्टॉक की आख़िरी एंट्री रद्द की।")
         return Reply("Hatane ke liye kuch nahi hai.", "हटाने के लिए कुछ नहीं है।", "warn", status="failed")
 
     def _do_cancel(self, p: Parse) -> Reply:
@@ -1348,6 +1313,37 @@ def _allows_new_customer(action: dict) -> bool:
     return "feature" in action or action.get("type") in {"udhaar_bill", "split_bill", "credit", "open_customer_bill"}
 
 
+def _protected_pending(pending: dict | None) -> bool:
+    if not pending:
+        return False
+    action = pending.get("action", {})
+    return bool(pending["kind"] == "feature" or "feature" in action or action.get("type") in {
+        "udhaar_bill", "credit", "payment", "balance", "reminder", "open_customer_bill", "switch_bill",
+    } or (action.get("type") == "split_bill" and action.get("amount_paise"))
+        or (action.get("type") == "add_checked" and action.get("checkout")))
+
+
+def _locked_reply() -> Reply:
+    return Reply("Khata band hai. Pehle PIN daaliye.", "खाता बंद है। पहले पिन डालिए।", "warn", status="failed")
+
+
+def _locked_state(state: dict) -> dict:
+    def hide_customer(bill: dict) -> dict:
+        if not bill.get("customer_id"):
+            return bill
+        return dict(bill, customer_id=None, customer_name=None, label=f"Bill {bill['id'][1:]}")
+
+    return dict(
+        state, shop=dict(state["shop"], pin_set=True, locked=True),
+        bill=hide_customer(state["bill"]), active_bill=hide_customer(state["active_bill"]),
+        open_bills=[hide_customer(bill) for bill in state["open_bills"]],
+        bills=dict(state["bills"], list=[hide_customer(bill) for bill in state["bills"]["list"]]),
+        khata={"locked": True, "customers": []}, activity=[], features={},
+        today={key: value for key, value in state["today"].items()
+               if key not in {"udhaar_given", "udhaar_given_paise", "collected", "collected_paise"}},
+    )
+
+
 def _positive_paise(rupees: float | None) -> int | None:
     if rupees is None or not 0 < rupees <= MAX_PAISE / 100:
         return None
@@ -1362,10 +1358,6 @@ def _checkout_payments(action: dict) -> list[dict]:
     if "payments" in action:
         return action["payments"]
     return [_payment("udhaar", action["amount_paise"])]
-
-
-def _lines_total(lines: list[tuple[dict, float]]) -> int:
-    return sum(line_amount(qty, product["price_paise"]) for product, qty in lines)
 
 
 def _days(n: int):

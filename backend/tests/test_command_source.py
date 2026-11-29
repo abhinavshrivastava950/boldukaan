@@ -14,8 +14,8 @@ def test_command_route_passes_new_sources(source, monkeypatch, tmp_path):
         received.append((text, actual_source, request_id, language))
         return {"ok": True}
 
-    monkeypatch.setattr(main, "shop", SimpleNamespace(handle=handle))
+    # Since stage 4 the route receives the selected shop (multi-shop) as a dependency.
     command = main.Command(text="kitna hua", source=source, id="example-id", language="hi-IN")
-    assert main.command(command) == {"ok": True}
+    assert main.command(command, SimpleNamespace(handle=handle)) == {"ok": True}
     assert received == [("kitna hua", source, "example-id", "hi-IN")]
 

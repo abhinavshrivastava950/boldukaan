@@ -164,8 +164,8 @@ a core phrase is a bug.
 **`Parse.extra`** is a free dict for the feature's own fields.
 
 **Line checks.** Before adding items to an open bill, the engine calls every
-feature's `line_check` with the product row and the quantity being added in its
-own unit. A returned `(text, say)` warning is included in “Phir bhi bill banaun?”
+feature's `line_check` with the product row and the resulting line quantity in
+the product's own unit. A returned `(text, say)` warning is included in “Phir bhi bill banaun?”
 and the engine waits for confirmation before adding any lines.
 
 **`Ctx`**: `shop` (the engine), `db`, `shop_id`, `now()`.
@@ -210,7 +210,26 @@ has no renderer for a card type.
 | `GET /api/sales`, `GET /api/sales/summary` | bills and totals for a period |
 | `GET /api/customers`, `GET /api/customers/{id}` | khata list and one customer's ledger |
 | `POST /api/credits` | credit or payment ledger entry |
+| `POST /api/bills`, `POST /api/bills/{id}/activate` | open or switch the counter's active bill |
+| `GET/POST /api/shops`, `POST /api/shops/{id}/select` | list shops, create an empty shop, or select a shop by cookie |
+| `POST /api/shops/current/pin`, `POST /api/unlock` | set or clear the selected shop's PIN, or unlock its khata |
 | `/api/<feature>/...` | each feature's own router |
+
+Sales history and totals accept inclusive `start` and `end` calendar dates in
+IST. Sales history returns `bills` and accepts `limit` and `offset`. The
+summary also accepts `days` for a daily series including dates with no sales.
+
+For a credit or payment, send `{customer_id, type, amount_paise, pay_mode}`
+to `POST /api/credits` and present the `202` reply to the shopkeeper. After
+they confirm it, post `{confirmation_id}` to the same endpoint within ten
+minutes. The confirmation returns `201` after the ledger and undo entry
+commit. The same idempotency key may identify both steps.
+
+Use `request.state.shop` in mounted feature API handlers for the selected
+shop. The shared inventory, sales, credit and analytics services take a
+`Ctx`. Call write services inside the current database transaction so their
+events commit with the writes. A feature that already read back a paid bill
+can close it with `shop.close_confirmed_paid_bill(mode, bill_id, total_paise)`.
 
 Writes through REST follow the same validation as voice and accept an
 `Idempotency-Key` header.
