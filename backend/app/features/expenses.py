@@ -21,6 +21,9 @@ CATEGORIES = {
     "other": ("Doosra kharcha", "दूसरा खर्चा", "kharcha", "kharch", "expense"),
 }
 PAYMENT_MODES = {"cash": ("cash", "nakad", "नकद"), "upi": ("upi", "यूपीआई", "यू पी आई")}
+_RUPEES = {token.key for token in tokenize("rupaye rupiya rupees rs रुपए रुपये")}
+_PAISE = {token.key for token in tokenize("paisa paise पैसे पैसा")}
+_MODE_WORDS = {token.key for names in PAYMENT_MODES.values() for name in names for token in tokenize(name)}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS expenses (
@@ -51,7 +54,7 @@ def has_phrase(tokens, phrase):
     return bool(_phrase_positions(tokens, phrase))
 
 
-def spoken_amount(tokens):
+def spoken_amount(tokens, *, standalone=False):
     """Return one unambiguous amount in paise, or None to ask for it again."""
     if any(token.roman in {"minus", "negative", "mainas"} for token in tokens):
         return None
@@ -60,18 +63,29 @@ def spoken_amount(tokens):
     while i < len(tokens):
         hit = read_number(tokens, i)
         if not hit:
+            if standalone and tokens[i].key not in _MODE_WORDS:
+                return None
             i += 1
             continue
         value, end = hit
         # A final "kar do" is a verb. "do rupaye" is an amount.
         if not (i > 0 and end == i + 1 and tokens[i].key in AMBIGUOUS and tokens[i].roman == "do"
                 and end == len(tokens) and tokens[i - 1].roman in {"kar", "likh", "de", "daal", "dal"}):
-            paise = Decimal(str(value)) * 100
+            suffix = tokens[end].key if end < len(tokens) else None
+            unit = "paise" if suffix in _PAISE else "rupees" if suffix in _RUPEES else None
+            paise = Decimal(str(value)) * (1 if unit == "paise" else 100)
             if not paise.is_finite() or not 0 <= paise <= 2**63 - 1 or paise % 1:
                 return None
-            amounts.append(int(paise))
+            next_index = end + int(unit is not None)
+            if amounts and amounts[-1][1:] == ("rupees", i) and unit == "paise" and paise < 100:
+                rupees, _, _ = amounts.pop()
+                paise += rupees
+                if paise > 2**63 - 1:
+                    return None
+            amounts.append((int(paise), unit, next_index))
+            end = next_index
         i = end
-    return amounts[0] if len(amounts) == 1 else None
+    return amounts[0][0] if len(amounts) == 1 else None
 
 
 def payment_mode(tokens):
@@ -175,7 +189,9 @@ class ExpensesFeature(Feature):
             if expense:
                 action.update({key: value for key, value in expense.items() if value is not None})
         elif field == "amount":
-            action["amount_paise"] = spoken_amount(tokens)
+            action["amount_paise"] = spoken_amount(tokens, standalone=True)
+            if action["amount_paise"] is None and p.intent not in ("unknown", "confirm", "choose"):
+                return None
             action["pay_mode"] = payment_mode(tokens) or action["pay_mode"]
         else:
             action["pay_mode"] = payment_mode(tokens)

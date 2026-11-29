@@ -9,6 +9,7 @@ import unicodedata
 
 from .. import fmt
 from ..db import IST, iso
+from ..lang.lexicon import UNIT_KEYS
 from ..lang.normalize import tokenize
 from ..lang.numbers import word_value
 from . import Feature
@@ -254,12 +255,15 @@ def parse_insight(text, tokens):
         return {"op": "dues"}
     if any(has_phrase(tokens, phrase) for phrase in ("aakhiri sale", "aakhri sale", "last sale", "आखिरी सेल", "आख़िरी बिक्री")):
         return {"op": "latest"}
-    if any(has_phrase(tokens, phrase) for phrase in ("bill number", "bill no", "बिल नंबर")):
+    if (any(has_phrase(tokens, phrase) for phrase in ("bill number", "bill no", "बिल नंबर"))
+            and any(has_phrase(tokens, word) for word in ("dikhao", "दिखाओ", "show"))):
         amount = spoken_amount(tokens)
         return {"op": "bill", "id": amount // 100 if amount and amount % 100 == 0 else None}
     if has_phrase(tokens, "bill") and any(has_phrase(tokens, phrase) for phrase in ("kal ka", "aaj ka")):
         return {"op": "total", "total_paise": spoken_amount(tokens), "yesterday": has_phrase(tokens, "kal ka")}
     if any(has_phrase(tokens, phrase) for phrase in ("ki limit", "ka limit", "credit limit")):
+        if any(token.key in UNIT_KEYS for token in tokens):
+            return None
         return {"op": "limit", "value": spoken_amount(tokens)}
     phone = _NUMBER_MARKER.search(text)
     if phone and phone.start() > 0 and any(has_phrase(tokens, word) for word in ("ka", "ki", "का", "की")):
@@ -375,7 +379,7 @@ class InsightsFeature(Feature):
             return self._trace(ctx, bills[0]["id"])
         if not bills:
             return Reply("Us rakam ka bill nahi mila.", "उस रक़म का बिल नहीं मिला।", "warn", status="failed")
-        options = [{"label": f"Bill {bill['id']} · {bill['created_at'][11:16]}", "send": f"bill number {bill['id']}"}
+        options = [{"label": f"Bill {bill['id']} · {bill['created_at'][11:16]}", "send": f"bill number {bill['id']} dikhao"}
                    for bill in bills]
         return ctx.shop.ask(self.name, "bill_choice", "Is rakam ke kai bill hain. Kaunsa bill?",
                             "इस रक़म के कई बिल हैं। कौन सा बिल?", {"ids": [bill["id"] for bill in bills]}, options)
@@ -406,10 +410,13 @@ class InsightsFeature(Feature):
                 return self._for_customer(ctx, p, action)
             return None
         if field in ("phone", "limit"):
-            action["value"] = phone_number(p.heard) if field == "phone" else spoken_amount(tokenize(p.heard))
+            action["value"] = (phone_number(p.heard) if field == "phone"
+                               else spoken_amount(tokenize(p.heard), standalone=True))
+            if action["value"] is None and p.intent not in ("unknown", "confirm", "choose"):
+                return None
             ids = action.pop("customer_ids")
             return self._for_customer(ctx, replace(p, customer=CustomerRef(ids, "", ""), new_name=None), action)
-        amount = spoken_amount(tokenize(p.heard))
+        amount = spoken_amount(tokenize(p.heard), standalone=not p.intent.startswith("insights.bill"))
         if field == "total":
             if amount is not None:
                 return self._by_total(ctx, {**action, "total_paise": amount}, ctx.now())

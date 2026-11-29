@@ -189,7 +189,7 @@ class GallaFeature(Feature):
     def answer(self, ctx, pending, p):
         if "." in p.intent and not p.intent.startswith("galla."):
             return None
-        action = {**pending["data"], "amount_paise": spoken_amount(tokenize(p.heard))}
+        action = {**pending["data"], "amount_paise": spoken_amount(tokenize(p.heard), standalone=True)}
         if action["amount_paise"] is None and p.intent not in ("unknown", "confirm", "choose"):
             return None
         return self._review(ctx, action)

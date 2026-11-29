@@ -29,7 +29,7 @@ registerCard('insights.day', (card, ctx) => {
       breakdown('Bikri aur jama', rows),
       card.bill_ids.length ? h('details', { class: 'galla-detail' },
         h('summary', {}, `${card.bill_count} bill`),
-        h('div', { class: 'galla-actions' }, card.bill_ids.map((id) => commandButton(`Bill ${id}`, `bill number ${id}`, ctx))),
+        h('div', { class: 'galla-actions' }, card.bill_ids.map((id) => commandButton(`Bill ${id}`, `bill number ${id} dikhao`, ctx))),
       ) : h('p', { class: 'empty' }, 'Aaj koi bill nahi bana.'),
       card.top_items.length ? h('details', { class: 'galla-detail' },
         h('summary', {}, 'Sabse zyada bike'),

@@ -27,6 +27,8 @@ def db():
     ("auto ka kiraya do sau", "transport", 20000),
     ("chai nashta saath rupaye", "chai_nashta", 6000),
     ("सफ़ाई 25 रुपये नकद", "safai", 2500),
+    ("recharge das rupaye pachaas paise", "recharge", 1050),
+    ("recharge 50 paise", "recharge", 50),
 ])
 def test_expense_parsing(phrase, category, amount):
     action = expenses.parse_expense(tokenize(phrase))
@@ -206,6 +208,13 @@ def test_drawer_voice_ambiguous_count_and_undo(shop):
     assert shop.handle("galat ho gaya")["state"]["features"]["galla"]["latest_count"] is None
 
 
+def test_unrelated_bill_item_exits_amount_follow_up(shop):
+    assert shop.handle("galle se diye")["state"]["pending"]["kind"] == "feature"
+    result = shop.handle("ek Maggi")
+    assert result["state"]["pending"] is None
+    assert result["state"]["bill"]["total_paise"] == 1400
+
+
 def test_insights_voice_limit_phone_reminder_and_links(shop):
     assert shop.handle("aaj ka hisaab")["card"]["type"] == "insights.day"
     assert shop.handle("din ka hisaab")["card"]["type"] == "insights.day"
@@ -240,6 +249,25 @@ def test_bill_total_voice_asks_when_two_bills_match(shop):
         VALUES (1,'closed',50000,?)""", (iso(yesterday),)) for _ in range(2)]
     result = shop.handle("kal ka 500 wala bill")
     assert result["card"] is None
-    assert [action["send"] for action in result["actions"]] == [f"bill number {i}" for i in reversed(ids)]
-    selected = shop.handle(f"bill number {ids[0]}")
+    assert [action["send"] for action in result["actions"]] == [f"bill number {i} dikhao" for i in reversed(ids)]
+    selected = shop.handle(result["actions"][1]["send"])
     assert selected["card"]["bill"]["id"] == ids[0]
+
+
+def test_split_checkout_updates_drawer_and_traces_undo(shop):
+    shop.handle("Ramesh ki limit 1 rupaye kar do")
+    shop.handle("haan")
+    shop.handle("Ramesh ka bill")
+    shop.handle("do kilo aata")
+    original = shop.state()["features"]["galla"]["expected_paise"]
+    prompt = shop.handle("aadha cash aadha udhaar Ramesh ke khaate mein")
+    assert "Phir bhi likhun" in prompt["reply"]["text"]
+    assert prompt["state"]["features"]["galla"]["expected_paise"] == original
+    confirmed = shop.handle("haan")
+    assert confirmed["state"]["features"]["galla"]["expected_paise"] == original + 4500
+    assert shop.handle("galat ho gaya")["state"]["features"]["galla"]["expected_paise"] == original
+    trace = shop.handle("Ramesh ki aakhiri sale dikhao")["card"]
+    assert trace["bill"]["status"] == "void"
+    assert [(part["mode"], part["amount_paise"]) for part in trace["payments"]] == [("cash", 4500), ("udhaar", 4500)]
+    assert [entry["type"] for entry in trace["ledger"]] == ["credit", "reversal"]
+    assert [entry["type"] for entry in trace["stock"]] == ["sale", "reversal"]

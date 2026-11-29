@@ -29,7 +29,7 @@ const DRAWER_LINES = {
 };
 
 function entryLabel(key, entry, ctx) {
-  if (key === 'cash_sales') return commandButton(`Bill ${entry.bill_id}`, `bill number ${entry.bill_id}`, ctx);
+  if (key === 'cash_sales') return commandButton(`Bill ${entry.bill_id}`, `bill number ${entry.bill_id} dikhao`, ctx);
   if (key === 'cash_repayments') return `${entry.note || 'Khata jama'} · #${entry.id}`;
   if (key === 'payouts' && entry.source === 'expense') return `Kharcha ${entry.category.replace('_', ' ')} · #${entry.id}`;
   if (key === 'opening') return `Shuruat · #${entry.id}`;
