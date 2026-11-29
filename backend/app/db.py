@@ -143,6 +143,14 @@ CREATE TABLE IF NOT EXISTS kv (
     value TEXT NOT NULL,
     PRIMARY KEY (shop_id, key)
 );
+CREATE TABLE IF NOT EXISTS rest_requests (
+    shop_id INTEGER NOT NULL REFERENCES shops(id),
+    endpoint TEXT NOT NULL,
+    request_id TEXT NOT NULL,
+    status_code INTEGER NOT NULL,
+    result_json TEXT NOT NULL,
+    PRIMARY KEY (shop_id, endpoint, request_id)
+);
 CREATE INDEX IF NOT EXISTS ledger_customer ON ledger(shop_id, customer_id);
 CREATE INDEX IF NOT EXISTS bills_created ON bills(shop_id, created_at);
 CREATE INDEX IF NOT EXISTS bill_items_bill ON bill_items(shop_id, bill_id);
@@ -244,7 +252,11 @@ class Database:
                 name = _identifier(table)
                 columns = self.q(f"PRAGMA table_info({name})")
                 if any(column["name"] == "shop_id" for column in columns):
-                    self.run(f"DELETE FROM {name} WHERE shop_id = ?", (shop_id,))
+                    if table == "rest_requests":
+                        # Shop creations use the demo row as their registry scope.
+                        self.run("DELETE FROM rest_requests WHERE shop_id = ? AND endpoint != 'shops'", (shop_id,))
+                    else:
+                        self.run(f"DELETE FROM {name} WHERE shop_id = ?", (shop_id,))
 
     def get_kv(self, key: str, default=None, *, shop_id: int = 1):
         row = self.one("SELECT value FROM kv WHERE shop_id = ? AND key = ?", (shop_id, key))

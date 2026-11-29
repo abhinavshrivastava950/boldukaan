@@ -1,0 +1,106 @@
+"""Customers, khata balances and append-only ledger operations."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from ..db import iso
+from . import InvalidRecord, MissingRecord
+
+if TYPE_CHECKING:
+    from ..features import Ctx
+
+
+def customers(ctx: Ctx) -> list[dict]:
+    return [dict(row) for row in ctx.db.q("SELECT * FROM customers WHERE shop_id = ? ORDER BY id", (ctx.shop_id,))]
+
+
+def customer(ctx: Ctx, customer_id: int) -> dict:
+    row = ctx.db.one("SELECT * FROM customers WHERE shop_id = ? AND id = ?", (ctx.shop_id, customer_id))
+    if row is None:
+        raise MissingRecord("customer not found")
+    return dict(row)
+
+
+def add_customer(ctx: Ctx, name: str, name_hi: str, phone: str | None = None, at=None) -> int:
+    return ctx.db.run(
+        "INSERT INTO customers (shop_id, name, name_hi, phone, created_at) VALUES (?, ?, ?, ?, ?)",
+        (ctx.shop_id, name, name_hi, phone, iso(at or ctx.now())),
+    )
+
+
+def balance(ctx: Ctx, customer_id: int) -> int:
+    return ctx.db.one(
+        "SELECT COALESCE(SUM(delta_paise), 0) FROM ledger WHERE shop_id = ? AND customer_id = ?",
+        (ctx.shop_id, customer_id),
+    )[0]
+
+
+def customer_rows(ctx: Ctx, customer_id: int | None = None) -> list[dict]:
+    args = (ctx.shop_id,) if customer_id is None else (ctx.shop_id, customer_id)
+    where = "c.shop_id = ?" if customer_id is None else "c.shop_id = ? AND c.id = ?"
+    return [dict(row) for row in ctx.db.q(
+        "SELECT c.id, c.name, c.name_hi, COALESCE(SUM(l.delta_paise), 0) AS balance_paise,"
+        " MAX(l.created_at) AS last_activity FROM customers c LEFT JOIN ledger l"
+        " ON l.shop_id = c.shop_id AND l.customer_id = c.id"
+        f" WHERE {where} GROUP BY c.id ORDER BY c.id", args)]
+
+
+def customer_row(ctx: Ctx, customer_id: int) -> dict:
+    rows = customer_rows(ctx, customer_id)
+    if not rows:
+        raise MissingRecord("customer not found")
+    return rows[0]
+
+
+def history(ctx: Ctx, customer_id: int) -> list[dict]:
+    entries, running = [], 0
+    for row in ctx.db.q("SELECT * FROM ledger WHERE shop_id = ? AND customer_id = ? ORDER BY created_at, id",
+                        (ctx.shop_id, customer_id)):
+        running += row["delta_paise"]
+        entries.append(dict(row, running_balance_paise=running))
+    return list(reversed(entries))
+
+
+def period_totals(ctx: Ctx, start: str) -> dict:
+    return dict(ctx.db.one(
+        "SELECT COALESCE(SUM(CASE WHEN type = 'credit' THEN amount_paise END), 0) AS udhaar_given,"
+        " COALESCE(SUM(CASE WHEN type = 'payment' THEN amount_paise END), 0) AS collected"
+        " FROM ledger WHERE shop_id = ? AND reversed = 0 AND created_at >= ?", (ctx.shop_id, start)))
+
+
+def record(ctx: Ctx, customer_id: int, kind: str, amount_paise: int, note: str, bill_id: int | None = None,
+           at=None, *, reverses: int | None = None, delta: int | None = None,
+           pay_mode: str | None = None, notify: bool = True) -> int:
+    """Append an entry and notify features in the caller's transaction."""
+    customer(ctx, customer_id)
+    if type(amount_paise) is not int or amount_paise <= 0:
+        raise InvalidRecord("amount must be positive integer paise")
+    if kind == "credit" and pay_mode not in {None, "udhaar"}:
+        raise InvalidRecord("credit uses udhaar")
+    if kind == "payment" and pay_mode not in {None, "cash", "upi"}:
+        raise InvalidRecord("payment uses cash or UPI")
+    if kind not in {"credit", "payment", "reversal"}:
+        raise InvalidRecord("unknown ledger entry type")
+    pay_mode = pay_mode or {"credit": "udhaar", "payment": "cash"}.get(kind)
+    if delta is None:
+        delta = amount_paise if kind == "credit" else -amount_paise
+    entry_id = ctx.db.run(
+        "INSERT INTO ledger (shop_id, customer_id, type, amount_paise, delta_paise, pay_mode, bill_id,"
+        " note, reverses_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (ctx.shop_id, customer_id, kind, amount_paise, delta, pay_mode, bill_id, note, reverses, iso(at or ctx.now())),
+    )
+    event = {"credit": "credit_written", "payment": "payment_recorded"}.get(kind)
+    if notify and event:
+        ctx.shop.emit(event, customer_id=customer_id, amount_paise=amount_paise, pay_mode=pay_mode,
+                      bill_id=bill_id, ledger_id=entry_id)
+    return entry_id
+
+
+def reverse(ctx: Ctx, entry_id: int, note: str) -> None:
+    row = ctx.db.one("SELECT * FROM ledger WHERE shop_id = ? AND id = ?", (ctx.shop_id, entry_id))
+    if row is None or row["reversed"]:
+        return
+    record(ctx, row["customer_id"], "reversal", row["amount_paise"], note, row["bill_id"],
+           reverses=entry_id, delta=-row["delta_paise"], pay_mode=row["pay_mode"])
+    ctx.db.run("UPDATE ledger SET reversed = 1 WHERE shop_id = ? AND id = ?", (ctx.shop_id, entry_id))

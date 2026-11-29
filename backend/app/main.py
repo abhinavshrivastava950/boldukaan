@@ -8,21 +8,27 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from .api import router
+from .api_context import AppShop, bind_feature_shop, get_shop
 from .db import Database
 from .engine import Shop
 from .features import FEATURES
+from .services import InvalidRecord, MissingRecord
 
 FRONTEND = Path(os.environ.get("BOLDUKAAN_FRONTEND", Path(__file__).resolve().parents[2] / "frontend"))
 
 app = FastAPI(title="BolDukaan", version="0.1.0", docs_url="/api/docs", redoc_url=None)
 shop = Shop(Database())
+app.state.db = shop.db
+app.state.shop = AppShop(shop)
+SelectedShop = Annotated[Shop, Depends(get_shop)]
 
 
 class Command(BaseModel):
@@ -38,43 +44,43 @@ def health() -> dict:
 
 
 @app.get("/api/config")
-def config() -> dict:
-    return shop.config()
+def config(selected: SelectedShop) -> dict:
+    with selected.db.lock:
+        return selected.config()
 
 
 @app.get("/api/state")
-def state() -> dict:
-    with shop.db.lock:
-        return shop.state()
+def state(selected: SelectedShop) -> dict:
+    with selected.db.lock:
+        return selected.state()
 
 
 @app.post("/api/command")
-def command(cmd: Command) -> dict:
-    return shop.handle(cmd.text, cmd.source, cmd.id, cmd.language)
+def command(cmd: Command, selected: SelectedShop) -> dict:
+    return selected.handle(cmd.text, cmd.source, cmd.id, cmd.language)
 
 
-@app.post("/api/reset")
-def reset() -> dict:
-    shop.reset()
-    with shop.db.lock:
-        return shop.state()
+app.include_router(router)
 
 
-@app.get("/api/customers/{cid}")
-def customer(cid: int) -> dict:
-    with shop.db.lock:
-        detail = shop.customer_detail(cid)
-    if detail is None:
-        raise HTTPException(404, "customer not found")
-    return detail
+@app.exception_handler(InvalidRecord)
+async def invalid_record(request, exc):
+    return JSONResponse(status_code=422, content={"detail": str(exc)})
+
+
+@app.exception_handler(MissingRecord)
+async def missing_record(request, exc):
+    return JSONResponse(status_code=404, content={"detail": str(exc)})
 
 
 @app.middleware("http")
 async def fresh_screen_files(request, call_next):
-    """Always revalidate the screen files, so an update is never hidden by a browser cache."""
+    """Revalidate screen files so the browser picks up updates."""
     response = await call_next(request)
-    if not request.url.path.startswith("/api/"):
-        response.headers["Cache-Control"] = "no-cache"
+    if request.url.path.startswith("/api/"):
+        response.headers.setdefault("Cache-Control", "no-store")
+    else:
+        response.headers.setdefault("Cache-Control", "no-cache")
     return response
 
 
@@ -93,7 +99,7 @@ def index():
 
 for feature in FEATURES:
     if feature.router is not None:
-        app.include_router(feature.router, prefix=f"/api/{feature.name}")
+        app.include_router(feature.router, prefix=f"/api/{feature.name}", dependencies=[Depends(bind_feature_shop)])
 
 
 if FRONTEND.exists():

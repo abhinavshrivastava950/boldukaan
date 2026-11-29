@@ -1,0 +1,162 @@
+import json
+from http.cookies import SimpleCookie
+from types import SimpleNamespace
+
+import pytest
+from fastapi import HTTPException, Request
+
+from app import api
+from app.api_context import get_shop, require_khata
+from app.db import Database
+from app.engine import Shop
+from app.services import InvalidRecord, MissingRecord, shops
+
+
+class Counter:
+    def __init__(self, db):
+        self.app = SimpleNamespace(state=SimpleNamespace(db=db))
+        self.cookies = SimpleCookie()
+
+    def request(self):
+        cookie = "; ".join(f"{name}={value.value}" for name, value in self.cookies.items())
+        return Request({"type": "http", "scheme": "http", "path": "/", "headers": [(b"cookie", cookie.encode())],
+                        "app": self.app})
+
+    def selected(self):
+        return get_shop(self.request())
+
+    def accept(self, response):
+        for header in response.headers.getlist("set-cookie"):
+            self.cookies.load(header)
+        return json.loads(response.body)
+
+
+@pytest.fixture
+def counter():
+    db = Database(":memory:")
+    Shop(db)
+    yield Counter(db)
+    db.conn.close()
+
+
+def test_inventory_writes_are_scoped_replayable_and_reversible(counter):
+    demo = counter.selected()
+    assert api.add_shop(api.ShopInput(name="Test Shop", owner="Test Owner"), counter.request(), demo,
+                        key="shop").status_code == 201
+    response = api.add_shop(api.ShopInput(name="Test Shop", owner="Test Owner"), counter.request(), demo, key="shop")
+    created = counter.accept(response)
+    other = counter.selected()
+    assert other.shop_id == created["shop"]["id"] != demo.shop_id
+    assert api.add_shop(api.ShopInput(name="Test Shop", owner="Test Owner"), counter.request(), other,
+                        key="shop").body == response.body
+    assert len(api.list_shops(other)["shops"]) == 2
+    assert api.products(other) == {"products": []}
+    assert api.customers(other) == {"customers": []}
+    body = api.ProductInput(name="Sample", unit="piece", price_paise=1425, stock=2)
+    first = api.add_product(body, other, key="product")
+    assert first.body == api.add_product(body, other, key="product").body
+    product = json.loads(first.body)
+    movement = api.MovementInput(product_id=product["id"], type="stock_in", qty=3)
+    original = api.add_movement(movement, other, key="stock")
+    assert original.body == api.add_movement(movement, other, key="stock").body
+    assert other.product(product["id"])["stock"] == 5
+    with pytest.raises(MissingRecord):
+        api.add_movement(movement, demo)
+    with pytest.raises(InvalidRecord):
+        api.add_movement(api.MovementInput(product_id=product["id"], type="adjust", qty=-10), other)
+    other.handle("galat ho gaya")
+    assert other.product(product["id"])["stock"] == 2
+    rows = other.db.q("SELECT type, qty FROM stock_movements WHERE shop_id = ? AND product_id = ? ORDER BY id",
+                      (other.shop_id, product["id"]))
+    assert [tuple(row) for row in rows] == [("stock_in", 2), ("stock_in", 3), ("reversal", -3)]
+    assert api.dashboard(other)["product_count"] == 1
+
+
+def test_rest_credit_requires_readback_and_replays_only_one_write(counter):
+    shop = counter.selected()
+    cid = shop.customers()[0]["id"]
+    balance = shop.balance(cid)
+    body = api.CreditInput(customer_id=cid, type="payment", amount_paise=1575, pay_mode="upi")
+    pending = api.record_credit(body, shop, key="credit")
+    assert pending.status_code == 202
+    assert pending.body == api.record_credit(body, shop, key="credit").body
+    assert shop.balance(cid) == balance
+    data = json.loads(pending.body)
+    assert "₹15.75" in data["reply"]["text"]
+    confirm = api.CreditInput(confirmation_id=data["confirmation_id"])
+    applied = api.record_credit(confirm, shop, key="credit")
+    assert applied.status_code == 201
+    assert api.record_credit(confirm, shop, key="credit").body == applied.body
+    assert shop.balance(cid) == balance - 1575
+    with pytest.raises(HTTPException) as reused:
+        api.record_credit(confirm, shop)
+    assert reused.value.status_code == 410
+    assert api.customer(cid, shop)["entries"][0]["pay_mode"] == "upi"
+    shop.handle("galat ho gaya")
+    assert shop.balance(cid) == balance
+
+
+def test_shop_pin_protects_state_commands_and_the_original_replay(counter):
+    shop = counter.selected()
+    response = api.add_shop(api.ShopInput(name="Private Shop", owner="Test Owner"), counter.request(), shop)
+    counter.accept(response)
+    shop = counter.selected()
+    cid = shop.db.run("INSERT INTO customers (shop_id, name, name_hi, created_at) VALUES (?, 'Ramesh', 'रमेश', ?)",
+                      (shop.shop_id, "2026-11-01T09:00:00+05:30"))
+    shop.handle("Ramesh ko 200 udhaar likho")
+    shop.handle("haan")
+    shop.handle("Ramesh ka bill")
+    shop.handle("Ramesh ka kitna baaki hai", request_id="private-balance")
+    shop.handle("Ramesh ko 50 udhaar likho")
+    response = api.change_pin(api.PinInput(pin="3187"), counter.request(), shop)
+    assert counter.accept(response)["shop"]["pin_set"]
+    stored = shops.pin_hash(shop.db, shop.shop_id)
+    assert stored.startswith("pbkdf2_sha256$") and "3187" != stored
+
+    guest = Counter(shop.db)
+    guest.accept(api.use_shop(shop.shop_id, guest.request()))
+    locked = guest.selected()
+    state = locked.state()
+    assert state["shop"]["locked"] and state["pending"] is None
+    assert state["khata"] == {"locked": True, "customers": []}
+    assert state["bill"]["label"] == "Bill 1" and state["bill"]["customer_id"] is None
+    assert not locked.handle("Ramesh ka kitna baaki hai", request_id="private-balance")["ok"]
+    assert not locked.handle("haan")["ok"]
+    assert shop.balance(cid) == 20000
+    with pytest.raises(HTTPException) as denied:
+        require_khata(locked)
+    assert denied.value.status_code == 423
+    with pytest.raises(HTTPException) as incorrect:
+        api.unlock(api.PinInput(pin="1234"), guest.request(), locked)
+    assert incorrect.value.status_code == 403
+    guest.accept(api.unlock(api.PinInput(pin="3187"), guest.request(), locked))
+    assert not guest.selected().state()["shop"]["locked"]
+    assert guest.selected().handle("haan")["ok"]
+    assert shop.balance(cid) == 25000
+    counter.accept(api.change_pin(api.PinInput(pin=None), counter.request(), counter.selected()))
+    assert shops.pin_hash(shop.db, shop.shop_id) is None
+
+
+def test_open_bill_buttons_split_card_and_sales_by_day(counter):
+    shop = counter.selected()
+    first = shop.state()["bill"]["id"]
+    shop.handle("teen kilo aata")
+    opened = api.open_bill(shop, key="new bill button")
+    result = json.loads(opened.body)
+    assert result["bills"]["active"] != first and len(result["bills"]["list"]) == 2
+    assert api.open_bill(shop, key="new bill button").body == opened.body
+    assert json.loads(api.activate_bill(first, shop).body)["bill"]["id"] == first
+    result = shop.handle("sau cash baaki UPI")
+    assert result["card"] == {
+        "type": "bill.split", "bill_id": first, "total_paise": 13500,
+        "payments": [{"mode": "cash", "amount_paise": 10000}, {"mode": "upi", "amount_paise": 3500}],
+    }
+    shop.handle("haan")
+    today = api.sales_summary(shop, days=7)["days"]
+    assert len(today) == 7
+    assert today[-1]["upi_paise"] == 3500
+    assert today == sorted(today, key=lambda entry: entry["date"])
+    assert any(row["bills"] == 0 for row in today)
+    history = api.bills(shop, limit=1)["bills"]
+    assert history[0]["total_paise"] == 13500
+    assert [payment["mode"] for payment in history[0]["payments"]] == ["cash", "upi"]
