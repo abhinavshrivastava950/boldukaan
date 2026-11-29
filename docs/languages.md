@@ -6,8 +6,11 @@ The eight regional packs accept native script, Roman spellings and mixed
 transcripts. They cover quantities from zero to one hundred, hundreds and
 thousands, half and quarter, grocery units and common grocery names. Counter
 phrases cover adding and removing items, prices, khata, repayments, reminders,
-today's sales, confirmation and undo. Odia script and digits can be
-transliterated, with Odia counter vocabulary outside the current coverage.
+today's sales, confirmation and undo. Regional navigation can open Khata,
+Stock, Galla, Suppliers, UPI, Online and Settings or return to the Counter.
+For example, “ಖಾತೆ ತೋರಿಸಿ” (*khaate torisi*) opens Khata. Odia script and
+digits can be transliterated, with Odia counter vocabulary outside the
+current coverage.
 
 The command API accepts optional locale codes such as `kn-IN`. When the
 transcript carries enough script or wording evidence, it works without a
@@ -17,18 +20,19 @@ recognition and the range of regional accents require separate testing.
 
 | Transcript set | Understood exactly |
 |---|---:|
-| Hindi, Hinglish and English combined | 116/116 (100%) |
-| Kannada | 37/37 (100%) |
-| Tamil | 37/37 (100%) |
-| Telugu | 37/37 (100%) |
-| Marathi | 37/37 (100%) |
-| Bengali | 37/37 (100%) |
-| Gujarati | 37/37 (100%) |
-| Punjabi | 37/37 (100%) |
-| Malayalam | 37/37 (100%) |
+| Hindi, Hinglish and English combined | 133/133 (100%) |
+| Kannada | 53/53 (100%) |
+| Tamil | 53/53 (100%) |
+| Telugu | 53/53 (100%) |
+| Marathi | 53/53 (100%) |
+| Bengali | 53/53 (100%) |
+| Gujarati | 53/53 (100%) |
+| Punjabi | 53/53 (100%) |
+| Malayalam | 53/53 (100%) |
 
 Run these commands from `backend/`. Both suites exercise automatic language
-detection.
+detection. The 424 regional phrases include 128 navigation cases, with a
+native-script and Roman or mixed-script example for each screen in every pack.
 
 ```text
 python -m app.eval

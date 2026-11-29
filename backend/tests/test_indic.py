@@ -108,3 +108,16 @@ def test_navigation_rewrite_accepts_mixed_scripts_and_word_orders(phrase, comman
 ])
 def test_navigation_rewrite_leaves_longer_workflows_to_the_parser(phrase):
     assert rewrite_navigation(phrase) is None
+
+
+def test_regional_navigation_preserves_a_pending_confirmation():
+    shop = Shop(Database(":memory:"))
+    credit = shop.handle("Ramesh ko 200 udhaar likho")
+    moved = shop.handle("ಖಾತೆ ತೋರಿಸಿ")
+    assert moved["intent"] == "nav.khata"
+    assert moved["reply"]["navigate"] == "khata"
+    assert moved["state"]["pending"] == credit["state"]["pending"]
+    assert shop.handle("ಹೌದು")["status"] == "done"
+    named = shop.handle("Ramesh ka khata dikhao")
+    assert named["intent"] == "balance_query"
+    assert "navigate" not in named["reply"]
