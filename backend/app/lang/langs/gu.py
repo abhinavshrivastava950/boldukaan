@@ -15,6 +15,7 @@ NUMBERS = cardinals("""
 """)
 
 WORDS = {
+    "please": "કૃપા કરીને|krupa karine|જોઈએ|joie|joiye|લઈ લો|lai lo|આપશો|aapsho",
     "daam": "ભાવ|bhaav|કિંમત|kimat",
     "sau": "એકસો|ekso", "hazaar": "હજાર|hajaar|hajar", "0.5": "અડધું|અડધો|અડધી|adadhu|adadho|adadhi",
     "2 sau": "બસો|baso", "3 sau": "ત્રણસો|transo", "4 sau": "ચારસો|chaarso",
