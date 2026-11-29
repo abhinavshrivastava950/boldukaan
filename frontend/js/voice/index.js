@@ -148,6 +148,8 @@ export function mountVoice(ctx, {
     controls.review.hidden = !previewField;
     controls.preview.textContent = previewField?.value.trim() ?? '';
     const command = previewField === inlineField() || previewField === controls.draft;
+    controls['review-hint'].textContent = command && !(flowEnabled && autoSend)
+      ? 'Waiting for Run command or Enter.' : 'Check what we heard.';
     controls.use.hidden = !command;
     controls.use.disabled = sending;
   }
@@ -176,6 +178,7 @@ export function mountVoice(ctx, {
   }
 
   const dictation = watchDictation({
+    allowField: () => !ctx.suspended?.(),
     shouldAutoSend: () => flowEnabled && autoSend,
     onUpdate(field, fromFlow, { settled = false } = {}) {
       if (!fromFlow) {
@@ -189,7 +192,8 @@ export function mountVoice(ctx, {
         render();
         return;
       }
-      if (flowEnabled && autoSend && previewField === field && (field === inlineField() || field === controls.draft)) {
+      if (!ctx.suspended?.() && flowEnabled && autoSend && previewField === field
+        && (field === inlineField() || field === controls.draft)) {
         void send(field.value.trim(), 'flow', field);
       }
     },
@@ -243,7 +247,7 @@ export function mountVoice(ctx, {
     } else if (voice.active) {
       voice.stop();
     } else {
-      start(textField(document.activeElement));
+      start();
     }
   }
 
@@ -279,6 +283,7 @@ export function mountVoice(ctx, {
   };
 
   document.addEventListener('keydown', (event) => {
+    if (ctx.suspended?.()) return;
     if (event.key === 'Escape' && !controls.bubble.hidden && !event.target.closest?.('#reply-sheet')) {
       event.preventDefault();
       stop();
@@ -367,17 +372,18 @@ export function mountVoice(ctx, {
     event.preventDefault();
     void send(controls.draft.value.trim(), dictation.source(controls.draft), controls.draft);
   });
-  controls.intro.hidden = readPreference('boldukaan.voice.intro', '0') === '1';
-  controls.dismiss.addEventListener('click', () => {
+  function dismissIntro() {
     controls.intro.hidden = true;
     savePreference('boldukaan.voice.intro', '1');
-  });
+  }
+  controls.intro.hidden = readPreference('boldukaan.voice.intro', '0') === '1';
+  controls.dismiss.addEventListener('click', dismissIntro);
 
   setLanguages();
   render();
 
   return {
-    toggle, abort: stop, pause, speaker, setLanguages, setLanguage,
+    toggle, abort: stop, pause, speaker, setLanguages, setLanguage, dismissIntro,
     onIdle: scheduleListening,
     sourceFor: dictation.source,
     clearDraft(field) {

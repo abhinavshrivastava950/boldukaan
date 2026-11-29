@@ -1,6 +1,6 @@
 const android = navigator.userAgentData?.platform === 'Android' || /Android/i.test(navigator.userAgent);
 export const browserMicHint = 'Tap the mic or hold Ctrl + Space.';
-export const flowReviewHint = 'In Wispr Flow mode, dictate into the command field, then review and run.';
+export const flowReviewHint = 'Wispr Flow text waits for Run command or Enter.';
 export const flowShortcut = android
   ? 'Tap the Flow bubble to dictate with Wispr Flow.'
   : /Mac/i.test(navigator.userAgentData?.platform ?? navigator.platform)
@@ -31,7 +31,7 @@ export function createVoicePanel(settingsRoot, bubbleRoot) {
       <p class="voice-bubble-transcript" data-voice="transcript" hidden></p>
       <div class="voice-review" data-voice="review" hidden>
         <span class="pill voice-flow-chip">Wispr Flow dictation</span>
-        <p>Check what we heard</p>
+        <p data-voice="review-hint">Check what we heard</p>
         <p class="voice-bubble-transcript" data-voice="preview"></p>
         <button type="button" class="btn btn--primary" data-voice="use">Run command</button>
         <button type="button" class="btn" data-voice="edit">Edit</button>
