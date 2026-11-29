@@ -6,7 +6,7 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable
 import csv
 from dataclasses import asdict, dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from difflib import SequenceMatcher
 from io import BytesIO, StringIO
 import hashlib
@@ -25,12 +25,12 @@ import segno
 from starlette.concurrency import run_in_threadpool
 
 from . import Ctx, Feature, Utterance
-from ..db import iso
+from ..db import IST, iso
 from ..fmt import money, money_say
 from ..lang.normalize import canonical, tokenize
 from ..lang.numbers import read_number
 from ..lang.parse import Matcher, Parse
-from ..services import credit
+from ..services import credit, sales
 
 if TYPE_CHECKING:
     from ..engine import Reply
@@ -249,7 +249,6 @@ def find_payment_targets(
     return PaymentTargets(tuple(sorted(customer_ids)), bill_ids)
 
 
-_IST = timezone(timedelta(hours=5, minutes=30))
 _STATEMENT_COLUMNS = {
     "timestamp": {"timestamp", "transaction date", "transaction time", "date", "date time"},
     "amount": {"amount", "amount inr", "credit amount", "transaction amount"},
@@ -258,7 +257,7 @@ _STATEMENT_COLUMNS = {
 
 
 def _as_aware(timestamp: datetime) -> datetime:
-    return timestamp if timestamp.utcoffset() is not None else timestamp.replace(tzinfo=_IST)
+    return timestamp if timestamp.utcoffset() is not None else timestamp.replace(tzinfo=IST)
 
 
 def parse_statement_csv(content: str) -> list[StatementEntry]:
@@ -409,39 +408,109 @@ _ACTIVE_BULK = """
 """
 
 
-def daily_upi_totals(ctx: Ctx, day: date) -> dict[str, int]:
-    """Gross recorded receipts and their khata/unassigned components for one IST day."""
-    start, end = (iso(datetime.combine(d, datetime.min.time(), _IST)) for d in (day, day + timedelta(days=1)))
-    rows = ctx.db.q(f"""
-        WITH bulk AS ({_ACTIVE_BULK}), daily(kind, amount) AS (
-            SELECT CASE WHEN EXISTS (
-                SELECT 1 FROM upi_inbox_matches m JOIN ledger l ON l.shop_id = m.shop_id AND l.id = m.ledger_id
-                WHERE m.shop_id = :shop AND m.inbox_id = r.inbox_id AND l.reversed = 0
-            ) THEN 'khata' WHEN EXISTS (
-                SELECT 1 FROM upi_inbox_matches m JOIN bills b ON b.shop_id = m.shop_id AND b.id = m.bill_id
-                WHERE m.shop_id = :shop AND m.inbox_id = r.inbox_id AND b.status = 'closed'
-            ) THEN 'bill' ELSE 'unassigned' END, r.amount_paise
-            FROM bulk r WHERE r.created_at >= :start AND r.created_at < :end
-            UNION ALL
-            SELECT 'khata', l.amount_paise FROM ledger l
-            WHERE l.shop_id = :shop AND l.created_at >= :start AND l.created_at < :end
-                AND l.type = 'payment' AND l.pay_mode = 'upi' AND l.reversed = 0
-                AND NOT EXISTS (SELECT 1 FROM upi_inbox_matches m JOIN bulk r ON r.inbox_id = m.inbox_id
-                                WHERE m.shop_id = l.shop_id AND m.ledger_id = l.id)
-            UNION ALL
-            SELECT 'bill', p.amount_paise FROM bill_payments p
-            JOIN bills b ON b.shop_id = p.shop_id AND b.id = p.bill_id
-            WHERE p.shop_id = :shop AND b.created_at >= :start AND b.created_at < :end
-                AND p.mode = 'upi' AND b.status = 'closed'
-                AND NOT EXISTS (SELECT 1 FROM upi_inbox_matches m JOIN bulk r ON r.inbox_id = m.inbox_id
-                                WHERE m.shop_id = p.shop_id AND m.bill_id = b.id)
-        ) SELECT kind, amount FROM daily
-    """, {"shop": ctx.shop_id, "start": start, "end": end})
+def received_entries(ctx: Ctx, start: datetime, end: datetime, *,
+                     classified_at: datetime | None = None) -> list[dict]:
+    """Trace UPI received within an inclusive IST range, classified as of the cutoff.
+
+    A bank notification sets the receipt date even if it is matched on a later day.
+    Use the namespaced receipt_id when combining multiple sources.
+    """
+    start, end = _as_aware(start), _as_aware(end)
+    cutoff = max(end, _as_aware(classified_at)) if classified_at else end
+    first, last, as_of = iso(start), iso(end), iso(cutoff)
+    args = {"shop": ctx.shop_id, "cutoff": as_of}
+    inbox = ctx.db.q("""
+        WITH bulk AS (
+            SELECT r.inbox_id, MIN(CASE WHEN u.batch_id IS NULL THEN r.created_at END) AS accepted_at
+            FROM upi_bulk_receipts r LEFT JOIN upi_bulk_reversals u
+                ON u.shop_id = r.shop_id AND u.batch_id = r.batch_id AND u.created_at <= :cutoff
+            WHERE r.shop_id = :shop AND r.created_at <= :cutoff GROUP BY r.inbox_id
+        )
+        SELECT i.*, COALESCE(bulk.accepted_at, i.created_at) AS received_at FROM upi_inbox i
+        LEFT JOIN bulk ON bulk.inbox_id = i.id
+        WHERE i.shop_id = :shop AND i.created_at <= :cutoff
+          AND (bulk.inbox_id IS NULL OR bulk.accepted_at IS NOT NULL)
+        ORDER BY received_at, i.id
+    """, args)
+    ledger = {row["id"]: row for row in credit.payment_entries(
+        ctx.db, ctx.shop_id, datetime.min.replace(tzinfo=IST), cutoff, pay_mode="upi",
+    )}
+    bills = {row["id"]: row for row in sales.payment_entries(
+        ctx.db, ctx.shop_id, datetime.min.replace(tzinfo=IST), cutoff, pay_mode="upi",
+    )}
+    by_bill = defaultdict(list)
+    by_ref = defaultdict(list)
+    for row in bills.values():
+        by_bill[row["bill_id"]].append(row)
+        if row["ref"]:
+            by_ref[(row["ref"].upper(), row["amount_paise"])].append(("bill_payment", row))
+    for row in ledger.values():
+        if row["ref"]:
+            by_ref[(row["ref"].upper(), row["amount_paise"])].append(("ledger", row))
+    links = defaultdict(list)
+    for row in ctx.db.q("SELECT inbox_id, bill_id, ledger_id FROM upi_inbox_matches WHERE shop_id = :shop ORDER BY id", args):
+        if row["ledger_id"] in ledger:
+            links[row["inbox_id"]].append(("ledger", ledger[row["ledger_id"]]))
+        for payment in by_bill[row["bill_id"]]:
+            links[row["inbox_id"]].append(("bill_payment", payment))
+
+    used = set()
+    receipts = []
+
+    def trace(source, entry, at, reference, match=None):
+        kind, booked = match or (None, {})
+        return {
+            "id": entry["id"], "receipt_id": f"{source}:{entry['id']}", "source": source,
+            "reference": reference, "ref": reference, "created_at": at, "amount_paise": entry["amount_paise"],
+            "matched": "khata" if kind == "ledger" else "bill" if kind == "bill_payment" else "unassigned",
+            "bill_id": booked.get("bill_id") if kind == "bill_payment" else None,
+            "ledger_id": booked.get("id") if kind == "ledger" else None,
+            "customer_id": booked.get("customer_id"), "matched_at": booked.get("created_at"),
+        }
+
+    for row in inbox:
+        reference = row["reference"]
+        candidates = links[row["id"]] or by_ref[((reference or "").upper(), row["amount_paise"])]
+        if len(candidates) > 1:
+            candidates = [pair for pair in candidates
+                          if pair[1]["amount_paise"] == row["amount_paise"]
+                          and (pair[1]["ref"] or "").upper() == (reference or "").upper()]
+        match = candidates[0] if len(candidates) == 1 else None
+        if match:
+            key = (match[0], match[1]["id"])
+            if key in used:
+                match = None
+            else:
+                used.add(key)
+        if first <= row["received_at"] <= last:
+            receipts.append(trace("upi_inbox", row, row["received_at"], reference, match))
+    for source, records in (("bill_payment", bills), ("ledger", ledger)):
+        for row in records.values():
+            if (source, row["id"]) not in used and first <= row["created_at"] <= last:
+                receipts.append(trace(source, row, row["created_at"], row["ref"], (source, row)))
+    return sorted(receipts, key=lambda row: (row["created_at"], row["source"], row["id"]))
+
+
+def daily_upi_entries(ctx: Ctx, start: datetime, end: datetime, *,
+                      classified_at: datetime | None = None) -> list[dict]:
+    return received_entries(ctx, start, end, classified_at=classified_at)
+
+
+def upi_totals(ctx: Ctx, start: datetime, end: datetime, *,
+               classified_at: datetime | None = None) -> dict[str, int]:
     counts = Counter()
-    for row in rows:
-        counts[row["kind"]] += row["amount"]
+    for row in received_entries(ctx, start, end, classified_at=classified_at):
+        counts[row["matched"]] += row["amount_paise"]
     return {"received_paise": sum(counts.values()), "khata_paise": counts["khata"],
             "unassigned_paise": counts["unassigned"]}
+
+
+def daily_upi_totals(ctx: Ctx, day: date) -> dict[str, int]:
+    """Gross recorded receipts and their khata/unassigned components for one IST day."""
+    start = datetime.combine(day, datetime.min.time(), IST)
+    end = start + timedelta(days=1, seconds=-1)
+    now = ctx.now()
+    return upi_totals(ctx, start, min(end, now), classified_at=now)
 
 
 def _known_bulk_refs(ctx: Ctx) -> set[str]:
@@ -451,7 +520,11 @@ def _known_bulk_refs(ctx: Ctx) -> set[str]:
         UNION
         SELECT UPPER(p.ref) FROM bill_payments p JOIN bills b ON b.shop_id = p.shop_id AND b.id = p.bill_id
             WHERE p.shop_id = :shop AND p.mode = 'upi' AND p.ref IS NOT NULL AND b.status = 'closed'
-        UNION SELECT reference FROM ({_ACTIVE_BULK}) WHERE reference IS NOT NULL
+        UNION SELECT UPPER(i.reference) FROM upi_inbox i WHERE i.shop_id = :shop AND i.reference IS NOT NULL
+            AND (
+                NOT EXISTS (SELECT 1 FROM upi_bulk_receipts r WHERE r.shop_id = i.shop_id AND r.inbox_id = i.id)
+                OR i.id IN (SELECT inbox_id FROM ({_ACTIVE_BULK}))
+            )
     """, {"shop": ctx.shop_id})}
 
 

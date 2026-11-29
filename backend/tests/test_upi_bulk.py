@@ -2,7 +2,8 @@ from datetime import timedelta
 
 from app.db import Database
 from app.engine import Shop
-from app.features.upi import _parse_bulk, _stage_bulk, daily_upi_totals
+from app.features.galla import sales_estimate
+from app.features.upi import _parse_bulk, _stage_bulk, daily_upi_entries, daily_upi_totals, received_entries, upi_totals
 
 
 def review(shop, text, key=None):
@@ -75,3 +76,30 @@ def test_bulk_rechecks_matches_after_review_and_allows_cancel():
     assert refreshed["status"] == "asked" and len(refreshed["card"]["rows"]) == 1
     shop.handle("nahi")
     assert not shop.db.q("SELECT * FROM upi_bulk_receipts")
+
+
+def test_single_and_bulk_receipts_share_range_trace_and_galla_totals():
+    shop = Shop(Database(":memory:"))
+    ramesh = next(c["id"] for c in shop.customers() if c["name"] == "Ramesh Kumar")
+    single = "You received ₹80. UPI Ref: DEMO0100"
+    assert shop.handle(single)["status"] == "done"
+    review_result = review(shop, single + "\nYou received ₹20 from Ramesh Kumar. UPI Ref: DEMO0101")
+    assert review_result["card"]["duplicates"] == 1
+    assert shop.handle("haan")["status"] == "done"
+    shop.record_confirmed_payment(ramesh, 3000, "upi", "Demo", ref="DEMO0102")
+
+    end = shop.ctx.now()
+    start = end.replace(hour=0, minute=0, second=0, microsecond=0)
+    entries = received_entries(shop.ctx, start, end)
+    assert entries == daily_upi_entries(shop.ctx, start, end)
+    assert len({entry["receipt_id"] for entry in entries}) == 3
+    matches = {row["ref"]: row for row in entries}
+    assert matches["DEMO0100"]["matched"] == "unassigned"
+    assert matches["DEMO0101"]["source"] == "upi_inbox" and matches["DEMO0101"]["ledger_id"]
+    assert matches["DEMO0102"]["source"] == "ledger" and matches["DEMO0102"]["ledger_id"]
+    expected = {"received_paise": 13000, "khata_paise": 5000, "unassigned_paise": 8000}
+    assert upi_totals(shop.ctx, start, end) == shop.state()["features"]["upi"]["today"] == expected
+    estimate = sales_estimate(shop.db, shop.shop_id, end)
+    assert estimate["lines"]["upi_received"]["entries"] == entries
+    assert estimate["lines"]["upi_received"]["amount_paise"] == expected["received_paise"]
+    assert estimate["upi_paise"] == 8000

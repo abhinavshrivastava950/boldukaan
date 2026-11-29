@@ -114,6 +114,8 @@ def test_public_origin_rejects_non_origin_values(value):
 def test_public_links_ignore_host_and_fall_back_to_relative_paths(online, monkeypatch):
     shop, request = online
     assert shop.handle("दुकान का लिंक दो।")["card"]["url"] == "https://dukaan.example/dukaan/demo"
+    assert shop.handle("दुकान का लिंक दो", source="voice", language="hi-IN")["intent"] == "online.share"
+    assert shop.handle("दुकान का लि\u200bंक दो", source="voice", language="hi-IN")["intent"] == "online.share"
     monkeypatch.delenv("PUBLIC_ORIGIN")
     result = shop.handle("दुकान ऑनलाइन करो")
     assert result["card"]["url"] == "/dukaan/demo"
