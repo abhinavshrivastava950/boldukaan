@@ -142,6 +142,11 @@ def test_no_bill_close_traces_cash_and_upi_and_rolls_up_the_week(db, monkeypatch
         "counted": 420000, "opening": 50000, "payouts": 50000,
         "cash_repayments": 10000, "upi_received": 220000, "upi_repayments": 50000,
     }
+    assert shop.state()["features"]["upi"]["today"] == {
+        "received_paise": lines["upi_received"]["amount_paise"],
+        "khata_paise": lines["upi_repayments"]["amount_paise"],
+        "unassigned_paise": 170000,
+    }
     assert lines["counted"]["entries"][0]["id"] == saved["latest_count"]["id"]
     assert {row["source"] for row in lines["payouts"]["entries"]} == {"expense", "drawer"}
     assert {row["reference"] for row in lines["upi_received"]["entries"] if row["source"] == "upi_inbox"} == {

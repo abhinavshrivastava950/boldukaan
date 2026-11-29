@@ -9,6 +9,7 @@ import re
 from secrets import token_urlsafe
 from typing import TYPE_CHECKING
 from urllib.parse import quote, urlencode, urlsplit
+from unicodedata import normalize
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -218,7 +219,8 @@ class OnlineFeature(Feature):
     router = _api
 
     def detect(self, u: Utterance) -> Parse | None:
-        spoken = " ".join(u.text.casefold().strip(" .!।?").split())
+        raw = normalize("NFC", u.text).translate(dict.fromkeys(map(ord, "\u200b\u200c\u200d\ufeff")))
+        spoken = " ".join(raw.casefold().strip(" .!।॥?").split())
         if (canonical(u.text) in {"dukaan online karo", "dukan online karo", "dukaan ka link do", "dukan ka link do"}
                 or spoken in {"दुकान ऑनलाइन करो", "दुकान का लिंक दो", "दुकान online करो"}):
             return Parse("online.share", 1, u.text, extra={"strong": True})

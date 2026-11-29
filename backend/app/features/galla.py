@@ -10,6 +10,7 @@ from ..lang.normalize import tokenize
 from ..services import credit, sales
 from . import Feature
 from .expenses import expense_entries, has_phrase, spoken_amount
+from .upi import daily_upi_entries
 
 
 SCHEMA = """
@@ -68,68 +69,14 @@ def repayments(db, shop_id, start, end):
     return credit.payment_entries(db, shop_id, start, end)
 
 
-def _inbox_records(db, shop_id, cutoff):
-    # Bulk review stores separate acceptance and reversal rows. Single receipts need no bulk batch.
-    has_bulk = db.one("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'upi_bulk_receipts'")
-    bulk_join, accepted, received_at = "", "", "i.created_at"
-    if has_bulk:
-        bulk_join = """LEFT JOIN (
-            SELECT r.inbox_id, MIN(CASE WHEN u.batch_id IS NULL THEN r.created_at END) AS accepted_at
-            FROM upi_bulk_receipts r LEFT JOIN upi_bulk_reversals u
-                ON u.shop_id = r.shop_id AND u.batch_id = r.batch_id AND u.created_at <= :cutoff
-            WHERE r.shop_id = :shop AND r.created_at <= :cutoff GROUP BY r.inbox_id
-        ) bulk ON bulk.inbox_id = i.id"""
-        accepted = "AND (bulk.inbox_id IS NULL OR bulk.accepted_at IS NOT NULL)"
-        received_at = "COALESCE(bulk.accepted_at, i.created_at)"
-    return db.q(f"""
-        SELECT i.id, i.amount_paise, i.reference, {received_at} AS created_at, m.bill_id, m.ledger_id
-        FROM upi_inbox i {bulk_join}
-        LEFT JOIN upi_inbox_matches m ON m.shop_id = i.shop_id AND m.inbox_id = i.id
-        WHERE i.shop_id = :shop AND i.created_at <= :cutoff {accepted}
-        ORDER BY created_at, i.id
-    """, {"shop": shop_id, "cutoff": iso(cutoff)})
-
-
 def _upi_inputs(db, shop_id, start, end, classified_at):
-    """Use bank notifications and book entries once, with khata kept separate."""
-    start_iso, end_iso = iso(start), iso(end)
-    links = _inbox_records(db, shop_id, classified_at)
-    inbox = {row["id"]: {"id": row["id"], "source": "upi_inbox", "amount_paise": row["amount_paise"],
-                         "reference": row["reference"], "created_at": row["created_at"]}
-             for row in links if start_iso <= row["created_at"] <= end_iso}
-    receipts = list(inbox.values())
-    # A linked inbox receipt already includes the UPI part of a bill or a khata payment.
-    # The reference also catches imports from before inbox matching was available.
-    by_bill = {row["bill_id"]: row["id"] for row in links if row["bill_id"] is not None}
-    by_ledger = {row["ledger_id"]: row["id"] for row in links if row["ledger_id"] is not None}
-    by_ref = {row["reference"].upper(): row["id"] for row in links if row["reference"]}
-    for payment in sale_payments(db, shop_id, start, end):
-        if (payment["mode"] == "upi" and payment["bill_id"] not in by_bill
-                and (payment["ref"] or "").upper() not in by_ref):
-            receipts.append(dict(payment, source="bill_payment"))
-    payments = db.q("""SELECT l.* FROM ledger l
-        WHERE l.shop_id = ? AND l.type = 'payment' AND l.pay_mode = 'upi' AND l.created_at <= ?
-        AND (l.created_at BETWEEN ? AND ? OR EXISTS (
-            SELECT 1 FROM upi_inbox i LEFT JOIN upi_inbox_matches m
-                ON m.shop_id = i.shop_id AND m.inbox_id = i.id
-            WHERE i.shop_id = l.shop_id AND i.created_at BETWEEN ? AND ?
-            AND (m.ledger_id = l.id OR i.reference = UPPER(l.ref))
-        ))
-        AND NOT EXISTS (SELECT 1 FROM ledger r
-            WHERE r.shop_id = l.shop_id AND r.reverses_id = l.id AND r.created_at <= ?)
-        ORDER BY l.created_at, l.id
-    """, (shop_id, iso(classified_at), iso(start), iso(end), iso(start), iso(end), iso(classified_at)))
-    collected = []
-    for payment in payments:
-        inbox_id = by_ledger.get(payment["id"]) or by_ref.get((payment["ref"] or "").upper())
-        entry = dict(payment, source="ledger", inbox_id=inbox_id)
-        if not inbox_id and start_iso <= payment["created_at"] <= end_iso:
-            receipts.append(entry)
-        elif inbox_id not in inbox:
-            # Its cash arrival belongs to a different day from this khata posting.
-            continue
-        collected.append(entry)
-    return receipts, collected
+    from ..engine import Shop
+
+    receipts = daily_upi_entries(Shop(db, shop_id).ctx, start, end, classified_at=classified_at)
+    repayments = [dict(row, id=row["ledger_id"], source="ledger", created_at=row["matched_at"],
+                       inbox_id=row["id"] if row["source"] == "upi_inbox" else None)
+                  for row in receipts if row["ledger_id"] is not None]
+    return receipts, repayments
 
 
 def sales_estimate(db, shop_id, at, *, drawer=None, count=None, classified_at=None):

@@ -6,7 +6,7 @@ from app.db import Database
 from app.engine import Shop
 from app.eval import run
 from app.lang.indic import romanize
-from app.lang.langs import PACKS, rewrite
+from app.lang.langs import PACKS, rewrite, rewrite_navigation
 from app.lang.normalize import tokenize
 from app.lang.numbers import read_number
 
@@ -83,3 +83,28 @@ def test_roman_hint_resolves_a_short_ambiguous_quantity():
     assert rewrite("be", "gu-IN") == "2"
     assert rewrite("be") == "be"
     assert rewrite("Maggi do") == "Maggi do"
+
+
+@pytest.mark.parametrize(("phrase", "command"), [
+    ("show ಖಾತೆ?", "khata dikhao"),
+    ("thiranga இருப்பு", "stock dikhao"),
+    ("UPI చూపండి", "UPI dikhao"),
+    ("सेटिंग्ज", "settings"),
+    ("পিছনে যান।", "home"),
+    ("ખોલો રોકડ પેટી", "galla kholo"),
+    ("ਸਪਲਾਇਰ show", "supplier dikhao"),
+    ("ഓൺലൈൻ തുറക്കൂ!", "dukaan online"),
+])
+def test_navigation_rewrite_accepts_mixed_scripts_and_word_orders(phrase, command):
+    assert rewrite_navigation(phrase) == command
+
+
+@pytest.mark.parametrize("phrase", [
+    "Ramesh ka khata dikhao",
+    "dukaan online karo",
+    "UPI se aa gaye",
+    "stock dikhao 2",
+    "stock iruppu thiranga",
+])
+def test_navigation_rewrite_leaves_longer_workflows_to_the_parser(phrase):
+    assert rewrite_navigation(phrase) is None
