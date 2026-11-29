@@ -435,3 +435,69 @@ onlain kaanikkoo	nav.online					ml
 kramikaranangal thurakkoo	nav.settings					ml
 തിരിച്ചു പോകൂ	nav.counter					ml
 thirichu pokoo	nav.counter					ml
+
+# Counter, requests, bills and activity screens
+ಕೌಂಟರ್ ತೆರೆಯಿರಿ	nav.counter					kn
+kauntar tereyiri	nav.counter					kn
+ಬೇಡಿಕೆಗಳು ತೋರಿಸಿ	nav.requests					kn
+bedikegalu torisi	nav.requests					kn
+ಬಿಲ್‌ಗಳ ಪಟ್ಟಿ ತೆರೆಯಿರಿ	nav.bills					kn
+billgala patti tereyiri	nav.bills					kn
+ಚಟುವಟಿಕೆ ತೋರಿಸಿ	nav.activity					kn
+chatuvatike torisi	nav.activity					kn
+கவுண்டர் திறக்கவும்	nav.counter					ta
+kavuntar thirakkavum	nav.counter					ta
+கோரிக்கைகள் காட்டுங்க	nav.requests					ta
+korikkaigal kaattunga	nav.requests					ta
+பில்கள் திறங்க	nav.bills					ta
+bilgal thiranga	nav.bills					ta
+செயல்பாடுகள் காட்டுங்கள்	nav.activity					ta
+seyalpaadugal kaattungal	nav.activity					ta
+కౌంటర్ తెరవండి	nav.counter					te
+kauntar teravandi	nav.counter					te
+అభ్యర్థనలు చూపించండి	nav.requests					te
+abhyarthanalu choopinchandi	nav.requests					te
+బిల్లులు తెరవండి	nav.bills					te
+billulu teravandi	nav.bills					te
+కార్యకలాపాలు చూపండి	nav.activity					te
+karyakalapalu choopandi	nav.activity					te
+काउंटर उघडा	nav.counter					mr
+kaauntar ughada	nav.counter					mr
+मागण्या दाखवा	nav.requests					mr
+maaganya dakhva	nav.requests					mr
+बिलांची यादी उघडा	nav.bills					mr
+bilanchi yaadi ughada	nav.bills					mr
+हालचाली दाखवा	nav.activity					mr
+haalchaali dakhva	nav.activity					mr
+কাউন্টার খুলুন	nav.counter					bn
+kauntar khulun	nav.counter					bn
+অনুরোধ দেখান	nav.requests					bn
+onurodh dekhan	nav.requests					bn
+বিলের তালিকা খুলুন	nav.bills					bn
+biler talika khulun	nav.bills					bn
+কার্যকলাপ দেখান	nav.activity					bn
+karjokolap dekhan	nav.activity					bn
+કાઉન્ટર ખોલો	nav.counter					gu
+kauntar kholo	nav.counter					gu
+વિનંતીઓ બતાવો	nav.requests					gu
+vinantio bataavo	nav.requests					gu
+બિલની યાદી ખોલો	nav.bills					gu
+bilni yaadi kholo	nav.bills					gu
+પ્રવૃત્તિઓ બતાવો	nav.activity					gu
+pravruttio bataavo	nav.activity					gu
+ਕਾਊਂਟਰ ਖੋਲ੍ਹੋ	nav.counter					pa
+kauntar kholho	nav.counter					pa
+ਬੇਨਤੀਆਂ ਦਿਖਾਓ	nav.requests					pa
+benatian dikhao	nav.requests					pa
+ਬਿੱਲਾਂ ਦੀ ਸੂਚੀ ਖੋਲ੍ਹੋ	nav.bills					pa
+billan di soochi kholho	nav.bills					pa
+ਸਰਗਰਮੀਆਂ ਵਿਖਾਓ	nav.activity					pa
+sargarmian vikhao	nav.activity					pa
+കൗണ്ടർ തുറക്കൂ	nav.counter					ml
+kauntar thurakkoo	nav.counter					ml
+അഭ്യർത്ഥനകൾ കാണിക്കൂ	nav.requests					ml
+abhyarthanakal kaanikkoo	nav.requests					ml
+ബില്ലുകൾ തുറക്കൂ	nav.bills					ml
+billukal thurakkoo	nav.bills					ml
+പ്രവർത്തനങ്ങൾ കാണിക്കൂ	nav.activity					ml
+pravarthanangal kaanikkoo	nav.activity					ml

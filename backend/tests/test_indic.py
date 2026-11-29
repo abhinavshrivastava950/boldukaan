@@ -86,13 +86,13 @@ def test_roman_hint_resolves_a_short_ambiguous_quantity():
 
 
 @pytest.mark.parametrize(("phrase", "command"), [
-    ("show ಖಾತೆ?", "khata dikhao"),
-    ("thiranga இருப்பு", "stock dikhao"),
-    ("UPI చూపండి", "UPI dikhao"),
+    ("show ಖಾತೆ?", "khata"),
+    ("thiranga இருப்பு", "stock"),
+    ("UPI చూపండి", "upi"),
     ("सेटिंग्ज", "settings"),
-    ("পিছনে যান।", "home"),
-    ("ખોલો રોકડ પેટી", "galla kholo"),
-    ("ਸਪਲਾਇਰ show", "supplier dikhao"),
+    ("পিছনে যান।", "counter"),
+    ("ખોલો રોકડ પેટી", "galla"),
+    ("ਸਪਲਾਇਰ show", "suppliers"),
     ("ഓൺലൈൻ തുറക്കൂ!", "dukaan online"),
 ])
 def test_navigation_rewrite_accepts_mixed_scripts_and_word_orders(phrase, command):
