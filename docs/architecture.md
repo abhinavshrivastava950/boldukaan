@@ -259,7 +259,7 @@ Money is always `*_paise` (integers).
 the pending read-back. Customer-specific khata queries and storefront share
 commands keep their usual replies.
 
-**Open bills** (Neev, stage 3) — in `GET /api/state` and every command reply:
+**Open bills** — in `GET /api/state` and every command reply:
 
 ```json
 "bills": {"active": "b2",
@@ -273,7 +273,7 @@ commands keep their usual replies.
 `id` and `label`. Buttons: `POST /api/bills` opens a new bill and makes it
 active; `POST /api/bills/{id}/activate` switches. Both return the full state.
 
-**Split payment read-back** (Neev) — the confirm reply carries
+**Split payment read-back** — the confirm reply carries
 `card = {"type": "bill.split", "bill_id": "b1", "total_paise": 19100,
 "payments": [{"mode": "upi", "amount_paise": 15000},
 {"mode": "udhaar", "amount_paise": 4100, "customer_id": 1, "customer_name": "Ramesh Kumar"}]}`.
@@ -301,7 +301,7 @@ linked to a bill. Feature events carry their type and allowlisted numeric
 record IDs. The event list omits customer IDs, names, notes, tokens and
 payment references. A PIN-locked command exposes counter events only.
 
-**Sales by day** (Neev) — `GET /api/sales/summary?days=7` →
+**Sales by day** — `GET /api/sales/summary?days=7` →
 `{"days": [{"date": "2026-11-23", "total_paise": 412000, "bills": 31, "cash_paise": 0, "upi_paise": 0, "udhaar_paise": 0}, ...]}`
 oldest first, one entry per day including zero days.
 
@@ -333,7 +333,7 @@ includes cash and UPI khata repayments. `updated_at` is the IST reporting cutoff
 `upi.received_entries(ctx, start, end)` and range totals from
 `upi.upi_totals(ctx, start, end)`.
 
-**UPI QR** (Khazanchi) — `GET /api/upi/qr.svg?amount_paise=19100&note=Bill%20b1`
+**UPI QR** — `GET /api/upi/qr.svg?amount_paise=19100&note=Bill%20b1`
 returns `image/svg+xml` for `upi://pay?...` with the shop's UPI ID (404 with
 `{"error": "upi id not set"}` when none is saved). `state.features.upi =
 {"configured": true, "upi_id": "...", "payee": "..."}`. Reply card
@@ -341,7 +341,7 @@ returns `image/svg+xml` for `upi://pay?...` with the shop's UPI ID (404 with
 An unconfigured demo shop shows a sample card with `demo: true`, `upi_url: null`,
 and `svg_url: "/api/upi/demo-qr.svg"`. This QR encodes sample text.
 
-**Shops and PIN** (Neev, stage 4) — `GET /api/shops`; `POST /api/shops`
+**Shops and PIN** — `GET /api/shops`; `POST /api/shops`
 `{name, owner}` creates an empty shop and selects it; `POST /api/shops/{id}/select`
 (sets a cookie); `POST /api/shops/current/pin` `{pin}` sets or clears the PIN;
 `POST /api/unlock` `{pin}`. `state.shop = {"id", "name", "owner", "slug",
@@ -409,16 +409,14 @@ In the app, **Ctrl + Space** opens the voice bubble on every screen.
 
 ---
 
-## 9. Module owners
+## 9. Modules
 
-| Module | Owner |
-|---|---|
-| engine, db, services, core parser, REST, shops | Neev |
-| language packs, Indian scripts | Bhasha |
-| `features/supplier` — supplier deals, shortfalls, follow-up, resolution | Munshi |
-| `features/upi`, `features/online`, `features/score` — UPI QR and links, UPI inbox and matching, shop page, customer khata page, Dukaan score | Khazanchi |
-| `features/stock`, `features/requests` — stock in, purchases, reorder, customer requests, best sellers | Bhandari |
-| `features/galla`, `features/expenses`, `features/insights` — cash drawer, expenses, day summary, credit limit, receipt trace | Galla |
-| screen shell, views, cards | Kaarigar |
-| voice, Wispr Flow, hands-free, offline app | Awaaz |
-| design system | Chitrakar |
+* engine, db, services, core parser, REST, shops
+* language packs, Indian scripts
+* `features/supplier` — supplier deals, shortfalls, follow-up, resolution
+* `features/upi`, `features/online`, `features/score` — UPI QR and links, UPI inbox and matching, shop page, customer khata page, Dukaan score
+* `features/stock`, `features/requests` — stock in, purchases, reorder, customer requests, best sellers
+* `features/galla`, `features/expenses`, `features/insights` — cash drawer, expenses, day summary, credit limit, receipt trace
+* screen shell, views, cards
+* voice, Wispr Flow, hands-free, offline app
+* design system

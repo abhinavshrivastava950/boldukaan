@@ -4,7 +4,7 @@
 
 ---
 
-## 1. Wave 3 Principles (Familiar · Accessible · Easy)
+## 1. Principles (Familiar · Accessible · Easy)
 
 - **Familiar like their UPI app:** Clean warm-white paper, crisp `1.5px`-bordered white cards, one strong peacock-green primary colour, oversized rupee amounts (`>= 28px`), simple contact-style lists without avatars, bottom tabs on phones (`Counter`, `Khata`, `Stock`, `Galla` + `More`), and one clear round primary mic button (`Bolo`).
 - **Accessible:**

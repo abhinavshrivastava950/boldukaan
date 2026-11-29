@@ -6,7 +6,7 @@ closing line, with the transcript, read-back and resulting hisaab on screen.
 
 ## Set up the demo shop
 
-Start the Wave 3 demo build with `docker compose up` and no keys. Rehearse
+Start the app with `docker compose up` and no keys. Rehearse
 through the bulk UPI review and verify the closing estimate before recording.
 Create a fresh shop with no itemised bills. Say each setup line and confirm
 the read-back separately. The first two lines prepare balances for the

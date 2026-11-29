@@ -23,7 +23,7 @@ listed in [.env.example](.env.example). A Docker volume keeps the SQLite data.
 
 ## Try a day with zero itemised bills
 
-Use the Wave 3 demo build and a fresh shop for the zero-bill walkthrough.
+Use a fresh shop (or press **Take the 60-second tour**) for the zero-bill walkthrough.
 Record the opening float and cash payouts as they happen. Type the phrases or
 use the mic in Chrome or Edge.
 
