@@ -300,9 +300,12 @@ class Shop:
         return Reply(text, say, "ask", actions=options or [], status="asked")
 
     def confirm(self, action: dict, text: str, say: str, card: dict | None = None) -> Reply:
-        self._set_pending({"kind": "confirm", "action": action, "prompt": text, "options": YES_NO})
+        options = YES_NO
+        if confirmation_id := action.get("confirmation_id"):
+            options = [dict(option, pending_id=confirmation_id) for option in options]
+        self._set_pending({"kind": "confirm", "action": action, "prompt": text, "options": options})
         hl = {"type": "customer", "id": action["customer_id"]} if action.get("customer_id") else None
-        return Reply(text, say, "ask", actions=YES_NO, highlight=hl, status="asked", card=card)
+        return Reply(text, say, "ask", actions=options, highlight=hl, status="asked", card=card)
 
     def emit(self, event: str, **data) -> None:
         for feature in features.FEATURES:
@@ -324,7 +327,7 @@ class Shop:
         return core
 
     def handle(self, text: str, source: str = "text", request_id: str | None = None,
-               language: str | None = None) -> dict:
+               language: str | None = None, *, pending_id: str | None = None) -> dict:
         with self.db.lock, self.db.transaction():
             if request_id is not None:
                 prior = self.db.one("SELECT result_json FROM voice_commands WHERE shop_id = ? AND request_id = ?",
@@ -338,20 +341,27 @@ class Shop:
                         result["state"] = _locked_state(result["state"])
                     return result
             text = (text or "").strip()[:500]
-            matcher = Matcher(self.products(), self.customers())
-            p = self.parse_command(text, matcher, language)
-            used_ai = False
-            if p.intent == "unknown" and self.khata_unlocked and ai.enabled():
-                rewritten = ai.rewrite(text, self.products(), self.customers())
-                if rewritten:
-                    p2 = parse(rewritten, matcher)
-                    if p2.intent != "unknown":
-                        p, used_ai = p2, True
-                        p.confidence = round(min(p.confidence, 0.8), 2)
-            protected = self._requires_khata(p)
-            reply = _locked_reply() if protected and not self.khata_unlocked else self._respond(p)
-            if used_ai and reply.status != "failed":
-                reply.text += "  (AI se samjha)"
+            pending = self._pending() if pending_id is not None else None
+            if pending_id is not None and (pending or {}).get("action", {}).get("confirmation_id") != pending_id:
+                protected = True
+                p = Parse("stale_confirmation", 1, text)
+                reply = Reply("Sawaal badal gaya. Naya sawaal dekh lijiye.",
+                              "सवाल बदल गया। नया सवाल देख लीजिए।", "warn", status="failed")
+            else:
+                matcher = Matcher(self.products(), self.customers())
+                p = self.parse_command(text, matcher, language)
+                used_ai = False
+                if p.intent == "unknown" and self.khata_unlocked and ai.enabled():
+                    rewritten = ai.rewrite(text, self.products(), self.customers())
+                    if rewritten:
+                        p2 = parse(rewritten, matcher)
+                        if p2.intent != "unknown":
+                            p, used_ai = p2, True
+                            p.confidence = round(min(p.confidence, 0.8), 2)
+                protected = self._requires_khata(p)
+                reply = _locked_reply() if protected and not self.khata_unlocked else self._respond(p)
+                if used_ai and reply.status != "failed":
+                    reply.text += "  (AI se samjha)"
             command_id = self.db.run(
                 "INSERT INTO voice_commands (shop_id, request_id, heard, source, language, intent, confidence,"
                 " status, reply, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",

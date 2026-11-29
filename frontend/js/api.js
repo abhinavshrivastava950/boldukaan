@@ -21,10 +21,10 @@ export function post(path, body) {
 export const endpoints = {
   state: () => api('/api/state', { cache: 'no-store' }),
   config: () => api('/api/config', { cache: 'no-store' }),
-  command: (text, { source, language, id }) => api('/api/command', {
+  command: (text, { source, language, id, pendingId }) => api('/api/command', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text, source, language, id }),
+    body: JSON.stringify({ text, source, language, id, pending_id: pendingId }),
   }),
   reset: () => api('/api/reset', { method: 'POST' }),
 };

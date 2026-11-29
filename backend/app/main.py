@@ -56,6 +56,7 @@ class Command(BaseModel):
     source: Literal["voice", "text", "chip", "button", "flow", "share", "stt", "offline"] = "text"
     language: str | None = Field(None, max_length=35)
     id: str | None = Field(None, max_length=64, description="optional request id; a retry with the same id is not applied twice")
+    pending_id: str | None = Field(None, max_length=64)
 
 
 @app.get("/api/health")
@@ -77,7 +78,7 @@ def state(selected: SelectedShop) -> dict:
 
 @app.post("/api/command")
 def command(cmd: Command, selected: SelectedShop) -> dict:
-    return selected.handle(cmd.text, cmd.source, cmd.id, cmd.language)
+    return selected.handle(cmd.text, cmd.source, cmd.id, cmd.language, pending_id=cmd.pending_id)
 
 
 app.include_router(router)

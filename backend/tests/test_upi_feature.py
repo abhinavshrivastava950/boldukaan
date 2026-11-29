@@ -18,7 +18,7 @@ def counter(monkeypatch):
 
 def test_configure_vpa_read_back_qr_pay_and_undo(counter):
     assert counter.handle("mera UPI id invalid hai")["status"] == "failed"
-    assert counter.handle("mera UPI id demo-store at upi hai")["status"] == "asked"
+    assert counter.handle("mera UPI id demo-store at example hai")["status"] == "asked"
     assert counter.handle("haan")["status"] == "done"
     assert counter.handle("ek maggi")["status"] == "done"
     result = counter.handle("QR dikhao")
@@ -26,7 +26,7 @@ def test_configure_vpa_read_back_qr_pay_and_undo(counter):
     assert card["type"] == "upi.qr" and card["svg_url"].startswith("/api/upi/qr.svg?")
     total = counter._bill_total()
     assert parse_qs(urlsplit(card["upi_url"]).query) == {
-        "pa": ["demo-store@upi"], "pn": ["Gupta General Store"],
+        "pa": ["demo-store@example"], "pn": ["Gupta General Store"],
         "am": [f"{total // 100}.{total % 100:02d}"], "cu": ["INR"], "tn": ["Bill b1"],
     }
     request = Request({"type": "http", "app": app})
