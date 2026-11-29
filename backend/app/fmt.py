@@ -7,6 +7,8 @@ Devanagari, because hi-IN voices read Devanagari naturally ("दो किलो
 
 from __future__ import annotations
 
+from decimal import Decimal, ROUND_HALF_UP
+
 UNIT_LABEL = {"kg": "kg", "litre": "litre", "packet": "packet", "piece": "piece"}
 UNIT_SAY = {"kg": "किलो", "litre": "लीटर", "packet": "पैकेट", "piece": "पीस"}
 FRACTION_GLYPH = {0.25: "¼", 0.5: "½", 0.75: "¾"}
@@ -14,12 +16,18 @@ SMALL_SAY = {1: "एक", 2: "दो", 3: "तीन", 4: "चार", 5: "प�
              8: "आठ", 9: "नौ", 10: "दस"}
 
 
-def money(x: float) -> str:
+def to_paise(rupees: int | float | str | Decimal) -> int:
+    return int((Decimal(str(rupees)) * 100).to_integral_value(rounding=ROUND_HALF_UP))
+
+
+def line_amount(qty: float, unit_price_paise: int) -> int:
+    return int((Decimal(str(qty)) * unit_price_paise).to_integral_value(rounding=ROUND_HALF_UP))
+
+
+def money(paise: int) -> str:
     """₹1,240 or ₹22.50 (Indian digit grouping)."""
-    neg = x < 0
-    x = abs(round(x, 2))
-    whole = int(x)
-    paise = round((x - whole) * 100)
+    neg = paise < 0
+    whole, paise = divmod(abs(paise), 100)
     s = str(whole)
     if len(s) > 3:
         head, tail = s[:-3], s[-3:]
@@ -34,10 +42,13 @@ def money(x: float) -> str:
     return f"-{out}" if neg else out
 
 
-def money_say(x: float) -> str:
-    """Spoken amount, rounded to the rupee: "196 रुपये"."""
-    r = int(round(abs(x)))
-    return f"{r} रुपये"
+def money_say(paise: int) -> str:
+    """Speak the complete amount, including any fractional rupee."""
+    whole, fraction = divmod(abs(paise), 100)
+    sign = "माइनस " if paise < 0 else ""
+    if fraction:
+        return f"{sign}{whole} रुपये {fraction} पैसे" if whole else f"{sign}{fraction} पैसे"
+    return f"{sign}{whole} रुपये"
 
 
 def _num(x: float) -> str:

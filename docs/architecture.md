@@ -119,9 +119,12 @@ Per shop, in `kv`:
 
 ## 5. Feature registry (_binding_)
 
-Each feature is one module in `backend/app/features/`, listed in
-`features/__init__.py`. Intents of a feature are named `<feature>.<op>`
-(for example `supplier.report`).
+Each feature is one module `backend/app/features/<name>.py` that exposes
+`FEATURE = <its Feature instance>` and is listed (one line) in
+`features/__init__.py` `BUILTIN`. `features.load()` imports and registers them
+once per process. Intents of a feature are named `<feature>.<op>` (for example
+`supplier.report`). Money passed to hooks is in paise (`balance()` returns
+paise; `confirm_notes` gets `action["amount_paise"]`).
 
 ```python
 class Feature:
