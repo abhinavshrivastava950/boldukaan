@@ -313,21 +313,29 @@ def summary_message(report, at):
         part, part_hi = "shaam", "शाम"
     else:
         part, part_hi = "raat", "रात"
-    if not report["bill_count"]:
-        estimate = report["sales_estimate"]
+    estimate = report["sales_estimate"]
+    has_estimate = estimate["total_paise"] is not None
+    if not report["bill_count"] and not has_estimate:
         text, say = estimate_message(estimate)
         return (f"Aaj {part} {clock} baje tak. {text} UPI bikri {fmt.money(estimate['upi_paise'])}, "
                 f"jama {fmt.money(report['collected_paise'])}, kharcha {fmt.money(report['expenses_paise'])}.",
                 f"आज {part_hi} {clock} बजे तक। {say} यूपीआई बिक्री {fmt.money_say(estimate['upi_paise'])}, "
                 f"जमा {fmt.money_say(report['collected_paise'])}, खर्च {fmt.money_say(report['expenses_paise'])}।")
-    sales = report["sales_paise"]
-    text = (f"Aaj {part} {clock} baje tak {report['bill_count']} bill. "
-            f"Nakad {fmt.money(sales['cash'])}, UPI {fmt.money(sales['upi'])}, udhaar {fmt.money(sales['udhaar'])}. "
-            f"Jama {fmt.money(report['collected_paise'])}, kharcha {fmt.money(report['expenses_paise'])}.")
-    say = (f"आज {part_hi} {clock} बजे तक {report['bill_count']} बिल। "
-           f"नकद {fmt.money_say(sales['cash'])}, यूपीआई {fmt.money_say(sales['upi'])}, "
-           f"उधार {fmt.money_say(sales['udhaar'])}। जमा {fmt.money_say(report['collected_paise'])}, "
-           f"खर्च {fmt.money_say(report['expenses_paise'])}।")
+    text = f"Aaj {part} {clock} baje tak {report['bill_count']} bill."
+    say = f"आज {part_hi} {clock} बजे तक {report['bill_count']} बिल।"
+    if has_estimate:
+        total, cash, upi = (estimate[key] for key in ("total_paise", "cash_paise", "upi_paise"))
+        text += f" Andaazi bikri {fmt.money(total)}."
+        say += f" अंदाज़ी बिक्री {fmt.money_say(total)}।"
+    else:
+        cash, upi = report["sales_paise"]["cash"], report["sales_paise"]["upi"]
+    udhaar = report["udhaar_given_paise"]
+    text += (f" Nakad {fmt.money(cash)}, UPI {fmt.money(upi)}. Udhaar diya {fmt.money(udhaar)}, "
+             f"jama {fmt.money(report['collected_paise'])}, kharcha {fmt.money(report['expenses_paise'])}.")
+    say += (f" नकद {fmt.money_say(cash)}, यूपीआई {fmt.money_say(upi)}। उधार दिया {fmt.money_say(udhaar)}, "
+            f"जमा {fmt.money_say(report['collected_paise'])}, खर्च {fmt.money_say(report['expenses_paise'])}।")
+    if not report["bill_count"]:
+        return text, say
     profit = report["gross_profit_paise"]
     if profit is not None:
         text += f" Andaazi munafa {fmt.money(profit)}."

@@ -111,7 +111,14 @@ def play_real_shop_day(shop):
     assert (today["counted_cash_paise"], today["expected_cash_paise"]) == (62000, 62000)
     assert (today["udhaar_given_paise"], today["collected_paise"], today["bills_count"]) == (2000, 500, 2)
     day = say("din ka hisaab", "Aaj", card="insights.day")
-    assert day["card"]["sales_estimate"]["total_paise"] == 27000
+    estimate = day["card"]["sales_estimate"]
+    assert (estimate["total_paise"], estimate["cash_paise"], estimate["upi_paise"]) == (27000, 14500, 12500)
+    assert day["state"]["features"]["galla"]["today"]["sales_paise"] == estimate["total_paise"]
+    assert day["state"]["features"]["galla"]["today"]["upi_sales_paise"] == estimate["upi_paise"]
+    text, spoken = day["reply"]["text"], day["reply"]["say"]
+    assert "Andaazi bikri ₹270" in text and "Nakad ₹145, UPI ₹125" in text
+    assert "अंदाज़ी बिक्री 270 रुपये" in spoken and "नकद 145 रुपये, यूपीआई 125 रुपये" in spoken
+    assert "UPI ₹0" not in text and "यूपीआई 0 रुपये" not in spoken
     assert day["card"]["bill_count"] == 2
 
     kannada = say("ಎರಡು ಕಿಲೋ ಆಲೂಗಡ್ಡೆ ಕೊಡಿ", "Total ₹60", language="kn-IN")
