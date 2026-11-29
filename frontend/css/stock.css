@@ -1,9 +1,11 @@
-/* Stock, Purchases & Reorder — Ruled Inventory Ledger */
+/* Stock, Purchases & Reorder — Accessible Inventory List (Round 3) */
 
 .inventory-view,
 .inventory-group {
   display: grid;
-  gap: 0.75rem;
+  gap: 14px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .inventory-item,
@@ -12,20 +14,22 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
+  gap: 10px;
+  min-width: 0;
 }
 
 .inventory-group-head {
   justify-content: space-between;
-  padding-bottom: 0.4rem;
-  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
+  border-bottom: 1.5px solid var(--line);
 }
 
 .inventory-group + .inventory-group {
-  margin-top: 1rem;
+  margin-top: 18px;
 }
 
 .inventory-table-wrap {
+  max-width: 100%;
   overflow-x: auto;
 }
 
@@ -33,19 +37,21 @@
   width: 100%;
   border-collapse: collapse;
   text-align: start;
+  font-size: 1.0625rem;
   font-variant-numeric: tabular-nums;
 }
 
 .inventory-table :is(th, td) {
-  padding: 0.55rem 0.5rem;
+  padding: 12px 8px;
   text-align: start;
   border-block-end: 1px solid var(--line);
 }
 
 .inventory-table thead th {
-  border-block-end: 1.5px solid var(--ink);
-  color: var(--ink-2);
-  font-weight: 650;
+  border-block-end: 2px solid var(--brand);
+  color: var(--ink);
+  font-size: 0.95rem;
+  font-weight: 700;
 }
 
 .inventory-table tbody tr:last-child td {
@@ -53,7 +59,9 @@
 }
 
 .inventory-highlight {
-  margin-block: 0.5rem;
-  font-size: 1.125rem;
-  font-weight: 650;
+  margin-block: 8px;
+  font-family: var(--font-display);
+  font-size: 1.75rem;
+  line-height: 1.15;
+  color: var(--brand);
 }

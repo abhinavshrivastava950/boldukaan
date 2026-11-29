@@ -1,42 +1,50 @@
-/* Dukaan Score & Daily Habits — Quiet Notebook Checklist */
+/* Dukaan Score & Daily Habits — Accessible Habit Checklist (Round 3) */
 
 .score-summary {
   display: grid;
-  gap: 0.6rem;
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .score-totals {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 20px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--line);
+  gap: 10px 24px;
+  padding-bottom: 12px;
+  border-bottom: 1.5px solid var(--line);
 }
 
 .score-totals > div {
   display: inline-flex;
   align-items: baseline;
-  gap: 6px;
+  gap: 8px;
   padding: 0;
   border: 0;
 }
 
 .score-totals dt {
-  font-size: 0.85rem;
-  color: var(--ink-3);
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--ink-2);
 }
 
 .score-totals dd {
-  font-weight: 700;
+  font-family: var(--font-display);
+  font-size: 1.75rem;
+  line-height: 1.1;
+  color: var(--brand);
 }
 
 .score-missions li {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: 0.5rem;
-  padding: 0.48rem 0;
+  gap: 8px 12px;
+  padding: 12px 0;
   border-block-end: 1px solid var(--line);
+  font-size: 1.0625rem;
 }
 
 .score-missions li:last-child {
@@ -49,5 +57,5 @@
 
 .score-missions [data-complete="true"] {
   color: var(--green);
-  font-weight: 650;
+  font-weight: 700;
 }
