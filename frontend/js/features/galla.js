@@ -60,7 +60,9 @@ const ESTIMATE_LINES = [
 
 function estimateEntry(key, entry, ctx) {
   if (key === 'counted') return entry.id ? `Ginti #${entry.id}` : 'Abhi ki ginti';
-  if (entry.source === 'upi_inbox') return entry.reference || `UPI receipt #${entry.id}`;
+  if (entry.source === 'upi_inbox') {
+    return commandButton(entry.reference || `UPI receipt #${entry.id}`, `UPI inbox ${entry.id}`, ctx);
+  }
   if (entry.source === 'bill_payment') return entryLabel('cash_sales', entry, ctx);
   if (key === 'upi_repayments' || entry.source === 'ledger') return `Khata jama · #${entry.id}`;
   return entryLabel(key, entry, ctx);
