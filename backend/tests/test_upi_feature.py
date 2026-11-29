@@ -105,6 +105,18 @@ def test_inbox_can_choose_a_nonactive_bill_without_switching_the_counter(counter
     assert [bill["id"] for bill in counter.state()["open_bills"]] == ["b1", "b2"]
 
 
+def test_statement_retries_use_the_original_upload(counter):
+    request = Request({"type": "http", "app": app})
+    csv = "timestamp,amount,reference\n2026-11-29T10:00:00+05:30,150,DEMO0005"
+    first = _post_statement(request, _StatementBody(csv=csv), "upload-1")
+    replay = _post_statement(request, _StatementBody(csv=csv.replace("150", "151")), "upload-1")
+    assert replay == first
+    assert _post_statement(request, _StatementBody(csv=csv), "upload-2") == first
+    assert len(counter.db.q("SELECT id FROM upi_statements")) == 1
+    counter.reset()
+    assert not counter.db.q("SELECT request_key FROM upi_statement_requests")
+
+
 def test_webhook_without_key(monkeypatch):
     monkeypatch.delenv("UPI_WEBHOOK_SECRET", raising=False)
     with pytest.raises(HTTPException, match="key not set") as missing:

@@ -13,7 +13,7 @@ import hashlib
 import os
 import re
 from secrets import compare_digest
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 from unicodedata import category
 from urllib.parse import urlencode
 
@@ -439,16 +439,28 @@ def _post_inbox(request: Request, body: _InboxBody, idempotency_key: str | None 
 
 
 @_router.post("/statement")
-def _post_statement(request: Request, body: _StatementBody):
-    try:
-        entries = parse_statement_csv(body.csv)
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
+def _post_statement(request: Request, body: _StatementBody,
+                    idempotency_key: Annotated[str | None, Header(max_length=64)] = None):
     ctx = request.app.state.shop.ctx
-    digest = hashlib.sha256(body.csv.encode("utf-8")).hexdigest()
     with ctx.db.lock, ctx.db.transaction():
+        if idempotency_key is not None:
+            prior = ctx.db.one(
+                "SELECT s.csv FROM upi_statement_requests r"
+                " JOIN upi_statements s ON s.shop_id = r.shop_id AND s.digest = r.digest"
+                " WHERE r.shop_id = ? AND r.request_key = ?", (ctx.shop_id, idempotency_key),
+            )
+            if prior is not None:
+                return _reconciliation_card(ctx, parse_statement_csv(prior["csv"]))
+        try:
+            entries = parse_statement_csv(body.csv)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        digest = hashlib.sha256(body.csv.encode("utf-8")).hexdigest()
         ctx.db.run("INSERT INTO upi_statements (shop_id, digest, csv, created_at) VALUES (?, ?, ?, ?)"
                    " ON CONFLICT (shop_id, digest) DO NOTHING", (ctx.shop_id, digest, body.csv, iso(ctx.now())))
+        if idempotency_key is not None:
+            ctx.db.run("INSERT INTO upi_statement_requests (shop_id, request_key, digest) VALUES (?, ?, ?)",
+                       (ctx.shop_id, idempotency_key, digest))
         return _reconciliation_card(ctx, entries)
 
 
@@ -498,6 +510,13 @@ class UpiFeature(Feature):
         csv TEXT NOT NULL,
         created_at TEXT NOT NULL,
         UNIQUE (shop_id, digest)
+    );
+    CREATE TABLE IF NOT EXISTS upi_statement_requests (
+        shop_id INTEGER NOT NULL REFERENCES shops(id),
+        request_key TEXT NOT NULL,
+        digest TEXT NOT NULL,
+        PRIMARY KEY (shop_id, request_key),
+        FOREIGN KEY (shop_id, digest) REFERENCES upi_statements(shop_id, digest)
     );
     """
 
