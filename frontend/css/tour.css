@@ -1,0 +1,64 @@
+.judge-tour {
+  margin-block-end: 12px;
+  min-width: 0;
+}
+
+.tour-launch {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 4px 12px;
+  min-height: 48px;
+  text-align: start;
+}
+
+.tour-english {
+  color: var(--ink-2);
+  font-size: 0.875em;
+}
+
+.tour-card {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  color: var(--ink);
+  font-size: max(17px, 1rem);
+  overflow-wrap: anywhere;
+}
+
+.tour-head,
+.tour-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.tour-head {
+  justify-content: space-between;
+}
+
+.tour-progress,
+.tour-caption {
+  color: var(--ink-2);
+}
+
+.tour-line {
+  padding: 8px 12px;
+  border-inline-start: 3px solid var(--brand);
+  background: var(--brand-soft);
+  white-space: pre-line;
+}
+
+.tour-message {
+  color: var(--red);
+}
+
+.tour-actions .btn {
+  min-height: 48px;
+  max-width: 100%;
+  white-space: normal;
+}
