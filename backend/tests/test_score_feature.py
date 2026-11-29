@@ -9,7 +9,7 @@ def test_score_reads_bill_and_khata_payments_and_drops_voids_and_reversals():
         shop.handle("UPI se aa gaye")
         shop.handle("haan")
     assert shop.handle("Ramesh ko reminder bhej diya")["status"] == "done"
-    assert shop.handle("Ramesh ne 150 UPI kiye")["status"] == "asked"
+    assert shop.handle("Ramesh Kumar ne 150 UPI kiye")["status"] == "asked"
     shop.handle("haan")
     state = shop.state()["features"]["score"]
     assert state["today_points"] == 40

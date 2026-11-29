@@ -76,6 +76,30 @@ def test_inbox_choices_confirm_duplicate_reference_and_undo(counter):
     assert counter.state()["features"]["upi"]["inbox"][0]["matched"] is False
 
 
+def test_single_fuzzy_match_needs_an_explicit_choice_and_readback(counter):
+    customer = next(row for row in counter.customers() if row["name"] == "Ramesh Kumar")
+    cid = customer["id"]
+    before = counter.balance(cid)
+    received = counter.handle("You received ₹21 from Ramesh Kumaar. UPI Ref: DEMO2001")
+    assert received["actions"] == [{"label": "Ramesh Kumar?", "send": "UPI chun 1"}]
+    assert counter.handle("haan")["actions"] == received["actions"]
+    assert counter.balance(cid) == before
+    assert counter.handle(received["actions"][0]["send"])["state"]["pending"]["kind"] == "confirm"
+    assert counter.balance(cid) == before
+    assert counter.handle("haan")["status"] == "done"
+    assert counter.balance(cid) == before - 2100
+
+
+def test_single_saved_phone_can_match_when_payer_name_is_unavailable(counter):
+    customer = next(row for row in counter.customers() if row["name"] == "Ramesh Kumar")
+    cid = customer["id"]
+    counter.db.run("UPDATE customers SET phone = ? WHERE shop_id = ? AND id = ?",
+                   ("+919000000000", counter.shop_id, cid))
+    received = counter.handle("You received ₹21 from +91 9000000000. UPI Ref: DEMO2002")
+    assert received["state"]["pending"]["kind"] == "confirm"
+    assert "Ramesh Kumar" in received["reply"]["text"]
+
+
 def test_confirmed_paid_bill_validates_total_and_closes_the_requested_bill(counter):
     first = counter.handle("ek Maggi")["state"]["bill"]["id"]
     counter.handle("naya bill")

@@ -36,15 +36,44 @@ def test_bulk_reads_back_once_credits_unique_matches_and_undoes_the_whole_list()
     second = shop.handle("haan", request_id="bulk-confirm")
     assert second["status"] == "done" and shop.balance(ramesh) == balance - 15025
     assert shop.handle("haan", request_id="bulk-confirm") == second
-    summary = {"received_paise": 20025, "khata_paise": 15025, "unassigned_paise": 5000}
+    summary = {"received_paise": 17025, "khata_paise": 15025, "unassigned_paise": 2000}
     assert second["state"]["features"]["upi"]["today"] == summary
     assert shop.handle("आज यूपीआई से कितना आया")["card"] == {"type": "upi.today", **summary}
-    assert review(shop, text)["card"]["rows"] == []
-    assert review(shop, "Paytm: You received ₹30 from Sunil. UPI Ref: DEMO0012")["card"]["duplicates"] == 1
+    assert [row["reference"] for row in review(shop, text)["card"]["rows"]] == ["DEMO0012"]
+    assert review(shop, "Paytm: You received ₹30 from Sunil. UPI Ref: DEMO0012")["card"]["rows"][0]["needs_choice"]
     assert shop.handle("galat ho gaya")["status"] == "done"
     assert shop.balance(ramesh) == balance
     assert daily_upi_totals(shop.ctx, shop.ctx.now().date())["received_paise"] == 0
-    assert len(shop.db.q("SELECT inbox_id FROM upi_bulk_receipts")) == 3
+    assert len(shop.db.q("SELECT inbox_id FROM upi_bulk_receipts")) == 2
+
+
+def test_bulk_fuzzy_row_is_held_until_explicit_choice_then_confirmed():
+    shop = Shop(Database(":memory:"))
+    ramesh = next(c["id"] for c in shop.customers() if c["name"] == "Ramesh Kumar")
+    before = shop.balance(ramesh)
+    text = ("You received ₹14 from Ramesh Kumar. UPI Ref: DEMO2011\n"
+            "You received ₹21 from Ramesh Kumaar. UPI Ref: DEMO2012")
+    preview = review(shop, text)["card"]
+    suggestion = preview["rows"][1]
+    assert suggestion["needs_choice"] and suggestion["customer_id"] is None
+    assert suggestion["choices"][0] == {"id": ramesh, "label": "Ramesh Kumar?"}
+    assert preview["total_paise"] == 1400
+    saved = shop.handle("haan")
+    assert shop.balance(ramesh) == before - 1400
+    assert not shop.db.one("SELECT id FROM upi_inbox WHERE reference = 'DEMO2012'")
+    assert saved["card"]["rows"][0]["needs_choice"]
+    shop.handle("haan")
+    assert shop.balance(ramesh) == before - 1400
+
+    card = saved["card"]
+    item = card["rows"][0]
+    response = shop.handle(f"UPI bulk choose {card['batch_id']} {item['row_id']} {ramesh}")
+    assert response["status"] == "asked" and response["card"]["total_paise"] == 2100
+    assert shop.balance(ramesh) == before - 1400
+    assert shop.handle("haan")["status"] == "done"
+    assert shop.balance(ramesh) == before - 3500
+    shop.handle("galat ho gaya")
+    assert shop.balance(ramesh) == before - 1400
 
 
 def test_daily_total_keeps_existing_payments_and_confirmation_dates_separate():

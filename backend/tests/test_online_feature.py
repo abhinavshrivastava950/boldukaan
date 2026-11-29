@@ -77,7 +77,7 @@ def test_customer_statement_reflects_payment_and_undo(online):
     customer = next(row for row in shop.customers() if row["name"] == "Ramesh Kumar")
     token = customer["public_token"]
     due = shop.balance(customer["id"])
-    shop.handle("Ramesh ne 150 UPI kiye")
+    shop.handle("Ramesh Kumar ne 150 UPI kiye")
     shop.handle("haan")
     assert shop.balance(customer["id"]) == due - 15000
     shop.handle("galat ho gaya")

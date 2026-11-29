@@ -22,10 +22,20 @@ def test_payer_and_bill_candidates_keep_ambiguity_visible():
         (1,), ("b1", "b3"),
     )
     assert find_payment_targets(IncomingPayment(14000, "सुनील वर्मा"), customers, bills) == PaymentTargets(
-        (2,), ("b2",),
+        (2,), ("b2",), (2,),
     )
     assert find_payment_targets(IncomingPayment(14000, "Sunil Patel"), customers, bills) == PaymentTargets((), ())
     assert find_payment_targets(IncomingPayment(14000), customers, bills) == PaymentTargets((), ("b2",))
+
+
+def test_only_full_saved_identity_is_exact_and_conflicting_identifiers_require_choice():
+    customers = [{"id": 1, "name": "Ramesh Kumar", "upi_id": "demo-payer@example"},
+                 {"id": 2, "name": "Sunil Verma", "phone": "+919000000000"}]
+    assert find_payment_targets(IncomingPayment(14000, "Ramesh"), customers, []).exact_customer_ids == ()
+    assert find_payment_targets(IncomingPayment(14000, "Ramesh Kumaar"), customers, []).exact_customer_ids == ()
+    assert find_payment_targets(IncomingPayment(14000, "  ramesh KUMAR "), customers, []).exact_customer_ids == (1,)
+    assert find_payment_targets(IncomingPayment(14000, vpa="Demo-Payer@Example"), customers, []).exact_customer_ids == (1,)
+    assert find_payment_targets(IncomingPayment(14000, "Ramesh Kumar", phone="9000000000"), customers, []).exact_customer_ids == (1, 2)
 
 
 def test_duplicate_sms_reference_is_detected_even_if_text_changes():

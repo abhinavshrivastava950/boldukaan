@@ -67,20 +67,24 @@ registerCard('upi.reconciliation', (card) => h('div', { class: 'upi-stack' },
   reconcileGroup('Sirf dukaan ke hisaab mein', card.books_only),
 ));
 
-registerCard('upi.bulk', (card) => {
+registerCard('upi.bulk', (card, ctx) => {
   const skipped = [
     card.duplicates ? `${card.duplicates} pehle se` : '',
     card.conflicts ? `${card.conflicts} ki rakam alag` : '',
     card.unread ? `${card.unread} samajh nahi aaye` : '',
   ].filter(Boolean);
+  const waiting = card.rows.filter((row) => row.needs_choice).length;
   return h('section', { class: 'upi-stack' },
     h('header', { class: 'card-head' }, h('h3', { class: 'card-title' }, `${card.rows.length} naye UPI payment`),
-      h('strong', { class: 'num upi-total' }, rupees(card.total_paise))),
+      card.total_paise ? h('strong', { class: 'num upi-total' }, `${rupees(card.total_paise)} abhi likhenge`) : null),
+    waiting ? h('p', {}, `${waiting} payment ke khate chuniye. Tab tak ye payment nahi likhe jayenge.`) : null,
     skipped.length ? h('p', {}, skipped.join(' · ')) : null,
     h('ul', { class: 'upi-entries' }, card.rows.map((row) => h('li', {},
       h('span', {}, h('strong', {}, row.payer || row.vpa || 'Naam nahi mila'),
         h('small', {}, row.customer ? `${row.customer} ka khata`
-          : row.ambiguous ? 'Kai khate mile · sirf UPI mein' : 'Khata nahi mila · sirf UPI mein'),
+          : row.needs_choice ? 'Khata chuniye' : 'Sirf UPI mein'),
+        row.needs_choice ? h('span', { class: 'upi-actions' }, row.choices.map(({ id, label }) =>
+          command(ctx, label, `UPI bulk choose ${card.batch_id} ${row.row_id} ${id}`))) : null,
         row.reference ? h('small', {}, row.reference) : null),
       h('strong', { class: 'num' }, rupees(row.amount_paise)),
     ))),

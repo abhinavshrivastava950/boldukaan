@@ -15,7 +15,7 @@ import os
 import re
 from secrets import compare_digest
 from typing import TYPE_CHECKING, Annotated
-from unicodedata import category
+from unicodedata import category, normalize
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Header, HTTPException, Query, Request, Response
@@ -59,6 +59,7 @@ _PAYER_END = re.compile(
     r"\s+(?:using|via|on|into|towards|through|for|to)\s+|\s+[-–]\s+|[({\[;,]|"
     r"\s+\b(?:upi\s+(?:ref|txn|transaction)|utr|rrn|ref(?:erence)?)\b", re.I,
 )
+_PAYER_PHONE = re.compile(r"(?<![\w@])(?:\+91[ -]*)?[6-9][0-9]{9}(?![\w@])")
 
 
 @dataclass(frozen=True)
@@ -67,6 +68,7 @@ class IncomingPayment:
     payer: str | None = None
     vpa: str | None = None
     reference: str | None = None
+    phone: str | None = None
 
 
 @dataclass(frozen=True)
@@ -80,6 +82,7 @@ class OpenBill:
 class PaymentTargets:
     customer_ids: tuple[int, ...]
     bill_ids: tuple[str, ...]
+    exact_customer_ids: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -127,16 +130,26 @@ def upi_pay_url(vpa: str, payee: str, amount_paise: int | None = None, note: str
     return "upi://pay?" + urlencode(fields)
 
 
-def _payer_fields(value: str) -> tuple[str | None, str | None]:
+def _normalize_phone(value: str) -> str | None:
+    digits = re.sub(r"[^0-9]", "", value)
+    if len(digits) == 12 and digits.startswith("91"):
+        digits = digits[2:]
+    return digits if re.fullmatch(r"[6-9][0-9]{9}", digits) else None
+
+
+def _payer_fields(value: str) -> tuple[str | None, str | None, str | None]:
     value = value.strip(" .:-")
-    address = re.search(rf"(?<![\w@.-]){_VPA}(?![\w@-]|\.[\w.-])", value, re.I)
+    reference = _REFERENCE.search(value)
+    identity = value[:reference.start()] if reference else value
+    address = re.search(rf"(?<![\w@.-]){_VPA}(?![\w@-]|\.[\w.-])", identity, re.I)
     vpa = normalize_vpa(address[0]) if address else None
-    if address:
-        value = value[:address.start()]
+    mobile = _PAYER_PHONE.search(identity)
+    phone = _normalize_phone(mobile[0]) if mobile else None
+    value = identity[:min((m.start() for m in (address, mobile) if m), default=len(identity))]
     name = _PAYER_END.split(value, maxsplit=1)[0].strip(" .:-()[]")
     if not name or not all(ch.isalpha() or ch in " .'-’" or category(ch).startswith("M") for ch in name):
         name = None
-    return name, vpa
+    return name, vpa, phone
 
 
 def parse_incoming_payment(text: str) -> IncomingPayment | None:
@@ -156,8 +169,8 @@ def parse_incoming_payment(text: str) -> IncomingPayment | None:
             number = read_number(tokens, 0)
             if number and number[1] == len(tokens):
                 amount = _rupees_to_paise(str(number[0]))
-        payer, vpa = _payer_fields(voice["payer"])
-        return IncomingPayment(amount, payer, vpa) if amount and (payer or vpa) else None
+        payer, vpa, phone = _payer_fields(voice["payer"])
+        return IncomingPayment(amount, payer, vpa, phone=phone) if amount and (payer or vpa or phone) else None
 
     text = _BALANCE.sub(";", text)
     incoming = _INCOMING.search(text)
@@ -172,11 +185,11 @@ def parse_incoming_payment(text: str) -> IncomingPayment | None:
     if amount is None:
         return None
     source = re.search(r"\b(?:from|by)\s+([^\n]+)", text[max(incoming.end(), amounts[0].end()):], re.I)
-    payer, vpa = _payer_fields(source[1]) if source else (None, None)
+    payer, vpa, phone = _payer_fields(source[1]) if source else (None, None, None)
     refs = {match[1].upper() for match in _REFERENCE.finditer(text) if any(ch.isdigit() for ch in match[1])}
     if len(refs) > 1:
         return None
-    return IncomingPayment(amount, payer, vpa, next(iter(refs), None))
+    return IncomingPayment(amount, payer, vpa, next(iter(refs), None), phone)
 
 
 def is_duplicate_reference(payment: IncomingPayment, seen_references: Iterable[str]) -> bool:
@@ -234,19 +247,24 @@ def find_payment_targets(
     payment: IncomingPayment, customers: list[dict], open_bills: Iterable[OpenBill],
 ) -> PaymentTargets:
     """Return every plausible target in this shop for the engine to present."""
-    customer_ids = _customer_candidates(payment.payer or "", customers)
+    name = _exact_name(payment.payer or "")
     vpa = normalize_vpa(payment.vpa or "")
-    if vpa:
-        customer_ids.update(
-            customer["id"] for customer in customers
-            if normalize_vpa(customer.get("upi_id") or "") == vpa
-        )
+    phone = _normalize_phone(payment.phone or "")
+    exact = {customer["id"] for customer in customers
+             if (name and name in {_exact_name(customer["name"]), _exact_name(customer.get("name_hi") or "")})
+             or (vpa and vpa == normalize_vpa(customer.get("upi_id") or ""))
+             or (phone and phone == _normalize_phone(customer.get("phone") or ""))}
+    customer_ids = exact or _customer_candidates(payment.payer or "", customers)
     bill_ids = tuple(
         bill.id for bill in open_bills
         if bill.total_paise == payment.amount_paise
-        and (bill.customer_id is None or bill.customer_id in customer_ids or not (payment.payer or payment.vpa))
+        and (bill.customer_id is None or bill.customer_id in customer_ids or not (payment.payer or payment.vpa or payment.phone))
     )
-    return PaymentTargets(tuple(sorted(customer_ids)), bill_ids)
+    return PaymentTargets(tuple(sorted(customer_ids)), bill_ids, tuple(sorted(exact)))
+
+
+def _exact_name(name: str) -> str:
+    return " ".join(normalize("NFC", name).casefold().split())
 
 
 _STATEMENT_COLUMNS = {
@@ -385,8 +403,21 @@ def _bill_snapshot(ctx: Ctx, bill_id: str | None = None) -> dict | None:
 
 
 def _inbox_entry(ctx: Ctx, inbox_id: int) -> dict | None:
-    row = ctx.db.one("SELECT * FROM upi_inbox WHERE shop_id = ? AND id = ?", (ctx.shop_id, inbox_id))
+    row = ctx.db.one("SELECT i.*, p.phone FROM upi_inbox i"
+                     " LEFT JOIN upi_inbox_phones p ON p.shop_id = i.shop_id AND p.inbox_id = i.id"
+                     " WHERE i.shop_id = ? AND i.id = ?", (ctx.shop_id, inbox_id))
     return dict(row) if row else None
+
+
+def _save_inbox(ctx: Ctx, payment: dict, at: datetime) -> int:
+    inbox_id = ctx.db.run("INSERT INTO upi_inbox (shop_id, amount_paise, payer, vpa, reference, created_at)"
+                          " VALUES (?, ?, ?, ?, ?, ?)",
+                          (ctx.shop_id, payment["amount_paise"], payment["payer"], payment["vpa"],
+                           payment["reference"], iso(at)))
+    if phone := payment.get("phone"):
+        ctx.db.run("INSERT INTO upi_inbox_phones (shop_id, inbox_id, phone) VALUES (?, ?, ?)",
+                   (ctx.shop_id, inbox_id, phone))
+    return inbox_id
 
 
 def _completed_inbox(ctx: Ctx, inbox_id: int) -> bool:
@@ -724,6 +755,13 @@ class UpiFeature(Feature):
         UNIQUE (shop_id, ledger_id),
         UNIQUE (shop_id, bill_id)
     );
+    CREATE TABLE IF NOT EXISTS upi_inbox_phones (
+        shop_id INTEGER NOT NULL REFERENCES shops(id),
+        inbox_id INTEGER NOT NULL,
+        phone TEXT NOT NULL,
+        PRIMARY KEY (shop_id, inbox_id),
+        FOREIGN KEY (shop_id, inbox_id) REFERENCES upi_inbox(shop_id, id)
+    );
     CREATE INDEX IF NOT EXISTS upi_matches_inbox ON upi_inbox_matches(shop_id, inbox_id);
     CREATE TABLE IF NOT EXISTS upi_statements (
         id INTEGER PRIMARY KEY,
@@ -772,7 +810,10 @@ class UpiFeature(Feature):
         spoken = " ".join(u.text.casefold().strip(" .!।?").split()).replace("यू पी आई", "यूपीआई")
         words = [token.roman for token in u.words]
         op, extra = None, {"strong": True}
-        if match := re.fullmatch(r"upi bulk review ([0-9]{1,18})", spoken):
+        if match := re.fullmatch(r"upi bulk choose ([0-9]{1,18}) ([0-9]{1,3}) ([0-9]{1,18})", spoken):
+            op = "bulk_choose"
+            extra.update(zip(("batch_id", "row_id", "customer_id"), map(int, match.groups())))
+        elif match := re.fullmatch(r"upi bulk review ([0-9]{1,18})", spoken):
             op, extra["batch_id"] = "bulk", int(match[1])
         elif spoken in {"aaj upi se kitna aaya", "aaj upi se kitne aaye", "आज यूपीआई से कितना आया", "आज यूपीआई से कितने आए"}:
             op = "today"
@@ -809,6 +850,8 @@ class UpiFeature(Feature):
         op = p.intent.partition(".")[2]
         if op == "bulk":
             return self._review_bulk(ctx, p.extra["batch_id"])
+        if op == "bulk_choose":
+            return self._choose_bulk_customer(ctx, p.extra["batch_id"], p.extra["row_id"], p.extra["customer_id"])
         if op == "today":
             today = daily_upi_totals(ctx, ctx.now().date())
             total = today["received_paise"]
@@ -894,7 +937,8 @@ class UpiFeature(Feature):
         seen = _known_bulk_refs(ctx)
         customers = ctx.shop.customers()
         names = {customer["id"]: customer["name"] for customer in customers}
-        for payment in payments:
+        selected = ctx.db.get_kv(f"upi.bulk.choices.{batch_id}", {}, shop_id=ctx.shop_id)
+        for row_id, payment in enumerate(payments, 1):
             ref = payment["reference"]
             existing = ctx.db.one("SELECT id, amount_paise FROM upi_inbox WHERE shop_id = ? AND reference = ?",
                                   (ctx.shop_id, ref)) if ref else None
@@ -906,12 +950,30 @@ class UpiFeature(Feature):
                 continue
             if ref:
                 seen.add(ref)
-            candidates = find_payment_targets(IncomingPayment(**payment), customers, []).customer_ids
-            cid = candidates[0] if len(candidates) == 1 else None
+            targets = find_payment_targets(IncomingPayment(**payment), customers, [])
+            candidates = targets.customer_ids
+            picked = selected.get(str(row_id))
+            chosen = picked is not None and (picked in candidates or picked == 0 and bool(candidates))
+            automatic = targets.exact_customer_ids[0] if len(targets.exact_customer_ids) == 1 else None
+            cid = (picked or None) if chosen else automatic
+            needs_choice = bool(candidates) and cid is None and not chosen
+            choices = ([{"id": cid, "label": f"{names[cid]}?"} for cid in candidates]
+                       + [{"id": 0, "label": "Sirf UPI mein"}]) if needs_choice else []
             plan["rows"].append({**payment, "customer_id": cid, "customer": names.get(cid),
-                                 "ambiguous": len(candidates) > 1, "inbox_id": existing["id"] if existing else None})
-            plan["total_paise"] += payment["amount_paise"]
+                                 "ambiguous": len(candidates) > 1, "row_id": row_id, "needs_choice": needs_choice,
+                                 "choices": choices, "inbox_id": existing["id"] if existing else None})
+            if not needs_choice:
+                plan["total_paise"] += payment["amount_paise"]
         return plan
+
+    def _choose_bulk_customer(self, ctx: Ctx, batch_id: int, row_id: int, customer_id: int) -> Reply:
+        plan = self._bulk_plan(ctx, batch_id)
+        if plan and any(row["row_id"] == row_id and any(choice["id"] == customer_id for choice in row["choices"])
+                        for row in plan["rows"]):
+            key = f"upi.bulk.choices.{batch_id}"
+            selected = ctx.db.get_kv(key, {}, shop_id=ctx.shop_id)
+            ctx.db.set_kv(key, {**selected, str(row_id): customer_id}, shop_id=ctx.shop_id)
+        return self._review_bulk(ctx, batch_id)
 
     def _review_bulk(self, ctx: Ctx, batch_id: int, plan: dict | None = None) -> Reply:
         from ..engine import Reply
@@ -920,12 +982,20 @@ class UpiFeature(Feature):
             plan = self._bulk_plan(ctx, batch_id)
         if plan is None:
             return Reply("UPI messages nahi mile.", "यूपीआई मैसेज नहीं मिले।", "warn", status="failed")
-        card = {"type": "upi.bulk", **plan}
+        card = {"type": "upi.bulk", "batch_id": batch_id, **plan}
         if not plan["rows"]:
+            deferred = ctx.db.one("SELECT id FROM upi_bulk_batches WHERE shop_id = ? AND digest = ?",
+                                  (ctx.shop_id, f"deferred:{batch_id}"))
+            if deferred:
+                return self._review_bulk(ctx, deferred["id"])
             return Reply("Koi naya UPI payment nahi mila.", "कोई नया यूपीआई भुगतान नहीं मिला।", card=card)
-        count = len(plan["rows"])
+        ready = [row for row in plan["rows"] if not row["needs_choice"]]
+        count = len(ready)
+        if not ready:
+            return Reply("Pehle khata chuniye, ya sirf UPI mein rakhiye.",
+                         "पहले खाता चुनिए, या सिर्फ़ यूपीआई में रखिए।", "ask", status="asked", card=card)
         total = plan["total_paise"]
-        matched = sum(row["customer_id"] is not None for row in plan["rows"])
+        matched = sum(row["customer_id"] is not None for row in ready)
         next_text = f"{matched} khate mein. Sab likhun?" if matched else "Sirf UPI hisaab mein likhun?"
         next_say = f"{matched} खाते में। सब लिखूँ?" if matched else "सिर्फ़ यूपीआई हिसाब में लिखूँ?"
         return ctx.shop.confirm({"feature": self.name, "op": "bulk", "batch_id": batch_id, "plan": plan},
@@ -939,11 +1009,12 @@ class UpiFeature(Feature):
         if plan != reviewed:
             return self._review_bulk(ctx, batch_id, plan)
         at = ctx.now()
+        held = []
         for row in plan["rows"]:
-            inbox_id = row["inbox_id"] or ctx.db.run(
-                "INSERT INTO upi_inbox (shop_id, amount_paise, payer, vpa, reference, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                (ctx.shop_id, row["amount_paise"], row["payer"], row["vpa"], row["reference"], iso(at)),
-            )
+            if row["needs_choice"]:
+                held.append({key: row.get(key) for key in ("amount_paise", "payer", "vpa", "reference", "phone")})
+                continue
+            inbox_id = row["inbox_id"] or _save_inbox(ctx, row, at)
             ctx.db.run("INSERT INTO upi_bulk_receipts (shop_id, batch_id, inbox_id, created_at) VALUES (?, ?, ?, ?)",
                        (ctx.shop_id, batch_id, inbox_id, iso(at)))
             if cid := row["customer_id"]:
@@ -952,6 +1023,12 @@ class UpiFeature(Feature):
                 self._link_match(ctx, inbox_id, ledger_id=ledger_id)
         ctx.shop.push_undo({"feature": self.name, "op": "bulk", "batch_id": batch_id, "label": "UPI payments"})
         total = plan["total_paise"]
+        if held:
+            deferred_id = ctx.db.run("INSERT INTO upi_bulk_batches (shop_id, digest, parsed, unread) VALUES (?, ?, ?, 0)",
+                                     (ctx.shop_id, f"deferred:{batch_id}", json.dumps(held)))
+            remaining = self._review_bulk(ctx, deferred_id)
+            return Reply(f"{money(total)} likh liye. Baaki ke khate chuniye.",
+                         f"{money_say(total)} लिख लिए। बाकी के खाते चुनिए।", card=remaining.card)
         return Reply(f"{money(total)} UPI ke likh liye.", f"{money_say(total)} यूपीआई के लिख लिए।",
                      card={"type": "upi.today", **daily_upi_totals(ctx, at.date())})
 
@@ -979,13 +1056,10 @@ class UpiFeature(Feature):
                 if prior["amount_paise"] != payment["amount_paise"]:
                     return Reply("Ek hi UPI reference ki do rakam mili. Message phir dekhiye.",
                                  "एक ही यूपीआई रेफरेंस की दो रकम मिलीं। मैसेज फिर देखिए।", "warn", status="failed")
-                return self._offer_match(ctx, dict(prior))
+                return self._offer_match(ctx, _inbox_entry(ctx, prior["id"]))
             if ctx.db.one("SELECT id FROM bill_payments WHERE shop_id = ? AND UPPER(ref) = ?", args):
                 return Reply("Yeh UPI message pehle aa chuka hai.", "यह यूपीआई मैसेज पहले आ चुका है।")
-        inbox_id = ctx.db.run("INSERT INTO upi_inbox (shop_id, amount_paise, payer, vpa, reference, created_at)"
-                              " VALUES (?, ?, ?, ?, ?, ?)",
-                              (ctx.shop_id, payment["amount_paise"], payment["payer"], payment["vpa"],
-                               payment["reference"], iso(ctx.now())))
+        inbox_id = _save_inbox(ctx, payment, ctx.now())
         return self._offer_match(ctx, dict(payment, id=inbox_id))
 
     def _offer_match(self, ctx: Ctx, entry: dict) -> Reply:
@@ -998,15 +1072,17 @@ class UpiFeature(Feature):
         bills = {bill["id"]: bill for bill in open_bills}
         customers = ctx.shop.customers()
         targets = find_payment_targets(
-            IncomingPayment(amount, entry["payer"], entry["vpa"], entry["reference"]), customers,
+            IncomingPayment(amount, entry["payer"], entry["vpa"], entry["reference"], entry.get("phone")), customers,
             [OpenBill(bill["id"], bill["total_paise"], bill["customer_id"]) for bill in bills.values()],
         )
         name = entry["payer"] or entry["vpa"]
         from_name = f" {name} se." if name else "."
-        from_name_hi = f" {ctx.shop.customer(targets.customer_ids[0])['name_hi']} से।" if len(targets.customer_ids) == 1 else "।"
+        from_name_hi = f" {ctx.shop.customer(targets.exact_customer_ids[0])['name_hi']} से।" if len(targets.exact_customer_ids) == 1 else "।"
         text = f"{money(amount)} UPI se aaye{from_name}"
         say = f"{money_say(amount)} यूपीआई से आए{from_name_hi}"
-        options = [("customer", cid, f"{ctx.shop.customer(cid)['name']} ka khata") for cid in targets.customer_ids]
+        needs_choice = bool(targets.customer_ids) and not targets.exact_customer_ids
+        options = [("customer", cid, f"{ctx.shop.customer(cid)['name']}?" if needs_choice
+                    else f"{ctx.shop.customer(cid)['name']} ka khata") for cid in targets.customer_ids]
         for bid in targets.bill_ids:
             bill = bills[bid]
             label = f"{bill['label']} ka bill" if bill["customer_id"] else bill["label"]
@@ -1015,7 +1091,7 @@ class UpiFeature(Feature):
             return Reply(f"{text} UPI hisaab mein hai. Koi khata ya bill nahi mila.",
                          f"{say} यूपीआई हिसाब में है। कोई खाता या बिल नहीं मिला।",
                          card={"type": "upi.inbox", **self.state(ctx)})
-        if len(options) == 1:
+        if len(options) == 1 and not needs_choice:
             return self._select(ctx, entry, options[0])
         actions = [{"label": label, "send": f"UPI chun {i}"} for i, (_, _, label) in enumerate(options, 1)]
         return ctx.shop.ask(self.name, "target", f"{text} Kahan jama karun?", f"{say} कहाँ जमा करूँ?",
@@ -1050,6 +1126,9 @@ class UpiFeature(Feature):
             return self._select(ctx, entry, data["options"][int(choice[1]) - 1])
         if p.customer and len(p.customer.ids) == 1:
             cid = p.customer.ids[0]
+            customer = ctx.shop.customer(cid)
+            if _exact_name(p.customer.name_raw) not in {_exact_name(customer["name"]), _exact_name(customer["name_hi"])}:
+                return self._offer_match(ctx, entry)
             words = set(canonical(p.heard).split())
             matches = []
             for option in data["options"]:
