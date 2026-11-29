@@ -4,7 +4,7 @@ Rules this file keeps:
   * The parser only proposes. Every product, customer, amount and quantity is
     checked here against the shop's own records before anything is written.
   * Money is read back before it is written ("Ramesh ke khaate mein ₹196
-    likhun?"). A paid cash bill closes at once, and "galat ho gaya" undoes it.
+    likhun?"). "Galat ho gaya" undoes the last action.
   * History is never edited: a correction is a new reversal entry.
   * Each reply has a screen form (Roman) and a spoken form (Devanagari).
 """
@@ -12,8 +12,9 @@ Rules this file keeps:
 from __future__ import annotations
 
 import json
+import math
 import urllib.parse
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 
 from . import ai, features, seed
 from .db import Database, iso, now, parse_iso
@@ -25,6 +26,8 @@ from .lang.translit import has_devanagari
 from .lang.parse import CustomerRef, ItemReq, Matcher, Parse, parse, pretty_name
 
 VERSION = "0.1.0"
+MAX_QTY = 1_000_000
+MAX_PAISE = 100_000_000_000
 
 
 @dataclass
@@ -84,14 +87,14 @@ class Shop:
                 cid = cust_ids[ci]
                 if kind == "bill":
                     lines = [(by_name[name], qty) for name, qty in what]
-                    self._write_bill(lines, cid, "udhaar", at, adjust_stock=False)
+                    self._write_bill(lines, cid, [_payment("udhaar", _lines_total(lines))], at, adjust_stock=False)
                 else:
-                    self._ledger(cid, "payment", to_paise(what), "Cash diya", None, at, pay_mode="cash")
+                    self._ledger(cid, "payment", to_paise(what), "Cash diya", None, at, pay_mode="cash", notify=False)
             for hour, what in seed.TODAY_CASH:
                 at = t0.replace(hour=hour, minute=12, second=0)
                 if at < t0:
                     lines = [(by_name[name], qty) for name, qty in what]
-                    self._write_bill(lines, None, "cash", at, adjust_stock=False)
+                    self._write_bill(lines, None, [_payment("cash", _lines_total(lines))], at, adjust_stock=False)
             for feature in features.FEATURES:
                 feature.seed(self.ctx, t0)
 
@@ -135,9 +138,9 @@ class Shop:
                 "balance_paise": balance, "balance": balance / 100,
                 "last_activity": last, "days_since": self._days_since(last)}
 
-    def bill_lines(self) -> list[dict]:
+    def bill_lines(self, bill: dict | None = None) -> list[dict]:
         out = []
-        for line in self._bill()["lines"]:
+        for line in (bill if bill is not None else self._bill())["lines"]:
             product = self.product(line["product_id"])
             price = product["price_paise"]
             total = line_amount(line["qty"], price)
@@ -170,8 +173,9 @@ class Shop:
 
     def state(self) -> dict:
         shop = self.db.one("SELECT id, name, owner, language, is_demo FROM shops WHERE id = ?", (self.shop_id,))
-        lines = self.bill_lines()
-        total = sum(line["line_paise"] for line in lines)
+        session = self._session()
+        bills = [self._bill_public(session["bills"][bid]) for bid in session["order"]]
+        active = next(bill for bill in bills if bill["id"] == session["active"])
         owing = [self.customer_row(customer["id"]) for customer in self.customers()]
         owing = sorted((row for row in owing if row["balance_paise"]), key=lambda row: -row["balance_paise"])
         outstanding = sum(row["balance_paise"] for row in owing if row["balance_paise"] > 0)
@@ -183,7 +187,9 @@ class Shop:
             " FROM voice_commands WHERE shop_id = ? ORDER BY id DESC LIMIT 15", (self.shop_id,))]
         return {
             "shop": dict(shop),
-            "bill": {"items": lines, "total_paise": total, "total": total / 100, "count": len(lines)},
+            "bill": active,
+            "active_bill": active,
+            "open_bills": bills,
             "pending": self._pending_public(),
             "today": self.today(),
             "khata": {"total_outstanding_paise": outstanding, "total_outstanding": outstanding / 100,
@@ -223,29 +229,38 @@ class Shop:
         )
 
     def _ledger(self, cid: int, typ: str, amount_paise: int, note: str, bill_id: int | None, at=None,
-                reverses: int | None = None, delta: int | None = None, pay_mode: str | None = None) -> int:
+                reverses: int | None = None, delta: int | None = None, pay_mode: str | None = None,
+                notify: bool = True) -> int:
         if delta is None:
             delta = amount_paise if typ == "credit" else -amount_paise
-        return self.db.run(
+        entry_id = self.db.run(
             "INSERT INTO ledger (shop_id, customer_id, type, amount_paise, delta_paise, pay_mode, bill_id,"
             " note, reverses_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (self.shop_id, cid, typ, amount_paise, delta, pay_mode, bill_id, note, reverses, iso(at or now())),
         )
+        event = {"credit": "credit_written", "payment": "payment_recorded"}.get(typ)
+        if notify and event:
+            self.emit(event, customer_id=cid, amount_paise=amount_paise, pay_mode=pay_mode,
+                      bill_id=bill_id, ledger_id=entry_id)
+        return entry_id
 
     def _stock_movement(self, pid: int, kind: str, qty: float, bill_id: int, at: str) -> None:
         self.db.run("INSERT INTO stock_movements (shop_id, product_id, type, qty, ref_type, ref_id, created_at)"
                     " VALUES (?, ?, ?, ?, 'bill', ?, ?)", (self.shop_id, pid, kind, qty, bill_id, at))
         self.db.run("UPDATE products SET stock = ROUND(stock + ?, 4) WHERE shop_id = ? AND id = ?",
                     (qty, self.shop_id, pid))
+        self.emit("stock_changed", product_id=pid, qty=qty, type=kind, ref_type="bill", ref_id=bill_id)
 
-    def _write_bill(self, lines: list[tuple[dict, float]], cid: int | None,
-                    mode: str, at=None, adjust_stock: bool = True) -> tuple[int, int | None]:
+    def _write_bill(self, lines: list[tuple[dict, float]], cid: int | None, payments: list[dict],
+                    at=None, adjust_stock: bool = True, label: str | None = None) -> tuple[int, int | None]:
         at = at or now()
         amounts = [line_amount(qty, product["price_paise"]) for product, qty in lines]
         total = sum(amounts)
+        if sum(part["amount_paise"] for part in payments) != total:
+            raise ValueError("Bill payments must match the total")
         bill_id = self.db.run(
-            "INSERT INTO bills (shop_id, customer_id, status, total_paise, created_at) VALUES (?, ?, 'closed', ?, ?)",
-            (self.shop_id, cid, total, iso(at)),
+            "INSERT INTO bills (shop_id, customer_id, status, total_paise, label, created_at)"
+            " VALUES (?, ?, 'closed', ?, ?, ?)", (self.shop_id, cid, total, label, iso(at)),
         )
         for (product, qty), amount in zip(lines, amounts):
             self.db.run(
@@ -254,12 +269,17 @@ class Shop:
                 (self.shop_id, bill_id, product["id"], qty, product["price_paise"], amount))
             if adjust_stock:
                 self._stock_movement(product["id"], "sale", -qty, bill_id, iso(at))
-        self.db.run("INSERT INTO bill_payments (shop_id, bill_id, mode, amount_paise) VALUES (?, ?, ?, ?)",
-                    (self.shop_id, bill_id, mode, total))
         ledger_id = None
-        if mode == "udhaar" and cid is not None:
-            note = ", ".join(f"{qty_label(qty, product['unit'])} {product['name']}" for product, qty in lines)
-            ledger_id = self._ledger(cid, "credit", total, note, bill_id, at, pay_mode="udhaar")
+        for payment in payments:
+            mode, amount = payment["mode"], payment["amount_paise"]
+            self.db.run("INSERT INTO bill_payments (shop_id, bill_id, mode, amount_paise, ref) VALUES (?, ?, ?, ?, ?)",
+                        (self.shop_id, bill_id, mode, amount, payment.get("ref")))
+            if mode == "udhaar":
+                note = ", ".join(f"{qty_label(qty, product['unit'])} {product['name']}" for product, qty in lines)
+                ledger_id = self._ledger(cid, "credit", amount, note, bill_id, at, pay_mode="udhaar",
+                                         notify=adjust_stock)
+        if adjust_stock:
+            self.emit("bill_closed", bill_id=bill_id, payments=payments, total_paise=total, customer_id=cid)
         return bill_id, ledger_id
 
     def _reverse(self, entry_id: int, note: str) -> None:
@@ -282,14 +302,51 @@ class Shop:
         for row in movements:
             self._stock_movement(row["product_id"], "reversal", -row["qty"], bill_id, at)
         self.db.run("UPDATE bills SET status = 'void', voided_at = ? WHERE shop_id = ? AND id = ?", (at, *args))
+        payments = [dict(row) for row in self.db.q(
+            "SELECT mode, amount_paise, ref FROM bill_payments WHERE shop_id = ? AND bill_id = ? ORDER BY id", args)]
+        self.emit("bill_voided", bill_id=bill_id, payments=payments)
         return [dict(row) for row in self.db.q("SELECT * FROM bill_items WHERE shop_id = ? AND bill_id = ?", args)]
 
     # -- session (the open bill, the pending question, the undo stack) ----------
+    def _session(self) -> dict:
+        session = self.db.get_kv("open_bills", shop_id=self.shop_id)
+        if session is not None:
+            return session
+        session = {"active": None, "order": [], "bills": {}, "next_id": 1}
+        bill = self._new_open_bill(session)
+        legacy = self.db.get_kv("bill", shop_id=self.shop_id)
+        if legacy:
+            bill.update(lines=legacy["lines"], next_id=legacy["next_id"])
+        return session
+
+    def _save_session(self, session: dict) -> None:
+        self.db.set_kv("open_bills", session, shop_id=self.shop_id)
+
+    def _new_open_bill(self, session: dict, customer_id: int | None = None) -> dict:
+        number = session["next_id"]
+        bid = f"b{number}"
+        label = self.customer(customer_id)["name"] if customer_id else f"Bill {number}"
+        bill = {"id": bid, "label": label, "customer_id": customer_id, "lines": [], "next_id": 1}
+        session["next_id"] += 1
+        session["active"] = bid
+        session["order"].append(bid)
+        session["bills"][bid] = bill
+        return bill
+
     def _bill(self) -> dict:
-        return self.db.get_kv("bill", {"lines": [], "next_id": 1}, shop_id=self.shop_id)
+        session = self._session()
+        return session["bills"][session["active"]]
 
     def _save_bill(self, bill: dict) -> None:
-        self.db.set_kv("bill", bill, shop_id=self.shop_id)
+        session = self._session()
+        session["bills"][bill["id"]] = bill
+        self._save_session(session)
+
+    def _bill_public(self, bill: dict) -> dict:
+        lines = self.bill_lines(bill)
+        total = sum(line["line_paise"] for line in lines)
+        return {"id": bill["id"], "label": bill["label"], "customer_id": bill["customer_id"],
+                "items": lines, "total_paise": total, "total": total / 100, "count": len(lines)}
 
     def _pending(self) -> dict | None:
         return self.db.get_kv("pending", shop_id=self.shop_id)
@@ -450,7 +507,7 @@ class Shop:
                 return self._ask_choose(pending["action"], p.customer.ids)
             # A name we do not know, said on its own ("Raju"): offer a new khata.
             words = [t for t in tokenize(p.heard) if not t.sep]
-            if ((pending["action"].get("type") in ("udhaar_bill", "credit") or "feature" in pending["action"])
+            if (_allows_new_customer(pending["action"])
                     and p.intent == "unknown"
                     and 1 <= len(words) <= 2 and all(t.roman.isalpha() for t in words)):
                 ref = CustomerRef([], pretty_name(words), p.heard, 0.7)
@@ -461,13 +518,14 @@ class Shop:
             price = p.amount
             if price is None and p.items and p.items[0].product_id is None and p.items[0].value is not None:
                 price = p.items[0].value  # "das" parsed as a bare quantity
-            if price is None or to_paise(price) <= 0:
+            amount = _positive_paise(price)
+            if amount is None:
                 if p.intent == "unknown":
                     return Reply("Daam samajh nahi aaya. Sirf rupaye boliye, jaise 'das rupaye'.",
                                  "दाम समझ नहीं आया। सिर्फ़ रुपये बोलिए, जैसे दस रुपये।", "ask", status="asked")
                 return None
             self._set_pending(None)
-            return self._create_product_and_add(pending["item"], to_paise(price))
+            return self._create_product_and_add(pending["item"], amount)
         return None
 
     def _proceed(self, action: dict) -> Reply:
@@ -476,7 +534,9 @@ class Shop:
             if action.get("confirm_customer", True):
                 return self._confirm_feature_customer(action)
             return self._run_action(action)
-        if action["type"] in ("udhaar_bill", "credit", "payment"):
+        if action["type"] in {"udhaar_bill", "split_bill"}:
+            return self._confirm_checkout(action)
+        if action["type"] in ("credit", "payment"):
             if action.get("full"):
                 action = dict(action, amount_paise=self.balance(action["customer_id"]))
                 if action["amount_paise"] <= 0:
@@ -514,6 +574,8 @@ class Shop:
         amt = action.get("amount_paise")
         if kind == "udhaar_bill":
             return f"({money(amt)} udhaar likhna hai)", f"({money_say(amt)} उधार लिखना है)"
+        if kind == "split_bill":
+            return f"({money(amt)} udhaar likhna hai)", f"({money_say(amt)} उधार लिखना है)"
         if kind == "credit":
             return f"({money(amt)} udhaar likhna hai)", f"({money_say(amt)} उधार लिखना है)"
         if kind == "payment" and action.get("full"):
@@ -528,25 +590,36 @@ class Shop:
     def resolve_customer(self, p: Parse, action: dict, confirm: bool = True) -> Reply:
         return self._with_customer(p, dict(action, confirm_customer=confirm))
 
-    def _with_customer(self, p: Parse, action: dict, confirm: bool = True) -> Reply:
+    def _with_customer(self, p: Parse, action: dict) -> Reply:
         """Resolve the customer for `action`, asking if needed, then confirm or run it."""
         ref: CustomerRef | None = p.customer
         if ref and len(ref.ids) > 1:
             return self._ask_choose(action, ref.ids)
         if ref and len(ref.ids) == 1:
             return self._proceed(dict(action, customer_id=ref.ids[0]))
-        if p.new_name and (action.get("type") in ("udhaar_bill", "credit") or "feature" in action):
-            action = dict(action, new_name=p.new_name.name, new_name_hi=p.new_name.name_raw or p.new_name.name)
+        if p.new_name and _allows_new_customer(action):
+            action = dict(action, customer_id=None, new_name=p.new_name.name,
+                          new_name_hi=p.new_name.name_raw or p.new_name.name)
             if "feature" in action:
                 return self._confirm_feature_customer(action)
+            if action["type"] == "open_customer_bill":
+                return self.confirm(action, f"{action['new_name']} ka khata kholkar bill banaun?",
+                                    f"{action['new_name_hi']} का खाता खोलकर बिल बनाऊँ?")
+            if action["type"] in {"udhaar_bill", "split_bill"}:
+                return self._confirm_checkout(action)
             return self._confirm(action)
         if p.new_name:
             return Reply(f"'{p.new_name.name}' naam ka koi khata nahi mila.",
                          f"{p.new_name.name_raw or p.new_name.name} नाम का कोई खाता नहीं मिला।", "warn", status="failed")
+        if action.get("customer_id"):
+            return self._proceed(action)
         prompt = {"udhaar_bill": ("Kiske khaate mein likhun?", "किसके खाते में लिखूँ?"),
                   "credit": ("Kiske naam udhaar likhun?", "किसके नाम उधार लिखूँ?"),
                   "payment": ("Kisne paise diye?", "किसने पैसे दिए?"),
                   "balance": ("Kiska hisaab dekhun?", "किसका हिसाब देखूँ?"),
+                  "split_bill": ("Kiske khaate mein likhun?", "किसके खाते में लिखूँ?"),
+                  "open_customer_bill": ("Kiska bill banaun?", "किसका बिल बनाऊँ?"),
+                  "switch_bill": ("Kiska bill kholun?", "किसका बिल खोलूँ?"),
                   "reminder": ("Kisko reminder bhejun?", "किसको रिमाइंडर भेजूँ?")}.get(
                       action.get("type"), ("Kis grahak ke liye?", "किस ग्राहक के लिए?"))
         self._set_pending({"kind": "name", "action": action, "prompt": prompt[0], "options": []})
@@ -592,27 +665,41 @@ class Shop:
                 else:
                     text += f" Baaki {money(bal - amt)} bachega."
                     say += f" बाकी {money_say(bal - amt)} बचेगा।"
-        if action["type"] in ("udhaar_bill", "credit"):
-            for feature in features.FEATURES:
-                for note, note_hi in feature.confirm_notes(self.ctx, action):
-                    text += f"\n{note}"
-                    say += f"\n{note_hi}"
+        if action["type"] == "credit":
+            text, say = self._add_confirm_notes(action, text, say)
         return self.confirm(action, text, say)
 
+    def _add_confirm_notes(self, action: dict, text: str, say: str) -> tuple[str, str]:
+        for feature in features.FEATURES:
+            for note, note_hi in feature.confirm_notes(self.ctx, action):
+                text += f"\n{note}"
+                say += f"\n{note_hi}"
+        return text, say
+
     def _run_action(self, action: dict) -> Reply:
-        if "new_name" in action and not action.get("customer_id"):
-            cid = self._create_customer(action["new_name"], action["new_name_hi"])
-            action = dict(action, customer_id=cid)
         if "feature" in action:
             feature = features.get(action["feature"])
-            if feature:
-                return feature.confirmed(self.ctx, action)
-            return self._do_unknown(Parse("unknown", 0, ""))
-        kind = action["type"]
-        cid = action["customer_id"]
+            if feature is None:
+                return self._do_unknown(Parse("unknown", 0, ""))
+            return feature.confirmed(self.ctx, self._with_new_customer(action))
+        kind = action.get("type")
+        if kind == "add_checked":
+            items = [ItemReq(**item) for item in action["items"]]
+            if action.get("checkout"):
+                p = Parse("checkout_udhaar", 1, "", items=items,
+                          customer=CustomerRef(**action["customer"]) if action.get("customer") else None,
+                          new_name=CustomerRef(**action["new_name_ref"]) if action.get("new_name_ref") else None)
+                return self._start_udhaar_checkout(p)
+            return self._add_to_bill(items)
+        if kind == "edit_checked":
+            return self._set_line_qty(action["product_id"], action["qty"])
+        if kind in {"udhaar_bill", "split_bill", "paid_bill"}:
+            return self._finish_checkout(action)
+        action = self._with_new_customer(action)
+        cid = action.get("customer_id")
+        if kind in {"open_customer_bill", "switch_bill"}:
+            return self._select_customer_bill(cid, create=kind == "open_customer_bill")
         c = self.customer(cid)
-        if kind == "udhaar_bill":
-            return self._close_bill_udhaar(cid)
         if kind == "credit":
             amt = action["amount_paise"]
             lid = self._ledger(cid, "credit", amt, "Udhaar likha", None, pay_mode="udhaar")
@@ -641,12 +728,20 @@ class Shop:
             return self._reminder(cid)
         return Reply("Ye kaam abhi nahi hota.", "यह काम अभी नहीं होता।", "error", status="failed")
 
+    def _with_new_customer(self, action: dict) -> dict:
+        if action.get("new_name") and not action.get("customer_id"):
+            cid = self._create_customer(action["new_name"], action["new_name_hi"])
+            return dict(action, customer_id=cid)
+        return action
+
     # =====================================================================
     # Intents
     # =====================================================================
     def _qty_for(self, item: ItemReq, prod: dict) -> float:
         """Spoken quantity -> quantity in the product's own unit."""
         v = item.value if item.value is not None else 1.0
+        if not math.isfinite(v) or v < 0 or v > MAX_QTY:
+            return -1.0
         unit, factor, pu = item.unit, item.factor, prod["unit"]
         if unit == "rs":
             # "pachaas rupaye ka tel": as much as that money buys
@@ -674,11 +769,13 @@ class Shop:
                 continue
             prod = self.product(item.product_id)
             q = self._qty_for(item, prod)
-            if q <= 0:
+            if not 0 < q <= MAX_QTY:
                 continue
             line = next((l for l in bill["lines"] if l["product_id"] == prod["id"]), None)
             if line:
-                line["qty"] = round(line["qty"] + q, 3)
+                if line["qty"] + q > MAX_QTY:
+                    continue
+                line["qty"] = round(line["qty"] + q, 4)
             else:
                 line = {"id": bill["next_id"], "product_id": prod["id"], "qty": q}
                 bill["next_id"] += 1
@@ -692,8 +789,36 @@ class Shop:
         return sum(line["line_paise"] for line in self.bill_lines())
 
     def _do_add_items(self, p: Parse) -> Reply:
-        added, undo_lines = self._add_lines(p.items)
-        unknown = next((i for i in p.items if i.product_id is None), None)
+        warning = self._check_items(p.items, {"type": "add_checked", "items": [asdict(item) for item in p.items]})
+        return warning or self._add_to_bill(p.items)
+
+    def _check_items(self, items: list[ItemReq], action: dict) -> Reply | None:
+        quantities: dict[int, float] = {}
+        for item in items:
+            if item.product_id is not None:
+                product = self.product(item.product_id)
+                qty = self._qty_for(item, product)
+                if qty > 0:
+                    quantities[product["id"]] = quantities.get(product["id"], 0) + qty
+        return self._check_lines(quantities, action)
+
+    def _check_lines(self, quantities: dict[int, float], action: dict) -> Reply | None:
+        warnings = []
+        for pid, qty in quantities.items():
+            product = self.product(pid)
+            for feature in features.FEATURES:
+                warning = feature.line_check(self.ctx, product, qty)
+                if warning is not None:
+                    warnings.append(warning)
+        if warnings:
+            text = " ".join(text for text, _ in warnings)
+            say = " ".join(say for _, say in warnings)
+            return self.confirm(action, f"{text} Phir bhi bill banaun?", f"{say} फिर भी बिल बनाऊँ?")
+        return None
+
+    def _add_to_bill(self, items: list[ItemReq]) -> Reply:
+        added, undo_lines = self._add_lines(items)
+        unknown = next((item for item in items if item.product_id is None), None)
         merged: dict[int, tuple[dict, float]] = {}
         for pr, q in added:  # "ek Maggi ... aur ek Maggi" is said once in the reply
             prev = merged.get(pr["id"])
@@ -701,7 +826,8 @@ class Shop:
         parts_en = [f"{qty_label(q, pr['unit'])} {pr['name']}" for pr, q in merged.values()]
         parts_hi = [f"{qty_say(q, pr['unit'])} {pr['name_hi']}" for pr, q in merged.values()]
         if added:
-            self.push_undo({"type": "add", "lines": undo_lines, "label": join_en(parts_en)})
+            self.push_undo({"type": "add", "open_bill_id": self._bill()["id"],
+                            "lines": undo_lines, "label": join_en(parts_en)})
         total = self._bill_total()
         text = say = ""
         tone = "ok"
@@ -725,6 +851,8 @@ class Shop:
             text += f" '{unknown.name}' list mein nahi hai. Iska daam kya hai?"
             say += f" {unknown.name_raw or unknown.name} लिस्ट में नहीं है। इसका दाम क्या है?"
             return Reply(text.strip(), say.strip(), "ask", highlight={"type": "bill"}, status="asked")
+        if not added:
+            return Reply("Kitna saamaan jodun?", "कितना सामान जोड़ूँ?", "ask", status="asked")
         return Reply(text, say, tone, highlight={"type": "bill"})
 
     def _create_product_and_add(self, item: dict, price: int) -> Reply:
@@ -736,8 +864,11 @@ class Shop:
             " VALUES (?, ?, ?, '[]', ?, ?, 0, 0)",
             (self.shop_id, item["name"], item["name_hi"], unit, price))
         req = ItemReq(pid, item["name"], item["name_hi"], item.get("value"), item.get("unit"), item.get("factor") or 1.0)
+        warning = self._check_items([req], {"type": "add_checked", "items": [asdict(req)]})
+        if warning is not None:
+            return warning
         added, undo_lines = self._add_lines([req])
-        self.push_undo({"type": "add", "lines": undo_lines, "label": item["name"]})
+        self.push_undo({"type": "add", "open_bill_id": self._bill()["id"], "lines": undo_lines, "label": item["name"]})
         total = self._bill_total()
         q = added[0][1] if added else 1
         return Reply(f"{item['name']} {money(price)}/{unit} list mein save kiya, aur {qty_label(q, unit)} bill mein jod diya. Total {money(total)}.",
@@ -752,7 +883,7 @@ class Shop:
             return Reply(f"{names} bill mein nahi hai.", f"{names} बिल में नहीं है।", "warn", status="failed")
         bill["lines"] = [l for l in bill["lines"] if l["product_id"] not in p.product_ids]
         self._save_bill(bill)
-        self.push_undo({"type": "restore", "lines": [{"product_id": l["product_id"], "qty": l["qty"]} for l in removed]})
+        self.push_undo({"type": "restore", "open_bill_id": bill["id"], "lines": removed})
         names = [self.product(l["product_id"]) for l in removed]
         total = self._bill_total()
         return Reply(f"{join_en([n['name'] for n in names])} hata diya. Total {money(total)}.",
@@ -763,68 +894,266 @@ class Shop:
         bill = self._bill()
         if not bill["lines"]:
             return Reply("Bill pehle se khaali hai.", "बिल पहले से खाली है।")
-        self.push_undo({"type": "restore", "lines": [{"product_id": l["product_id"], "qty": l["qty"]} for l in bill["lines"]]})
+        self.push_undo({"type": "restore", "open_bill_id": bill["id"], "lines": bill["lines"]})
         bill["lines"] = []
         self._save_bill(bill)
         return Reply("Naya bill shuru. Saamaan boliye.", "नया बिल शुरू। सामान बोलिए।", highlight={"type": "bill"})
+
+    def _do_new_bill(self, p: Parse) -> Reply:
+        session = self._session()
+        bill = self._new_open_bill(session)
+        self._save_session(session)
+        return Reply(f"{bill['label']} shuru. Saamaan boliye.", "नया बिल शुरू। सामान बोलिए।",
+                     highlight={"type": "bill"})
+
+    def _do_open_customer_bill(self, p: Parse) -> Reply:
+        return self._with_customer(p, {"type": "open_customer_bill"})
+
+    def _do_switch_bill(self, p: Parse) -> Reply:
+        if p.ordinal is None:
+            return self._with_customer(p, {"type": "switch_bill"})
+        session = self._session()
+        if 1 <= p.ordinal <= len(session["order"]):
+            return self._activate_bill(session, session["order"][p.ordinal - 1])
+        return self._no_open_bill()
+
+    def _select_customer_bill(self, cid: int, *, create: bool) -> Reply:
+        session = self._session()
+        bid = next((bid for bid, bill in session["bills"].items() if bill["customer_id"] == cid), None)
+        if bid is None:
+            if not create:
+                return self._no_open_bill()
+            active = session["bills"][session["active"]]
+            if not active["lines"] and active["customer_id"] is None:
+                active.update(customer_id=cid, label=self.customer(cid)["name"])
+                bid = active["id"]
+            else:
+                bid = self._new_open_bill(session, cid)["id"]
+        return self._activate_bill(session, bid)
+
+    def _activate_bill(self, session: dict, bid: str) -> Reply:
+        session["active"] = bid
+        self._save_session(session)
+        bill = session["bills"][bid]
+        name_hi = self.customer(bill["customer_id"])["name_hi"] if bill["customer_id"] else f"बिल {bid[1:]}"
+        total = self._bill_total()
+        return Reply(f"{bill['label']} khula. Total {money(total)}.",
+                     f"{name_hi} खुला। कुल {money_say(total)}।", highlight={"type": "bill"})
+
+    def _no_open_bill(self) -> Reply:
+        return Reply("Woh bill khula nahi hai.", "वह बिल खुला नहीं है।", "warn", status="failed")
+
+    def _do_bill_total(self, p: Parse) -> Reply:
+        total = self._bill_total()
+        return Reply(f"Abhi total {money(total)} hai.", f"अभी कुल {money_say(total)} है।",
+                     highlight={"type": "bill"})
+
+    def _do_edit_line(self, p: Parse) -> Reply:
+        item = p.items[0]
+        product = self.product(item.product_id)
+        line = next((line for line in self._bill()["lines"] if line["product_id"] == item.product_id), None)
+        if line is None:
+            return Reply(f"{product['name']} bill mein nahi hai.", f"{product['name_hi']} बिल में नहीं है।",
+                         "warn", status="failed")
+        old_item = p.extra["old_item"]
+        if old_item and self._qty_for(old_item, product) != line["qty"]:
+            return Reply(f"Bill mein {qty_label(line['qty'], product['unit'])} {product['name']} hai. Kitna karun?",
+                         f"बिल में {qty_say(line['qty'], product['unit'])} {product['name_hi']} है। कितना करूँ?",
+                         "ask", status="asked")
+        qty = self._qty_for(item, product)
+        if item.value is None or not math.isfinite(qty) or qty < 0 or qty > MAX_QTY:
+            return Reply("Kitna karun?", "कितना करूँ?", "ask", status="asked")
+        if qty > line["qty"]:
+            warning = self._check_lines({product["id"]: qty - line["qty"]},
+                                        {"type": "edit_checked", "product_id": product["id"], "qty": qty})
+            if warning is not None:
+                return warning
+        return self._set_line_qty(product["id"], qty)
+
+    def _set_line_qty(self, pid: int, qty: float) -> Reply:
+        bill = self._bill()
+        line = next(line for line in bill["lines"] if line["product_id"] == pid)
+        self.push_undo({"type": "replace", "open_bill_id": bill["id"], "lines": [dict(line)]})
+        if qty:
+            line["qty"] = qty
+        else:
+            bill["lines"].remove(line)
+        self._save_bill(bill)
+        product = self.product(pid)
+        total = self._bill_total()
+        return Reply(f"{product['name']} ab {qty_label(qty, product['unit'])}. Total {money(total)}.",
+                     f"{product['name_hi']} अब {qty_say(qty, product['unit'])}। कुल {money_say(total)}।",
+                     highlight={"type": "bill"})
 
     def _empty_bill_reply(self) -> Reply:
         return Reply("Bill khaali hai. Pehle saamaan boliye, jaise 'do kilo aata'.",
                      "बिल खाली है। पहले सामान बोलिए, जैसे दो किलो आटा।", "warn", status="failed")
 
     def _do_checkout_udhaar(self, p: Parse) -> Reply:
+        action = {"type": "add_checked", "checkout": True, "items": [asdict(item) for item in p.items],
+                  "customer": asdict(p.customer) if p.customer else None,
+                  "new_name_ref": asdict(p.new_name) if p.new_name else None}
+        warning = self._check_items(p.items, action)
+        return warning or self._start_udhaar_checkout(p)
+
+    def _start_udhaar_checkout(self, p: Parse) -> Reply:
+        if any(item.product_id is None for item in p.items):
+            return self._add_to_bill(p.items)
         if p.items:
-            added, undo_lines = self._add_lines(p.items)
+            _, undo_lines = self._add_lines(p.items)
             if undo_lines:
-                self.push_undo({"type": "add", "lines": undo_lines, "label": "saamaan"})
+                self.push_undo({"type": "add", "open_bill_id": self._bill()["id"],
+                                "lines": undo_lines, "label": "saamaan"})
         total = self._bill_total()
         if total <= 0:
             return self._empty_bill_reply()
-        return self._with_customer(p, {"type": "udhaar_bill", "amount_paise": total}, confirm=True)
-
-    def _close_bill_udhaar(self, cid: int) -> Reply:
-        lines = self._bill()["lines"]
-        if not lines:
-            return self._empty_bill_reply()
-        prods = [(self.product(l["product_id"]), l["qty"]) for l in lines]
-        bill_id, lid = self._write_bill(prods, cid, "udhaar")
-        self._save_bill({"lines": [], "next_id": self._bill()["next_id"]})
-        c = self.customer(cid)
-        total = sum(line_amount(q, pr["price_paise"]) for pr, q in prods)
-        self.push_undo({"type": "bill", "bill_id": bill_id, "ledger_id": lid, "label": f"{money(total)} udhaar ({c['name']})"})
-        bal = self.balance(cid)
-        return Reply(f"Likh diya: {money(total)} {c['name']} ke khaate mein. Ab kul {money(bal)} baaki.",
-                     f"लिख दिया। {c['name_hi']} का अब कुल {money_say(bal)} बाकी है।",
-                     highlight={"type": "customer", "id": cid})
+        return self._start_checkout(p, "udhaar_bill", [_payment("udhaar", total)], total)
 
     def _do_checkout_paid(self, p: Parse) -> Reply:
-        lines = self._bill()["lines"]
-        if not lines:
+        if not self._bill()["lines"]:
             return self._empty_bill_reply()
-        mode = p.pay_mode or "cash"
-        prods = [(self.product(l["product_id"]), l["qty"]) for l in lines]
-        bill_id, _ = self._write_bill(prods, None, mode)
-        self._save_bill({"lines": [], "next_id": self._bill()["next_id"]})
-        total = sum(line_amount(q, pr["price_paise"]) for pr, q in prods)
-        self.push_undo({"type": "bill", "bill_id": bill_id, "ledger_id": None, "label": f"{money(total)} bill"})
-        how = "UPI se" if mode == "upi" else "cash"
-        return Reply(f"{money(total)} {how} mil gaye. Bill band.", f"{money_say(total)} मिल गए। बिल बंद।",
+        total = self._bill_total()
+        if p.amount is not None and _positive_paise(p.amount) != total:
+            return Reply(f"Bill {money(total)} ka hai. Kitne paise mile?",
+                         f"बिल {money_say(total)} का है। कितने पैसे मिले?", "ask", status="asked")
+        return self._start_checkout(p, "paid_bill", [_payment(p.pay_mode or "cash", total)], total)
+
+    def _do_checkout_split(self, p: Parse) -> Reply:
+        total = self._bill_total()
+        if total <= 0:
+            return self._empty_bill_reply()
+        parts = p.extra["payments"]
+        kinds = [part["kind"] for part in parts]
+        modes = [part["mode"] for part in parts]
+        if len(set(modes)) != len(modes) or "missing" in kinds or kinds.count("remainder") > 1:
+            return self._split_question(total)
+        if kinds == ["half", "half"]:
+            amounts = [total // 2, total - total // 2]
+        else:
+            amounts = []
+            for part in parts:
+                kind = part["kind"]
+                if kind == "half":
+                    amounts.append(total // 2)
+                elif kind == "remainder":
+                    amounts.append(0)
+                else:
+                    amount = _positive_paise(part["value"])
+                    if amount is None:
+                        return self._split_question(total)
+                    amounts.append(amount)
+            if "remainder" in kinds:
+                amounts[kinds.index("remainder")] = total - sum(amounts)
+        if sum(amounts) != total or min(amounts) <= 0:
+            return self._split_question(total)
+        return self._start_checkout(p, "split_bill", [_payment(mode, amount) for mode, amount in zip(modes, amounts)], total)
+
+    def _split_question(self, total: int) -> Reply:
+        return Reply(f"Bill {money(total)} ka hai. Har tareeke se kitne paise aaye?",
+                     f"बिल {money_say(total)} का है। हर तरीके से कितने पैसे आए?", "ask", status="asked")
+
+    def _start_checkout(self, p: Parse, kind: str, payments: list[dict], total: int) -> Reply:
+        bill = self._bill()
+        udhaar = next((part["amount_paise"] for part in payments if part["mode"] == "udhaar"), 0)
+        action = {"type": kind, "payments": payments, "total_paise": total, "amount_paise": udhaar,
+                  "open_bill_id": bill["id"], "customer_id": bill["customer_id"]}
+        if udhaar and (p.customer or p.new_name or not bill["customer_id"]):
+            return self._with_customer(p, action)
+        return self._confirm_checkout(action)
+
+    def _confirm_checkout(self, action: dict) -> Reply:
+        payments = _checkout_payments(action)
+        total = sum(part["amount_paise"] for part in payments)
+        customer_id = action.get("customer_id")
+        if "new_name" in action:
+            name, name_hi = action["new_name"], action["new_name_hi"]
+            prefix = f"{name} ka khata nahi hai. Naya khata kholkar "
+            prefix_hi = f"{name_hi} का खाता नहीं है। नया खाता खोलकर "
+        else:
+            customer = self.customer(customer_id) if customer_id else None
+            name, name_hi = (customer["name"], customer["name_hi"]) if customer else ("", "")
+            prefix = prefix_hi = ""
+        english, hindi = [], []
+        for part in payments:
+            mode, amount = part["mode"], part["amount_paise"]
+            en, hi = {
+                "cash": ("cash", "नकद"),
+                "upi": ("UPI", "यूपीआई"),
+                "udhaar": (f"{name} ke khaate mein", f"{name_hi} के खाते में"),
+            }[mode]
+            english.append(f"{money(amount)} {en}")
+            hindi.append(f"{money_say(amount)} {hi}")
+        if action["type"] == "udhaar_bill":
+            text = f"{prefix}{english[0]} likhun?"
+            say = f"{prefix_hi}{hindi[0]} लिखूँ?"
+        else:
+            text = f"{prefix}{money(total)} ka bill band karun? {join_en(english)}."
+            say = f"{prefix_hi}{money_say(total)} का बिल बंद करूँ? {join_hi(hindi)}।"
+        if action.get("amount_paise"):
+            if customer_id:
+                balance = self.balance(customer_id)
+                if balance > 0:
+                    text += f" Pehle se {money(balance)} baaki hai."
+                    say += f" पहले से {money_say(balance)} बाकी है।"
+            text, say = self._add_confirm_notes(action, text, say)
+        return self.confirm(action, text, say)
+
+    def _finish_checkout(self, action: dict) -> Reply:
+        session = self._session()
+        bill = session["bills"][session["active"]]
+        if not bill["lines"]:
+            return self._empty_bill_reply()
+        lines = [(self.product(line["product_id"]), line["qty"]) for line in bill["lines"]]
+        payments = _checkout_payments(action)
+        total = _lines_total(lines)
+        if bill["id"] != action.get("open_bill_id", bill["id"]) or total != sum(part["amount_paise"] for part in payments):
+            return Reply("Bill badal gaya. Paise phir se batayein.", "बिल बदल गया। पैसे फिर से बताइए।",
+                         "warn", status="failed")
+        cid = self._with_new_customer(action).get("customer_id")
+        label = self.customer(cid)["name"] if cid else bill["label"]
+        bill_id, ledger_id = self._write_bill(lines, cid, payments, label=label)
+        index = session["order"].index(bill["id"])
+        session["order"].remove(bill["id"])
+        del session["bills"][bill["id"]]
+        blank = None
+        if session["order"]:
+            session["active"] = session["order"][min(index, len(session["order"]) - 1)]
+        else:
+            blank = self._new_open_bill(session)["id"]
+        self._save_session(session)
+        self.push_undo({"type": "bill", "bill_id": bill_id, "ledger_id": ledger_id,
+                        "bill": bill, "order_index": index, "auto_blank": blank, "label": f"{money(total)} bill"})
+        if ledger_id is not None:
+            customer = self.customer(cid)
+            balance = self.balance(cid)
+            if len(payments) == 1:
+                text = f"Likh diya: {money(total)} {customer['name']} ke khaate mein."
+                say = "लिख दिया।"
+            else:
+                text, say = f"Bill band. {money(action['amount_paise'])} {customer['name']} ke khaate mein.", "बिल बंद।"
+            return Reply(f"{text} Ab kul {money(balance)} baaki.",
+                         f"{say} {customer['name_hi']} का अब कुल {money_say(balance)} बाकी है।",
+                         highlight={"type": "customer", "id": cid})
+        return Reply(f"{money(total)} ka bill band.", f"{money_say(total)} का बिल बंद।",
                      highlight={"type": "today"})
 
     def _do_credit_amount(self, p: Parse) -> Reply:
-        if p.amount is None or to_paise(p.amount) <= 0:
+        amount = _positive_paise(p.amount)
+        if amount is None:
             return Reply("Kitne rupaye likhun?", "कितने रुपये लिखूँ?", "ask", status="asked")
-        return self._with_customer(p, {"type": "credit", "amount_paise": to_paise(p.amount)}, confirm=True)
+        return self._with_customer(p, {"type": "credit", "amount_paise": amount})
 
     def _do_record_payment(self, p: Parse) -> Reply:
+        action = {"type": "payment", "pay_mode": p.pay_mode or "cash"}
         if p.full:
-            return self._with_customer(p, {"type": "payment", "full": True, "amount_paise": 0}, confirm=True)
-        if p.amount is None or to_paise(p.amount) <= 0:
+            return self._with_customer(p, dict(action, full=True, amount_paise=0))
+        amount = _positive_paise(p.amount)
+        if amount is None:
             return Reply("Kitne rupaye mile?", "कितने रुपये मिले?", "ask", status="asked")
-        return self._with_customer(p, {"type": "payment", "amount_paise": to_paise(p.amount)}, confirm=True)
+        return self._with_customer(p, dict(action, amount_paise=amount))
 
     def _do_balance_query(self, p: Parse) -> Reply:
-        return self._with_customer(p, {"type": "balance"}, confirm=False)
+        return self._with_customer(p, {"type": "balance"})
 
     def _say_balance(self, cid: int) -> Reply:
         row = self.customer_row(cid)
@@ -855,7 +1184,7 @@ class Shop:
         return Reply(text, say)
 
     def _do_send_reminder(self, p: Parse) -> Reply:
-        return self._with_customer(p, {"type": "reminder"}, confirm=False)
+        return self._with_customer(p, {"type": "reminder"})
 
     def _reminder(self, cid: int) -> Reply:
         c = self.customer(cid)
@@ -868,7 +1197,7 @@ class Shop:
         msg = (f"Namaste {first} ji, {shop} mein aapka {money(bal)} baaki hai. "
                f"Jab suvidha ho, chuka dijiye. Dhanyavaad!")
         for feature in features.FEATURES:
-            extras = feature.reminder_extras(self.ctx, c, self.balance(cid))
+            extras = feature.reminder_extras(self.ctx, c, bal)
             if extras.get("text"):
                 msg += f"\n{extras['text']}"
             for link in extras.get("links", []):
@@ -928,33 +1257,56 @@ class Shop:
             if feature:
                 return feature.undo(self.ctx, entry)
             return self._do_unknown(p)
-        bill = self._bill()
         kind = entry["type"]
-        if kind == "add":
-            for u in entry["lines"]:
-                line = next((l for l in bill["lines"] if l["product_id"] == u["product_id"]), None)
-                if line:
-                    line["qty"] = round(line["qty"] - u["qty"], 3)
-            bill["lines"] = [l for l in bill["lines"] if l["qty"] > 0.0001]
-            self._save_bill(bill)
-            total = self._bill_total()
-            return Reply(f"Hata diya: {entry.get('label', 'aakhri saamaan')}. Total {money(total)}.",
-                         f"आख़िरी सामान हटा दिया। कुल {money_say(total)}।", highlight={"type": "bill"})
-        if kind == "restore":
-            for u in entry["lines"]:
-                bill["lines"].append({"id": bill["next_id"], "product_id": u["product_id"], "qty": u["qty"]})
-                bill["next_id"] += 1
-            self._save_bill(bill)
-            return Reply("Saamaan wapas bill mein daal diya.", "सामान वापस बिल में डाल दिया।", highlight={"type": "bill"})
+        session = self._session()
+        bid = entry.get("open_bill_id", session["active"])
+        if kind in {"add", "restore", "replace"}:
+            bill = session["bills"].get(bid)
+            if bill is None:
+                return self._no_open_bill()
+            if kind == "add":
+                for undo in entry["lines"]:
+                    line = next((line for line in bill["lines"] if line["product_id"] == undo["product_id"]), None)
+                    if line:
+                        line["qty"] = round(line["qty"] - undo["qty"], 4)
+                bill["lines"] = [line for line in bill["lines"] if line["qty"] > 0]
+            else:
+                saved_products = {line["product_id"] for line in entry["lines"]}
+                bill["lines"] = [line for line in bill["lines"] if line["product_id"] not in saved_products]
+                for saved in entry["lines"]:
+                    line = dict(saved)
+                    if "id" not in line:
+                        line["id"] = bill["next_id"]
+                        bill["next_id"] += 1
+                    bill["lines"].append(line)
+                bill["lines"].sort(key=lambda line: line["id"])
+            session["active"] = bid
+            self._save_session(session)
+            if kind == "add":
+                total = self._bill_total()
+                return Reply(f"Hata diya: {entry.get('label', 'aakhri saamaan')}. Total {money(total)}.",
+                             f"आख़िरी सामान हटा दिया। कुल {money_say(total)}।", highlight={"type": "bill"})
+            return Reply("Saamaan wapas bill mein daal diya.", "सामान वापस बिल में डाल दिया।",
+                         highlight={"type": "bill"})
         if kind == "bill":
             if entry.get("ledger_id"):
                 self._reverse(entry["ledger_id"], "Galti sudhaari: bill radd")
             lines = self._void_bill(entry["bill_id"])
-            bill["lines"] = []
-            for r in lines:
-                bill["lines"].append({"id": bill["next_id"], "product_id": r["product_id"], "qty": r["qty"]})
-                bill["next_id"] += 1
-            self._save_bill(bill)
+            bill = entry.get("bill")
+            if bill is None:
+                bill = self._new_open_bill(session)
+                for line in lines:
+                    bill["lines"].append({"id": bill["next_id"], "product_id": line["product_id"], "qty": line["qty"]})
+                    bill["next_id"] += 1
+            else:
+                blank = session["bills"].get(entry.get("auto_blank"))
+                if blank and not blank["lines"] and blank["customer_id"] is None:
+                    session["order"].remove(blank["id"])
+                    del session["bills"][blank["id"]]
+                session["order"].insert(entry["order_index"], bill["id"])
+                session["bills"][bill["id"]] = bill
+                session["active"] = bill["id"]
+            self._save_session(session)
             return Reply(f"Radd kiya: {entry['label']}. Saamaan wapas counter par hai.",
                          "बिल रद्द किया। सामान वापस काउंटर पर है।", highlight={"type": "bill"})
         if kind == "ledger":
@@ -988,6 +1340,30 @@ class Shop:
     def _do_unknown(self, p: Parse) -> Reply:
         return Reply("Samajh nahi aaya. Aise boliye: 'do kilo aata' ya 'Ramesh ka kitna baaki hai'.",
                      "समझ नहीं आया। ऐसे बोलिए: दो किलो आटा, या रमेश का कितना बाकी है।", "error", status="failed")
+
+
+def _allows_new_customer(action: dict) -> bool:
+    return "feature" in action or action.get("type") in {"udhaar_bill", "split_bill", "credit", "open_customer_bill"}
+
+
+def _positive_paise(rupees: float | None) -> int | None:
+    if rupees is None or not 0 < rupees <= MAX_PAISE / 100:
+        return None
+    return to_paise(rupees) or None
+
+
+def _payment(mode: str, amount_paise: int) -> dict:
+    return {"mode": mode, "amount_paise": amount_paise}
+
+
+def _checkout_payments(action: dict) -> list[dict]:
+    if "payments" in action:
+        return action["payments"]
+    return [_payment("udhaar", action["amount_paise"])]
+
+
+def _lines_total(lines: list[tuple[dict, float]]) -> int:
+    return sum(line_amount(qty, product["price_paise"]) for product, qty in lines)
 
 
 def _days(n: int):

@@ -74,7 +74,9 @@ def test_payment_and_undo_are_append_only(shop):
 def test_undo_paid_bill_puts_goods_back_on_counter(shop):
     sales_before = shop.today()["sales_total_paise"]
     say(shop, "do kilo cheeni aur ek Maggi")
-    say(shop, "paise mil gaye")
+    assert say(shop, "paise mil gaye")["status"] == "asked"
+    assert shop.today()["sales_total_paise"] == sales_before
+    say(shop, "haan")
     assert shop.today()["sales_total_paise"] == sales_before + 10200
     r = say(shop, "galat ho gaya")
     assert shop.today()["sales_total_paise"] == sales_before
@@ -85,6 +87,9 @@ def test_unknown_product_asks_price_and_is_saved(shop):
     r = say(shop, "do kurkure")
     assert r["state"]["pending"]["kind"] == "price"
     r = say(shop, "bees rupaye")
+    assert r["status"] == "asked"
+    assert r["state"]["bill"]["total"] == 0
+    r = say(shop, "haan")
     assert r["state"]["bill"]["total"] == 40
     assert shop.db.one("SELECT price_paise FROM products WHERE name = 'Kurkure'")["price_paise"] == 2000
 

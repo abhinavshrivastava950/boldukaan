@@ -108,6 +108,8 @@ Per shop, in `kv`:
   Spoken: "naya bill" / "agla customer" (open a new bill), "Sunil ka bill" (open
   or switch to Sunil's bill), "pehla bill" / "Ramesh wala bill" (switch),
   "Maggi do se ek kar do" (change one line), "kitna hua" (the running total).
+  State exposes the list as `open_bills` and the current bill as `active_bill`
+  (also available as `bill` for the counter screen).
 * **Split payment** — "dedh sau UPI, baaki Ramesh ke khaate mein" closes the
   active bill with `bill_payments` rows for UPI ₹150 and udhaar for the rest,
   after one read-back. Stock is deducted once.
@@ -143,6 +145,7 @@ class Feature:
     def state(self, ctx: Ctx) -> dict | None: ...                   # -> state["features"][name]
     def on_event(self, ctx: Ctx, event: str, data: dict) -> None: ...   # see events below
     def confirm_notes(self, ctx: Ctx, action: dict) -> list[tuple[str, str]]: ...  # extra read-back lines
+    def line_check(self, ctx: Ctx, product: dict, qty: float) -> tuple[str, str] | None: ...  # warning before adding
     def reminder_extras(self, ctx: Ctx, customer: dict, due_paise: int) -> dict: ...  # {"text": str, "links": [..]}
 ```
 
@@ -159,6 +162,11 @@ bill"), or if the core intent is `unknown`. Every feature must keep
 a core phrase is a bug.
 
 **`Parse.extra`** is a free dict for the feature's own fields.
+
+**Line checks.** Before adding items to an open bill, the engine calls every
+feature's `line_check` with the product row and the quantity being added in its
+own unit. A returned `(text, say)` warning is included in “Phir bhi bill banaun?”
+and the engine waits for confirmation before adding any lines.
 
 **`Ctx`**: `shop` (the engine), `db`, `shop_id`, `now()`.
 
@@ -206,6 +214,47 @@ has no renderer for a card type.
 
 Writes through REST follow the same validation as voice and accept an
 `Idempotency-Key` header.
+
+### 6.1 Screen-facing contracts (_binding_)
+
+The screen builds against these shapes; the backend owner implements them.
+Money is always `*_paise` (integers).
+
+**Open bills** (Neev, stage 3) — in `GET /api/state` and every command reply:
+
+```json
+"bills": {"active": "b2",
+          "list": [{"id": "b1", "label": "Bill 1", "customer_id": null, "customer_name": null,
+                    "count": 2, "total_paise": 10400},
+                   {"id": "b2", "label": "Ramesh", "customer_id": 1, "customer_name": "Ramesh Kumar",
+                    "count": 0, "total_paise": 0}]}
+```
+
+`"bill"` stays the **active** bill (`items`, `total_paise`, `count`) and gains
+`id` and `label`. Buttons: `POST /api/bills` opens a new bill and makes it
+active; `POST /api/bills/{id}/activate` switches. Both return the full state.
+
+**Split payment read-back** (Neev) — the confirm reply carries
+`card = {"type": "bill.split", "bill_id": "b1", "total_paise": 19100,
+"payments": [{"mode": "upi", "amount_paise": 15000},
+{"mode": "udhaar", "amount_paise": 4100, "customer_id": 1, "customer_name": "Ramesh Kumar"}]}`.
+
+**Sales by day** (Neev) — `GET /api/sales/summary?days=7` →
+`{"days": [{"date": "2026-11-23", "total_paise": 412000, "bills": 31, "cash_paise": 0, "upi_paise": 0, "udhaar_paise": 0}, ...]}`
+oldest first, one entry per day including zero days.
+
+**UPI QR** (Khazanchi) — `GET /api/upi/qr.svg?amount_paise=19100&note=Bill%20b1`
+returns `image/svg+xml` for `upi://pay?...` with the shop's UPI ID (404 with
+`{"error": "upi id not set"}` when none is saved). `state.features.upi =
+{"configured": true, "upi_id": "...", "payee": "..."}`. Reply card
+`{"type": "upi.qr", "amount_paise": 19100, "upi_url": "upi://pay?...", "svg_url": "/api/upi/qr.svg?..."}`.
+
+**Shops and PIN** (Neev, stage 4) — `GET /api/shops`; `POST /api/shops`
+`{name, owner}` creates an empty shop and selects it; `POST /api/shops/{id}/select`
+(sets a cookie); `POST /api/shops/current/pin` `{pin}` sets or clears the PIN;
+`POST /api/unlock` `{pin}`. `state.shop = {"id", "name", "owner", "slug",
+"pin_set": bool, "locked": bool}`; while `locked`, khata balances and
+customer details are left out of the state.
 
 ---
 

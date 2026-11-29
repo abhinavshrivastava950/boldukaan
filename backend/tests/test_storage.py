@@ -63,6 +63,7 @@ def test_sale_and_void_keep_signed_movements_and_original_payment():
     product = next(product for product in shop.products() if product["name"] == "Maggi")
     shop.handle("ek Maggi")
     shop.handle("UPI mil gaya")
+    shop.handle("haan")
     bill = db.one("SELECT id, status, total_paise FROM bills WHERE shop_id = 1 ORDER BY id DESC")
     assert (bill["status"], bill["total_paise"]) == ("closed", 1400)
     payment = db.one("SELECT mode, amount_paise FROM bill_payments WHERE shop_id = 1 AND bill_id = ?", (bill["id"],))
