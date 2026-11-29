@@ -1,4 +1,4 @@
-"""Parse incoming UPI reports without recording a payment."""
+"""Parse, confirm and reconcile shop UPI payments."""
 
 from __future__ import annotations
 
@@ -34,6 +34,7 @@ if TYPE_CHECKING:
 
 
 _VPA = r"[a-z0-9][a-z0-9._-]{1,127}@[a-z0-9][a-z0-9.-]{0,62}[a-z0-9]"
+_DEMO_VPA = "guptastore@upi"
 _AMOUNT = r"(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,2}(?:,[0-9]{2})+,[0-9]{3})(?:\.[0-9]{1,2})?"
 _CURRENCY = r"(?:₹|\b(?:rs\.?|inr)\s*:?\s*)"
 _MONEY = re.compile(rf"{_CURRENCY}\s*({_AMOUNT})(?![\d,]|\.\d)", re.I)
@@ -335,7 +336,7 @@ def reconcile_statement(
 
 def shop_payment_details(ctx: Ctx) -> dict:
     return dict(ctx.db.one(
-        "SELECT name, slug, upi_id, upi_name FROM shops WHERE id = ?", (ctx.shop_id,),
+        "SELECT name, slug, upi_id, upi_name, is_demo FROM shops WHERE id = ?", (ctx.shop_id,),
     ))
 
 
@@ -517,6 +518,11 @@ class UpiFeature(Feature):
             op = "inbox"
             if match[1]:
                 extra["inbox_id"] = int(match[1])
+        elif message := re.match(r"upi message\s+", u.text, re.I):
+            payment = parse_incoming_payment(u.text[message.end():])
+            op = "incoming" if payment else "unreadable"
+            if payment:
+                extra["payment"] = asdict(payment)
         elif payment := parse_incoming_payment(u.text):
             op, extra["payment"] = "incoming", asdict(payment)
         return Parse(f"upi.{op}", 1, u.text, extra=extra) if op else None
@@ -545,12 +551,15 @@ class UpiFeature(Feature):
             uri = upi_pay_url(vpa, settings["upi_name"] or settings["name"], total, note)
             params = urlencode({"amount_paise": total, "note": note})
             return Reply(f"{money(total)} ka UPI QR.", f"{money_say(total)} का यूपीआई क्यूआर।",
-                         card={"type": "upi.qr", "upi_url": uri, "svg_url": f"/api/upi/qr.svg?{params}", "amount_paise": total},
+                         card={"type": "upi.qr", "upi_url": uri, "svg_url": f"/api/upi/qr.svg?{params}",
+                               "amount_paise": total, "demo": bool(settings["is_demo"] and vpa == _DEMO_VPA)},
                          actions=[{"label": "UPI se aa gaye", "send": "UPI se aa gaye"}])
         if op == "paid":
             return self._confirm_bill(ctx)
         if op == "incoming":
             return self._receive(ctx, p.extra["payment"])
+        if op == "unreadable":
+            return Reply("UPI mein aaye paise ka message daliye.", "यूपीआई में आए पैसे का मैसेज डालिए।", "warn", status="failed")
         if op == "inbox":
             if "inbox_id" in p.extra:
                 entry = _inbox_entry(ctx, p.extra["inbox_id"])
@@ -720,13 +729,14 @@ class UpiFeature(Feature):
         return Reply("Pehli UPI ID wapas rakh di.", "पहली यूपीआई आईडी वापस रख दी।")
 
     def seed(self, ctx: Ctx, t0) -> None:
-        ctx.db.run("UPDATE shops SET upi_id = 'guptastore@upi', upi_name = name WHERE id = ? AND is_demo = 1", (ctx.shop_id,))
+        ctx.db.run("UPDATE shops SET upi_id = ?, upi_name = name WHERE id = ? AND is_demo = 1", (_DEMO_VPA, ctx.shop_id))
 
     def state(self, ctx: Ctx) -> dict:
         rows = ctx.db.q("SELECT * FROM upi_inbox WHERE shop_id = ? ORDER BY id DESC LIMIT 30", (ctx.shop_id,))
         settings = shop_payment_details(ctx)
         return {"configured": bool(normalize_vpa(settings["upi_id"] or "")), "upi_id": settings["upi_id"],
                 "payee": settings["upi_name"] or settings["name"],
+                "demo": bool(settings["is_demo"] and settings["upi_id"] == _DEMO_VPA),
                 "inbox": [dict(row, matched=_completed_inbox(ctx, row["id"])) for row in rows]}
 
 

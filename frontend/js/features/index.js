@@ -3,3 +3,6 @@ import './supplier.js';
 import './galla.js';
 import './expenses.js';
 import './insights.js';
+import './upi.js';
+import './online.js';
+import './score.js';

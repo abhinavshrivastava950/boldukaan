@@ -1,0 +1,43 @@
+.score-summary {
+  display: grid;
+  gap: .55rem;
+}
+
+.score-totals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .5rem;
+}
+
+.score-totals > div {
+  padding: .5rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.score-totals dt {
+  font-size: .78rem;
+  color: var(--ink-2);
+}
+
+.score-totals dd {
+  font-weight: 700;
+}
+
+.score-missions li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .5rem;
+  padding: .38rem 0;
+  border-block-end: 1px solid var(--line);
+}
+
+.score-missions .pill {
+  flex: none;
+}
+
+.score-missions [data-complete="true"] {
+  color: var(--green-deep);
+  background: var(--green-soft);
+}
