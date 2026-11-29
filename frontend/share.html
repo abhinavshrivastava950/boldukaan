@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Share with BolDukaan</title>
+  <script>
+    const shared = new URLSearchParams(location.search);
+    const text = shared.get('text')?.trim() || shared.get('title')?.trim() || shared.get('url')?.trim() || '';
+    location.replace('./#' + new URLSearchParams({ share: text }));
+  </script>
+</head>
+<body>
+  <noscript>Enable JavaScript to review shared text in BolDukaan.</noscript>
+</body>
+</html>
