@@ -779,8 +779,10 @@ class UpiFeature(Feature):
         elif match := re.fullmatch(r"(?:(?:mera|मेरी|मेरा|my)\s+)?(?:upi|यूपीआई)\s+(?:id|आईडी|आई डी)\s+(.+?)(?:\s+(?:hai|है|rakho|रखो))?", spoken):
             op = "id"
             extra["vpa"] = re.sub(r"\s+(?:at the rate|at|ऐट|एट)\s+", "@", match[1], flags=re.I)
-        elif (text in {"qr dikhao", "qr kod dikhao", "upi se lena hai"} or words == ["kyu", "ar", "dikhao"]
-              or spoken in {"क्यूआर दिखाओ", "क्यू आर दिखाओ", "क्यूआर कोड दिखाओ", "क्यू आर कोड दिखाओ", "यूपीआई से लेना है"}):
+        elif (text in {"qr dikhao", "qr kod dikhao", "upi qr dikhao", "upi se lena hai"}
+              or words == ["kyu", "ar", "dikhao"]
+              or spoken in {"क्यूआर दिखाओ", "क्यू आर दिखाओ", "क्यूआर कोड दिखाओ", "क्यू आर कोड दिखाओ",
+                            "यूपीआई क्यूआर दिखाओ", "यूपीआई से लेना है"}):
             op = "qr"
         elif text in {"upi se aa gaye", "upi se aa gae", "upi se mil gaye"} or spoken in {"यूपीआई से आ गए", "यूपीआई से मिल गए"}:
             op = "paid"
@@ -810,6 +812,10 @@ class UpiFeature(Feature):
         if op == "today":
             today = daily_upi_totals(ctx, ctx.now().date())
             total = today["received_paise"]
+            if not total:
+                return Reply("Aaj ka koi UPI payment abhi likha nahi hai. Paise aaye hon to SMS UPI inbox mein daliye.",
+                             "आज का कोई यूपीआई भुगतान अभी लिखा नहीं है। पैसे आए हों तो एसएमएस यूपीआई इनबॉक्स में डालिए।",
+                             card={"type": "upi.today", **today})
             return Reply(f"Aaj UPI se {money(total)} aaye.", f"आज यूपीआई से {money_say(total)} आए।",
                          card={"type": "upi.today", **today})
         if op == "id":
@@ -850,13 +856,17 @@ class UpiFeature(Feature):
                 if entry is not None:
                     return self._offer_match(ctx, entry)
                 return Reply("Yeh UPI message nahi mila.", "यह यूपीआई मैसेज नहीं मिला।", "warn", status="failed")
-            return Reply("UPI inbox khol diya.", "यूपीआई इनबॉक्स खोल दिया।",
-                         card={"type": "upi.inbox", **self.state(ctx)})
+            state = self.state(ctx)
+            text, say = ("UPI inbox yahan hai.", "यूपीआई इनबॉक्स यहाँ है।") if state["inbox"] else (
+                "UPI inbox khali hai. Paise aane ka SMS ya app notification daliye.",
+                "यूपीआई इनबॉक्स खाली है। पैसे आने का एसएमएस या ऐप नोटिफ़िकेशन डालिए।",
+            )
+            return Reply(text, say, card={"type": "upi.inbox", **state})
         if op == "reconcile":
             row = ctx.db.one("SELECT csv FROM upi_statements WHERE shop_id = ? ORDER BY id DESC LIMIT 1", (ctx.shop_id,))
             if not row:
                 return Reply("Pehle UPI statement ki CSV daliye.", "पहले यूपीआई स्टेटमेंट की सीएसवी डालिए।",
-                             card={"type": "upi.inbox", **self.state(ctx)})
+                             card={"type": "upi.inbox", "needs_statement": True, **self.state(ctx)})
             card = _reconciliation_card(ctx, parse_statement_csv(row["csv"]))
             count = len(card["matched"])
             return Reply(f"{count} UPI payment mil gaye.", f"{count} यूपीआई भुगतान मिल गए।", card=card)
@@ -916,9 +926,11 @@ class UpiFeature(Feature):
         count = len(plan["rows"])
         total = plan["total_paise"]
         matched = sum(row["customer_id"] is not None for row in plan["rows"])
+        next_text = f"{matched} khate mein. Sab likhun?" if matched else "Sirf UPI hisaab mein likhun?"
+        next_say = f"{matched} खाते में। सब लिखूँ?" if matched else "सिर्फ़ यूपीआई हिसाब में लिखूँ?"
         return ctx.shop.confirm({"feature": self.name, "op": "bulk", "batch_id": batch_id, "plan": plan},
-                                f"{count} UPI payment, kul {money(total)}. {matched} khate mein. Sab likhun?",
-                                f"{count} यूपीआई भुगतान, कुल {money_say(total)}। {matched} खाते में। सब लिखूँ?", card=card)
+                                f"{count} UPI payment, kul {money(total)}. {next_text}",
+                                f"{count} यूपीआई भुगतान, कुल {money_say(total)}। {next_say}", card=card)
 
     def _confirm_bulk(self, ctx: Ctx, batch_id: int, reviewed: dict) -> Reply:
         from ..engine import Reply
@@ -946,7 +958,11 @@ class UpiFeature(Feature):
     def _confirm_bill(self, ctx: Ctx, inbox_id: int | None = None, bill_id: str | None = None) -> Reply:
         bill = _bill_snapshot(ctx, bill_id)
         if not bill or not bill["total_paise"]:
-            return self._empty_bill()
+            from ..engine import Reply
+
+            return Reply("Band karne ke liye koi bill nahi hai. UPI payment ka SMS inbox mein daliye.",
+                         "बंद करने के लिए कोई बिल नहीं है। यूपीआई भुगतान का एसएमएस इनबॉक्स में डालिए।",
+                         "warn", status="failed", card={"type": "upi.inbox", "no_bill": True, **self.state(ctx)})
         total, label = bill["total_paise"], bill["label"]
         label_hi = ctx.shop.customer(bill["customer_id"])["name_hi"] if bill["customer_id"] else f"बिल {bill['id'][1:]}"
         return ctx.shop.confirm({"feature": self.name, "op": "bill", "bill": bill, "inbox_id": inbox_id},
@@ -980,8 +996,9 @@ class UpiFeature(Feature):
             return Reply("Yeh UPI payment pehle likh diya hai.", "यह यूपीआई भुगतान पहले लिख दिया है।")
         _, open_bills = ctx.shop.open_bill_state()
         bills = {bill["id"]: bill for bill in open_bills}
+        customers = ctx.shop.customers()
         targets = find_payment_targets(
-            IncomingPayment(amount, entry["payer"], entry["vpa"], entry["reference"]), ctx.shop.customers(),
+            IncomingPayment(amount, entry["payer"], entry["vpa"], entry["reference"]), customers,
             [OpenBill(bill["id"], bill["total_paise"], bill["customer_id"]) for bill in bills.values()],
         )
         name = entry["payer"] or entry["vpa"]
@@ -995,7 +1012,8 @@ class UpiFeature(Feature):
             label = f"{bill['label']} ka bill" if bill["customer_id"] else bill["label"]
             options.append(("bill", bid, label))
         if not options:
-            return Reply(f"{text} Inbox mein rakh diya.", f"{say} इनबॉक्स में रख दिया।",
+            return Reply(f"{text} UPI hisaab mein hai. Koi khata ya bill nahi mila.",
+                         f"{say} यूपीआई हिसाब में है। कोई खाता या बिल नहीं मिला।",
                          card={"type": "upi.inbox", **self.state(ctx)})
         if len(options) == 1:
             return self._select(ctx, entry, options[0])

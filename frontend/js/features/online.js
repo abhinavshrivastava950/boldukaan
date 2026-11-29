@@ -36,6 +36,9 @@ registerView({
     return h('section', { class: 'card online-view' },
       h('header', { class: 'card-head' }, h('h1', { class: 'card-title' }, 'Dukaan Online')),
       online ? [
+        online.has_items === false ? h('p', { class: 'empty' },
+          'Dukaan ke page par abhi koi saamaan nahi hai. Pehle stock jodiye.',
+        ) : null,
         h('div', { class: 'upi-qr' },
           h('img', { src: '/api/online/qr.svg', alt: 'Dukaan ka QR', width: 180, height: 180 }),
           h('div', { class: 'online-actions' },
@@ -47,7 +50,7 @@ registerView({
         h('h2', { class: 'card-title' }, 'Grahakon ke khata link'),
         online.customers.length
           ? h('ul', { class: 'online-khata-links' }, online.customers.map((customer) => khataRow(customer, ctx)))
-          : h('p', { class: 'empty' }, 'Abhi koi grahak nahi hai.'),
+          : h('p', { class: 'empty' }, 'Abhi koi khata nahi hai. Pehla udhaar likhenge to yahan khata link milega.'),
       ] : h('p', { class: 'empty' }, 'Khata ke link dekhne ke liye dukaan ka PIN daliye.'),
     );
   },

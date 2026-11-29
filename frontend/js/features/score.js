@@ -4,6 +4,8 @@ import { h } from '../ui.js';
 function summary(score) {
   const days = score.current_streak;
   return h('div', { class: 'score-summary' },
+    score.today.every((mission) => !mission.progress)
+      ? h('p', {}, 'Galla gin kar ya stock jod kar aaj ka score shuru karein.') : null,
     h('dl', { class: 'score-totals' },
       h('div', {}, h('dt', {}, 'Aaj'), h('dd', { class: 'num' }, `${score.today_points} pt`)),
       h('div', {}, h('dt', {}, 'Is hafte'), h('dd', { class: 'num' }, `${score.week_points} / ${score.week_max_points}`)),
