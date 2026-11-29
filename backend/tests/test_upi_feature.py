@@ -34,7 +34,8 @@ def test_configure_vpa_read_back_qr_pay_and_undo(counter):
     assert svg.media_type == "image/svg+xml" and b"<svg " in svg.body
     assert counter.handle("UPI se aa gaye")["status"] == "asked"
     assert counter._bill_total() == total
-    assert counter.handle("haan")["status"] == "done"
+    paid = counter.handle("haan")
+    assert paid["status"] == "done" and paid["card"]["payment"] == "paid"
     assert counter._bill_total() == 0
     assert counter.db.one("SELECT amount_paise FROM bill_payments WHERE mode = 'upi'")["amount_paise"] == total
     assert counter.handle("galat ho gaya")["status"] == "done"

@@ -712,7 +712,7 @@ class UpiFeature(Feature):
         return None
 
     def confirmed(self, ctx: Ctx, action: dict) -> Reply:
-        from ..engine import Reply
+        from ..engine import Reply, bill_closed_card
 
         op = action["op"]
         if op == "id":
@@ -736,7 +736,8 @@ class UpiFeature(Feature):
             if inbox_id is not None:
                 self._link_match(ctx, inbox_id, bill_id=bill_id)
             total = bill["total_paise"]
-            return Reply(f"{money(total)} ka bill band.", f"{money_say(total)} का बिल बंद।", highlight={"type": "today"})
+            return Reply(f"{money(total)} ka bill band.", f"{money_say(total)} का बिल बंद।",
+                         highlight={"type": "today"}, card=bill_closed_card(bill_id, [payment]))
 
         cid = action["customer_id"]
         amount = entry["amount_paise"]

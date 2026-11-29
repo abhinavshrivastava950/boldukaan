@@ -67,6 +67,7 @@
 }
 
 .view-tab[aria-current="page"],
+.view-more-button[data-current],
 .view-tab:hover {
   background: var(--paper-2);
   color: var(--ink);
@@ -78,6 +79,25 @@
 
 .view-tab:focus-visible {
   outline-offset: -2px;
+}
+
+.view-more {
+  inset: auto 0 0;
+  width: 100%;
+  height: auto;
+  max-height: 90dvh;
+}
+
+.view-more-list {
+  display: grid;
+  gap: 4px;
+}
+
+.view-more-list .view-tab {
+  justify-content: flex-start;
+  flex-direction: row;
+  gap: 8px;
+  font: inherit;
 }
 
 .view-badge {

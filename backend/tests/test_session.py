@@ -53,6 +53,7 @@ def test_split_readback_commits_once_and_voids_all_parts(shop):
     assert shop.balance(cid) == balance + 7500
     assert shop.product(aata["id"])["stock"] == aata["stock"] - 5
     bill_id = shop.db.one("SELECT MAX(id) FROM bills WHERE shop_id = 1")[0]
+    assert confirmed["card"] == {"type": "bill.closed", "bill_id": bill_id, "payment": "split"}
     payments = shop.db.q("SELECT mode, amount_paise FROM bill_payments WHERE shop_id = 1 AND bill_id = ? ORDER BY id",
                          (bill_id,))
     assert [tuple(payment) for payment in payments] == [("upi", 15000), ("udhaar", 7500)]
