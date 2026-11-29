@@ -273,7 +273,7 @@ Kela|केला|kele|banana|bananas
 def _items():
     regional = defaultdict(list)
     for pack in PACKS.values():
-        for name, variants in getattr(pack, "ITEM_NAMES", {}).items():
+        for name, variants in pack.ITEM_NAMES.items():
             regional[name].extend(variants.split("|"))
     for unit, rows in (("kg", _KG), ("litre", _LITRE), ("packet", _PACKET),
                        ("piece", _PIECE), ("dozen", _DOZEN)):
@@ -310,14 +310,22 @@ def _unique(candidates):
 
 def _index():
     literal = defaultdict(set)
+    transliterated = defaultdict(set)
     phonetic = defaultdict(set)
     for item in ITEMS:
         for name in (item.name, item.name_hi, *item.aliases):
             literal[_literal(tokenize(name))].add(item)
-            key = _key(_name_tokens(name))
+            tokens = _name_tokens(name)
+            if not name.isascii():
+                transliterated[_literal(tokens)].add(item)
+            key = _key(tokens)
             if key:
                 phonetic[key].add(item)
-    return _unique(literal), _unique(phonetic)
+    # The language packs may supply a Romanized transcript. Keep exact
+    # spellings authoritative and retain only unique generated variants.
+    by_spelling = _unique(literal)
+    by_spelling.update(_unique({key: items for key, items in transliterated.items() if key not in literal}))
+    return by_spelling, _unique(phonetic)
 
 
 _BY_SPELLING, _BY_NAME = _index()

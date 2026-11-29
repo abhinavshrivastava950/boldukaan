@@ -28,7 +28,7 @@ _JOINERS = str.maketrans("", "", "\u200c\u200d")
 _CORE_KEYS = FUNCTION_KEYS | UNIT_KEYS.keys() | UNIT_WORDS.keys() | SCALE_WORDS.keys() | FRACTION_WORDS.keys()
 _SHARED_ROMAN = {"be", "she", "so", "go", "ace", "and", "are", "din", "aam", "aata", "atta", "oil",
                  "taka", "ate", "ari", "dim", "lot", "ten", "bar", "bad", "date", "don", "sol", "nav"}
-_ACTIONS = {"de do", "hatao", "undo", "remind", "chuka diya", "aaj ki bikri", "khata mein likho"}
+_ACTIONS = {"de do", "please", "hatao", "undo", "remind", "chuka diya", "aaj ki bikri", "khata mein likho"}
 _YES_NO = {"haan", "nahi"}
 
 
@@ -102,7 +102,12 @@ _PRODUCTS = {code: {key: name
                     for name, variants in pack.PRODUCTS.items()
                     for spelling in variants.split("|") for key in _spellings(spelling)}
              for code, pack in PACKS.items()}
-_MAX_SPAN = max(map(len, (key for table in [*_VOCABULARY.values(), *_PRODUCTS.values()] for key in table)))
+# Catalog names can identify a language without rewriting the owner's product.
+_ITEM_KEYS = {code: {key for variants in pack.ITEM_NAMES.values()
+                     for spelling in variants.split("|") for key in _spellings(spelling)}
+              for code, pack in PACKS.items()}
+_MAX_SPAN = max(map(len, (key for table in [*_VOCABULARY.values(), *_PRODUCTS.values(), *_ITEM_KEYS.values()]
+                          for key in table)))
 
 
 def _spans(text, matches, start):
@@ -124,17 +129,25 @@ def _detect(text, matches, keys, hint):
 
     scores = Counter()
     distinctive = set()
+    catalog = Counter()
+    requests = set()
     i = 0
     while i < len(keys):
         for end in _spans(text, matches, i):
             key = tuple(keys[i:end])
             if len(key) == 1 and pkey(romanize(key[0])) in _CORE_KEYS:
                 continue
-            hits = [code for code in PACKS if key in _VOCABULARY[code] or key in _PRODUCTS[code]]
+            hits = [code for code in PACKS
+                    if key in _VOCABULARY[code] or key in _PRODUCTS[code] or key in _ITEM_KEYS[code]]
             if not hits:
                 continue
             for code in hits:
                 replacement = _VOCABULARY[code].get(key)
+                if replacement in {"de do", "please"}:
+                    requests.add(code)
+                if replacement is None and key not in _PRODUCTS[code]:
+                    catalog[code] += 1
+                    continue
                 if len(key) == 1 and key[0] in _SHARED_ROMAN:
                     scores[code] += 1
                     continue
@@ -147,6 +160,12 @@ def _detect(text, matches, keys, hint):
             i = end - 1
             break
         i += 1
+    # Use the expanded catalog as evidence only alongside a request verb.
+    # Shared words like aloo occur in ordinary Hinglish feature commands.
+    for code in requests:
+        if catalog[code]:
+            scores[code] += catalog[code]
+            distinctive.add(code)
     best = max((scores[code] for code in distinctive), default=0)
     return [code for code in PACKS if code in distinctive and scores[code] == best and best >= 2]
 

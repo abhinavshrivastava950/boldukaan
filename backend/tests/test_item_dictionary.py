@@ -1,6 +1,7 @@
 import pytest
 
 from app.lang.items import ITEMS, lookup
+from app.lang.langs import rewrite
 from app.lang.normalize import tokenize
 
 
@@ -15,6 +16,7 @@ def test_lookup_names_potatoes_in_supported_scripts(name):
 
 def test_lookup_distinguishes_exact_spellings_and_does_not_guess():
     assert lookup(tokenize("કેરી")).name == "Aam"
+    assert lookup(tokenize("keree")).name == "Aam"
     assert lookup(tokenize("kairi")).name == "Kachcha Aam"
     assert lookup(tokenize("kakdi")) is None
     assert lookup(tokenize("Pyaaz aur Aloo")) is None
@@ -35,3 +37,22 @@ def test_catalog_canonical_names_resolve():
     for item in ITEMS:
         assert lookup(tokenize(item.name)) == item
         assert lookup(tokenize(item.name_hi)) == item
+
+
+@pytest.mark.parametrize("phrase", (
+    "ಎರಡು ಕಿಲೋ ಆಲೂಗಡ್ಡೆ ತೆಗೆದುಕೊಳ್ಳಿ",
+    "2 kilo urulaikizhangu thaarungal",
+    "రెండు కిలో బంగాళాదుంపలు తీసుకోండి",
+    "2 kilo batate ghya",
+    "দুই কেজি আলু নিন",
+    "2 kilo bataka lai lo",
+    "ਦੋ ਕਿਲੋ ਆਲੂ ਲੈ ਲਓ",
+    "2 kilo urulakkizhangu edutholoo",
+))
+def test_regional_politeness_normalizes_to_a_filler(phrase):
+    assert rewrite(phrase).endswith(" please")
+
+
+def test_catalog_alias_can_disambiguate_roman_bengali_request():
+    assert rewrite("2 kilo alu din") == "2 kg alu dedo"
+    assert rewrite("Meena ko aloo aate hi batana") == "Meena ko aloo aate hi batana"
