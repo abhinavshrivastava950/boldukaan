@@ -65,7 +65,11 @@ def history(ctx: Ctx, customer_id: int) -> list[dict]:
 
 def payment_entries(db: Database, shop_id: int, start: datetime, end: datetime, *,
                     pay_mode: str | None = None) -> list[dict]:
-    """Return khata collections still active at the inclusive reporting cutoff."""
+    """Read payment_entries(db, shop_id, start, end, *, pay_mode=None).
+
+    Return khata collections through the inclusive cutoff, with optional cash
+    or UPI filtering. A reversal after the cutoff leaves that snapshot intact.
+    """
     stop = iso(end)
     mode_filter = " AND e.pay_mode = ?" if pay_mode is not None else ""
     args = (shop_id, iso(start), stop, stop)

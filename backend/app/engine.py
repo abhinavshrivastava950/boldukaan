@@ -23,6 +23,7 @@ from .fmt import (days_ago_say, days_ago_text, join_en, join_hi, line_amount, mo
 from .lang.langs import rewrite
 from .lang.normalize import tokenize
 from .lang.lexicon import tags_for
+from .lang.navigation import SCREENS
 from .lang.translit import has_devanagari
 from .lang.parse import CustomerRef, ItemReq, Matcher, Parse, parse, pretty_name
 from .services import InvalidRecord, MissingRecord, analytics, credit, inventory, sales
@@ -41,6 +42,7 @@ class Reply:
     highlight: dict | None = None
     status: str = "done"  # done | asked | failed
     card: dict | None = None
+    navigate: str | None = None
 
 
 YES_NO = [{"label": "Haan ✓", "send": "haan"}, {"label": "Nahi", "send": "nahi"}]
@@ -274,6 +276,8 @@ class Shop:
         return entry
 
     def _requires_khata(self, p: Parse) -> bool:
+        if p.intent.startswith("nav."):
+            return False
         if "." in p.intent or p.extra.get("reply_feature") or p.intent in {
             "checkout_udhaar", "credit_amount", "record_payment", "balance_query", "all_dues", "send_reminder",
             "open_customer_bill", "sales_today",
@@ -296,7 +300,8 @@ class Shop:
             stack = self.db.get_kv("undo", [], shop_id=self.shop_id)
             if stack:
                 entry = stack[-1]
-                return bool("feature" in entry or entry.get("ledger_id") or entry.get("has_udhaar"))
+                return bool("feature" in entry or entry.get("ledger_id") or entry.get("ledger_ids")
+                            or entry.get("has_udhaar"))
         return False
 
     def ask(self, feature: str, kind: str, text: str, say: str, data: dict,
@@ -332,13 +337,21 @@ class Shop:
     # =====================================================================
     def parse_command(self, text: str, matcher: Matcher, language: str | None = None) -> Parse:
         core = parse(text, matcher, language)
+        navigates = core.intent.startswith("nav.")
+        if navigates and core.intent != "nav.online":
+            return core
         tokens = tokenize(rewrite(text, language))
         words = [token for token in tokens if not token.sep]
         tags = set().union(*(tags_for(token.key) for token in words))
         utterance = features.Utterance(text, tokens, words, tags, core, matcher, language)
         for feature in features.FEATURES:
             claim = feature.detect(utterance)
-            if claim is not None and (claim.extra.get("strong") is True or core.intent == "unknown"):
+            if claim is None:
+                continue
+            if navigates:
+                if claim.intent == "online.share":
+                    return claim
+            elif claim.extra.get("strong") is True or core.intent == "unknown":
                 return claim
         return core
 
@@ -397,15 +410,22 @@ class Shop:
 
     def _result(self, p: Parse, text: str, reply: Reply, events: list[dict] | None = None) -> dict:
         events = events or []
+        public_reply = {"text": reply.text, "say": reply.say, "tone": reply.tone}
+        if reply.navigate is not None:
+            public_reply["navigate"] = reply.navigate
         return {
             "ok": reply.status != "failed", "intent": p.intent, "confidence": p.confidence, "heard": text,
-            "status": reply.status, "reply": {"text": reply.text, "say": reply.say, "tone": reply.tone},
+            "status": reply.status, "reply": public_reply,
             "actions": reply.actions, "link": reply.link, "highlight": reply.highlight, "card": reply.card,
             "events": events if self.khata_unlocked else _locked_events(events),
             "state": self.state(),
         }
 
     def _respond(self, p: Parse) -> Reply:
+        if p.intent.startswith("nav."):
+            view = p.intent.removeprefix("nav.")
+            label, spoken, _ = SCREENS[view]
+            return Reply(f"{label} khol diya.", f"{spoken} खोल दिया।", navigate=view)
         pending = self._pending()
         if pending:
             answer = self._answer_pending(p, pending)
@@ -645,6 +665,30 @@ class Shop:
             return entry_id
 
     record_payment = record_confirmed_payment
+
+    def record_confirmed_payments(self, payments: list[dict]) -> list[int]:
+        """Record reviewed khata payments together and return their IDs in input order."""
+        if not payments:
+            return []
+        with self.db.lock:
+            events = self._command_events
+            start = len(events) if events is not None else 0
+            try:
+                with self.db.transaction(savepoint=True):
+                    ctx = self.ctx
+                    at = ctx.now()
+                    ids = [
+                        credit.record(ctx, payment["customer_id"], "payment", payment["amount_paise"],
+                                      payment.get("note") or "Paise jama", at=at,
+                                      pay_mode=payment["pay_mode"], ref=payment.get("ref"))
+                        for payment in payments
+                    ]
+                    self.push_undo({"type": "ledger_batch", "ledger_ids": ids, "label": "Jama payments"})
+                return ids
+            except BaseException:
+                if events is not None:
+                    del events[start:]
+                raise
 
     def _add_confirm_notes(self, action: dict, text: str, say: str) -> tuple[str, str]:
         for feature in features.FEATURES:
@@ -1350,6 +1394,10 @@ class Shop:
         if kind == "ledger":
             credit.reverse(self.ctx, entry["ledger_id"], "Galti sudhaari")
             return Reply(f"Radd kiya: {entry['label']}.", "आख़िरी एंट्री रद्द कर दी।")
+        if kind == "ledger_batch":
+            for ledger_id in entry["ledger_ids"]:
+                credit.reverse(self.ctx, ledger_id, "Galti sudhaari")
+            return Reply("Saari jama entries radd ki.", "सभी जमा एंट्रियाँ रद्द कर दीं।")
         if kind == "stock_movement":
             inventory.reverse(self.ctx, entry["movement_id"])
             return Reply("Stock ki aakhiri entry radd ki.", "स्टॉक की आख़िरी एंट्री रद्द की।")

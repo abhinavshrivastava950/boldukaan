@@ -183,6 +183,7 @@ and the engine waits for confirmation before adding any lines.
 | `close_bill(bill_id_or_active=None, *, payments) -> int` | After read-back, close a specific open bill or the active bill and return the persisted bill ID. Each payment has `mode`, `amount_paise` and optional `ref`. A nonactive close keeps the current bill selected. Invalid or stale payments fail without writing. |
 | `close_confirmed_paid_bill(mode, bill_id, total_paise, ref=None) -> Reply` | Close a reviewed cash or UPI bill with a single payment. A missing bill or changed total returns a failed reply and leaves the bill unchanged. |
 | `record_confirmed_payment(customer_id, amount_paise, pay_mode, note, ref=None) -> int` | After read-back, record a validated khata payment and return the ledger ID. The payment keeps its reference and joins the normal undo stack and event stream. `record_payment` is an alias. |
+| `record_confirmed_payments(payments) -> list[int]` | After a batch read-back, record the payments atomically and return ledger IDs in input order. Each payment contains `customer_id`, `amount_paise`, `pay_mode` and optional `note` and `ref`. One undo reverses the batch. |
 | `emit(event, **data)` | tell every feature's `on_event` (same transaction) |
 
 **Events** carry IDs of persisted records. `bill_closed` carries `bill_id`,
@@ -251,6 +252,13 @@ Writes through REST follow the same validation as voice and accept an
 The screen builds against these shapes; the backend owner implements them.
 Money is always `*_paise` (integers).
 
+**Voice navigation** — a bare screen name or an exact open/show phrase produces
+`nav.<view>` with `reply.navigate` set to the view ID. View IDs are
+`counter`, `khata`, `stock`, `requests`, `suppliers`, `galla`, `upi`,
+`online`, `bills`, `activity` and `settings`. A navigation command preserves
+the pending read-back. Customer-specific khata queries and storefront share
+commands keep their usual replies.
+
 **Open bills** (Neev, stage 3) — in `GET /api/state` and every command reply:
 
 ```json
@@ -296,6 +304,13 @@ payment references. A PIN-locked command exposes counter events only.
 **Sales by day** (Neev) — `GET /api/sales/summary?days=7` →
 `{"days": [{"date": "2026-11-23", "total_paise": 412000, "bills": 31, "cash_paise": 0, "upi_paise": 0, "udhaar_paise": 0}, ...]}`
 oldest first, one entry per day including zero days.
+
+**Day-close payment traces** — use
+`credit.payment_entries(db, shop_id, start, end, *, pay_mode=None)` for khata
+repayments. Pass `"cash"` or `"upi"` to select a mode. The inclusive cutoff
+excludes repayments reversed by then. For currently closed bills,
+`sales.payments_by_mode(db, shop_id, start, end)` gives `cash_paise`,
+`upi_paise`, `udhaar_paise` and trace entries.
 
 **UPI QR** (Khazanchi) — `GET /api/upi/qr.svg?amount_paise=19100&note=Bill%20b1`
 returns `image/svg+xml` for `upi://pay?...` with the shop's UPI ID (404 with

@@ -119,3 +119,22 @@ dedh sau UPI, baaki Ramesh ke khaate mein	checkout_split		Ramesh Kumar		upi 150;
 sau cash baaki UPI	checkout_split				cash 100; upi remainder
 aadha cash aadha udhaar	checkout_split				cash half; udhaar half
 आधा नकद आधा उधार	checkout_split				cash half; udhaar half
+
+# Bare names open a view. Customer-specific and feature phrases keep their meanings.
+khata dikhao	nav.khata
+khata kholo	nav.khata
+stock dikhao	nav.stock
+galla kholo	nav.galla
+supplier dikhao	nav.suppliers
+UPI dikhao	nav.upi
+dukaan online	nav.online
+settings	nav.settings
+wapas	nav.counter
+home	nav.counter
+requests dikhao	nav.requests
+bills kholo	nav.bills
+activity dikhao	nav.activity
+खाता खोलो	nav.khata
+यूपीआई दिखाओ	nav.upi
+open stock	nav.stock
+Ramesh ka khata dikhao	balance_query		Ramesh Kumar

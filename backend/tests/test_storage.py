@@ -1,8 +1,11 @@
 import sqlite3
 
+import pytest
+
 from app.db import Database, iso, now
 from app.engine import Shop
 from app.fmt import money, money_say, to_paise
+from app.services import InvalidRecord
 
 
 def test_rebuilds_v1_with_demo_and_keeps_current_version(tmp_path):
@@ -97,3 +100,29 @@ def test_adds_ledger_references_to_an_existing_v2_database(tmp_path):
     assert second.db.one("SELECT ref FROM ledger WHERE shop_id = 1 AND id = ?", (entry_id,))[0] == "DEMO1234"
     assert second.balance(cid) == balance - 1234
     second.db.conn.close()
+
+
+def test_confirmed_payment_batch_retains_order_and_undoes_once():
+    shop = Shop(Database(":memory:"))
+    first, second = [row["id"] for row in shop.customers()[:2]]
+    balances = [shop.balance(cid) for cid in (first, second)]
+    payments = [
+        {"customer_id": second, "amount_paise": 500, "pay_mode": "upi", "ref": "DEMO1001"},
+        {"customer_id": first, "amount_paise": 700, "pay_mode": "cash", "note": "Counter"},
+    ]
+    with shop.db.transaction():
+        with pytest.raises(InvalidRecord):
+            shop.record_confirmed_payments([payments[0], dict(payments[1], amount_paise=0)])
+        assert [shop.balance(cid) for cid in (first, second)] == balances
+        assert shop.db.get_kv("undo", []) == []
+        ids = shop.record_confirmed_payments(payments)
+    assert ids == sorted(ids) and len(ids) == 2
+    rows = shop.db.q("SELECT id, customer_id, ref FROM ledger WHERE shop_id = 1 AND id IN (?, ?) ORDER BY id", tuple(ids))
+    assert [tuple(row) for row in rows] == [(ids[0], second, "DEMO1001"), (ids[1], first, None)]
+    assert [shop.balance(cid) for cid in (first, second)] == [balances[0] - 700, balances[1] - 500]
+    assert len(shop.db.get_kv("undo")) == 1
+    locked = Shop(shop.db, khata_unlocked=False)
+    assert not locked.handle("galat ho gaya")["ok"]
+    assert shop.handle("galat ho gaya")["ok"]
+    assert shop.db.get_kv("undo") == []
+    assert [shop.balance(cid) for cid in (first, second)] == balances

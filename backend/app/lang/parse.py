@@ -12,6 +12,7 @@ from difflib import SequenceMatcher
 
 from .langs import extra_aliases, rewrite
 from .lexicon import FILLER_KEYS, FUNCTION_KEYS, UNIT_KEYS, tags_for
+from .navigation import navigation_view
 from .normalize import Token, canonical, pkey, tokenize
 from .translit import has_devanagari
 from .numbers import AMBIGUOUS, is_numberish, read_number
@@ -498,6 +499,8 @@ def parse(text: str, m: Matcher, language: str | None = None) -> Parse:
     words = _content(tokens)
     if not words:
         return Parse("empty", 0.0, heard)
+    if view := navigation_view(tokens):
+        return Parse(f"nav.{view}", 0.95, heard)
 
     tags: set[str] = set()
     for t in words:

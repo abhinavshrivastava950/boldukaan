@@ -219,6 +219,12 @@ def test_daily_summary_and_void_bill_trace(db):
     expense = expenses.record_expense(db, 1, EARLIER, "transport", 10000, "cash")
     report = insights.day_summary(db, 1, NOW)
     assert report["sales_paise"] == {"cash": 20000, "upi": 15000, "udhaar": 15000}
+    booked = sales.payments_by_mode(db, 1, EARLIER, NOW)
+    assert booked == {
+        "cash_paise": 20000, "upi_paise": 15000, "udhaar_paise": 15000,
+        "entries": [{"bill_id": 1, "mode": mode, "amount_paise": amount, "created_at": iso(EARLIER)}
+                    for mode, amount in (("cash", 20000), ("udhaar", 15000), ("upi", 15000))],
+    }
     assert report["total_sales_paise"] == 50000
     assert report["bill_ids"] == [1]
     assert report["collected_paise"] == 5000
@@ -249,6 +255,9 @@ def test_daily_summary_and_void_bill_trace(db):
     assert insights.day_summary(db, 1, EARLIER)["total_sales_paise"] == 50000
     assert [row["amount_paise"] for row in sales.payment_entries(db, 1, EARLIER, EARLIER, pay_mode="upi")] == [15000]
     assert sales.payment_entries(db, 1, EARLIER, NOW, pay_mode="upi") == []
+    assert sales.payments_by_mode(db, 1, EARLIER, EARLIER) == {
+        "cash_paise": 0, "upi_paise": 0, "udhaar_paise": 0, "entries": [],
+    }
     assert sales.payment_entries(db, 2, EARLIER, EARLIER, pay_mode="upi") == []
 
 
