@@ -1,0 +1,63 @@
+# phrase	intent	items	customer	amount	split payments	language
+
+# Supplier
+Sharma Traders ne Surf ke das ke saath do free bole the. ₹960 ka bill hai, lekin das hi aaye.	supplier.report
+Sharma Traders ne Surf ke das ke saath do free bole the. Nau sau saath rupaye ka bill hai, lekin das hi aaye.	supplier.report
+Sharma ko message bhejo	supplier.follow_up
+Sharma ne ek packet de diya	supplier.replacement
+Sharma se kya lena baaki hai	supplier.pending
+bill number 432	supplier.correction
+Sharma ne 96 rupaye kam kar diye	supplier.credit
+
+# UPI
+QR dikhao	upi.qr
+mera UPI id demo-store at upi hai	upi.id
+UPI se aa gaye	upi.paid
+You received ₹14.00. UPI Ref: DEMO0005	upi.incoming
+UPI inbox	upi.inbox
+UPI milao	upi.reconcile
+
+# Galla
+galle mein 500 se shuru	galla.opening
+aaj ka galla 500	galla.opening
+galle se 200 doodh wale ko diye	galla.payout
+galle mein 900 hai, hisaab milao	galla.count
+गल्ले में 900 रुपये हैं, हिसाब मिलाओ	galla.count
+
+# Stock
+Sharma se 12 Surf aaye, 780 ka bill	stock.receive
+do ande toot gaye	stock.damage
+aata ka stock 3 kilo kar do	stock.count
+aata ka limit 3 kilo rakho	stock.limit
+Maggi ka limit 3 rakho	stock.limit
+kal kya mangwana hai	stock.reorder
+
+# Requests
+Sunil ko Maggi aate hi batana	requests.add
+Ramesh ko Surf aate hi batana	requests.add
+Sita ko bread aate hi batana	requests.add
+customers ke liye kya mangwana hai	requests.list
+ready requests	requests.ready
+
+# Insights
+din ka hisaab	insights.day
+aaj ka poora hisaab	insights.day
+kisse paise lene hain	insights.dues
+Ramesh ki aakhiri sale dikhao	insights.latest		Ramesh Kumar
+bill number 432 dikhao	insights.bill
+kal ka 500 wala bill	insights.total
+Ramesh ki limit paanch hazaar kar do	insights.limit		Ramesh Kumar
+
+# Online
+dukaan online karo	online.share
+dukan online karo	online.share
+dukaan ka link do	online.share
+dukan ka link do	online.share
+दुकान online करो	online.share
+
+# Score
+aaj ka score	score.show
+aaj ka dukaan score	score.show
+dukaan score	score.show
+Ramesh ko reminder bhej diya	score.reminder		Ramesh Kumar
+supplier ko follow up kar diya	score.supplier
