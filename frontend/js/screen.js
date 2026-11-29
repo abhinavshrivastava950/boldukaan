@@ -25,6 +25,7 @@ export function createScreen(ctx, renderSettings) {
   const homePanels = $('#home-panels');
   const counterPanels = $('#counter-panels');
   let active = 'counter';
+  let loadFailed = false;
 
   function render() {
     const views = listViews(defaults);
@@ -48,7 +49,7 @@ export function createScreen(ctx, renderSettings) {
     if (consoleCard.parentElement !== secondary) secondary.prepend(consoleCard);
     counter.hidden = true;
     secondary.hidden = false;
-    const node = active === 'khata' && state?.shop?.locked ? khata : renderView(view, state, ctx);
+    const node = active === 'khata' && state?.shop?.locked ? khata : renderView(view, state, ctx, loadFailed);
     if (content.firstElementChild !== node) content.replaceChildren(node);
   }
 
@@ -60,7 +61,13 @@ export function createScreen(ctx, renderSettings) {
     window.scrollTo(0, 0);
   }
 
-  return { render, navigate };
+  function setLoadFailed(failed) {
+    if (loadFailed === failed) return;
+    loadFailed = failed;
+    render();
+  }
+
+  return { render, navigate, setLoadFailed };
 }
 
 function drawNav(nav, views, state, ctx, active) {
@@ -87,14 +94,16 @@ function drawNav(nav, views, state, ctx, active) {
   for (const button of buttons.values()) button.remove();
 }
 
-function renderView(view, state, ctx) {
+function renderView(view, state, ctx, loadFailed) {
+  if (!view.render) return viewMessage(view.label, 'Jald aayega.');
+  if (!state) return viewMessage(view.label, loadFailed ? 'Dukaan ka data nahi mila.' : 'Khul raha hai…');
   try {
-    if (view.render && state) return view.render(state, ctx);
+    const node = view.render(state, ctx);
+    if (node instanceof HTMLElement) return node;
   } catch (error) {
     console.error(`Could not render view ${view.id}`, error);
-    return viewMessage(view.label, 'Screen khul nahi paayi.');
   }
-  return viewMessage(view.label, view.render ? 'Khul raha hai…' : 'Jald aayega.');
+  return viewMessage(view.label, 'Screen khul nahi paayi.');
 }
 
 function viewMessage(label, message) {
@@ -109,7 +118,8 @@ function drawPanels(target, slot, state, ctx) {
   if (state) {
     for (const panel of listPanels(slot)) {
       try {
-        nodes.push(panel.render(state, ctx));
+        const node = panel.render(state, ctx);
+        if (node instanceof HTMLElement) nodes.push(node);
       } catch (error) {
         console.error(`Could not render panel ${panel.id}`, error);
       }

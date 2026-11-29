@@ -293,10 +293,17 @@ async function changeShop(path, body, failureMessage) {
 }
 
 async function loadEverything() {
+  const previousState = ui.state;
+  screen.setLoadFailed(false);
   const [state, config] = await Promise.allSettled([endpoints.state(), endpoints.config()]);
   if (config.status === 'fulfilled') {
     ui.config = config.value;
     voice.setLanguages(ui.config.languages);
+  }
+
+  if (ui.busy || ui.state !== previousState) {
+    renderConfig();
+    return;
   }
 
   if (state.status === 'fulfilled') {
@@ -305,8 +312,10 @@ async function loadEverything() {
     paintWelcome();
     shopControls.refresh();
   } else if (!navigator.onLine) {
+    screen.setLoadFailed(true);
     paintReply({ tone: 'warn', text: 'Offline. Type or dictate into the command field to save a command for later.' });
   } else {
+    screen.setLoadFailed(true);
     paintReply({
       tone: 'error',
       text: `Server se connect nahi ho paaya. ${errorText(state.reason)}`,
@@ -362,7 +371,10 @@ function paintReply({ tone = 'idle', heard = '', text = '', intent = '', confide
     console.error(`Could not render reply card ${card?.type}`, error);
   }
   const hasCard = cardNode instanceof HTMLElement;
-  els.replyText.classList.toggle('sr-only', hasCard);
+  // Cards show structured details. Preserve the engine's confirmation and warnings.
+  const keepReadback = tone === 'ask' || tone === 'warn' || tone === 'error';
+  reply.toggleAttribute('data-readback', hasCard && keepReadback);
+  els.replyText.classList.toggle('sr-only', hasCard && !keepReadback);
   els.replyCard.replaceChildren(...(hasCard ? [cardNode] : []));
   els.replyCard.hidden = !hasCard;
 
@@ -672,6 +684,9 @@ function wire() {
   });
 
   finePointer.addEventListener?.('change', updateVoiceStatus);
+  window.addEventListener('online', () => {
+    if (!ui.state && !ui.busy) void loadEverything();
+  });
 }
 
 wire();

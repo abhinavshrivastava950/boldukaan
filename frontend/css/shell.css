@@ -100,6 +100,10 @@
   min-width: 0;
 }
 
+#reply[data-readback] .reply-main {
+  position: static;
+}
+
 .open-bills {
   display: flex;
   flex-wrap: wrap;
@@ -299,10 +303,21 @@
   .app-shell {
     display: grid;
     grid-template-columns: 108px minmax(0, 1fr);
+    grid-template-areas: "rail voice" "rail content";
     align-items: start;
   }
 
+  #voice-root {
+    grid-area: voice;
+    min-width: 0;
+  }
+
+  #view-root {
+    grid-area: content;
+  }
+
   .view-nav {
+    grid-area: rail;
     position: sticky;
     top: var(--header-h);
     height: auto;
