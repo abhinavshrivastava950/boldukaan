@@ -6,21 +6,22 @@ import pytest
 from fastapi import HTTPException, Request
 
 from app import api
-from app.api_context import get_shop, require_khata
+from app.api_context import SHOP_COOKIE, get_shop, require_khata
 from app.db import Database
 from app.engine import Shop
 from app.services import InvalidRecord, MissingRecord, shops
 
 
 class Counter:
-    def __init__(self, db):
+    def __init__(self, db, client="192.0.2.1"):
         self.app = SimpleNamespace(state=SimpleNamespace(db=db))
         self.cookies = SimpleCookie()
+        self.client = client
 
     def request(self):
         cookie = "; ".join(f"{name}={value.value}" for name, value in self.cookies.items())
         return Request({"type": "http", "scheme": "http", "path": "/", "headers": [(b"cookie", cookie.encode())],
-                        "app": self.app})
+                        "app": self.app, "client": (self.client, 24680)})
 
     def selected(self):
         return get_shop(self.request())
@@ -160,3 +161,69 @@ def test_open_bill_buttons_split_card_and_sales_by_day(counter):
     history = api.bills(shop, limit=1)["bills"]
     assert history[0]["total_paise"] == 13500
     assert [payment["mode"] for payment in history[0]["payments"]] == ["cash", "upi"]
+
+
+def test_locked_sales_keep_counter_totals_and_hide_payment_breakdowns(counter):
+    shop = counter.selected()
+    shop.handle("teen kilo aata")
+    shop.handle("sau cash baaki Ramesh ke khaate mein")
+    assert shop.handle("haan")["status"] == "done"
+    assert api.bills(shop, limit=1)["bills"][0]["payments"][1]["mode"] == "udhaar"
+    assert api.sales_summary(shop, days=1)["days"][0]["udhaar_paise"] >= 3500
+    assert api.sales_summary(shop)["payments_paise"]["udhaar"] >= 3500
+    counter.accept(api.change_pin(api.PinInput(pin="3187"), counter.request(), shop))
+    locked = Counter(shop.db).selected()
+    bill = api.bills(locked, limit=1)["bills"][0]
+    assert bill["total_paise"] == 13500 and bill["customer_id"] is None
+    assert "payments" not in bill
+    daily = api.sales_summary(locked, days=1)["days"][0]
+    period = api.sales_summary(locked)
+    assert daily.keys() == {"date", "total_paise", "bills"}
+    assert period.keys() == {"sales_total_paise", "bills_count"}
+    assert daily["total_paise"] >= 13500
+
+
+def test_shop_selection_rejects_unsigned_and_tampered_cookies(counter):
+    demo = counter.selected()
+    counter.accept(api.add_shop(api.ShopInput(name="First Shop", owner="First Owner"), counter.request(), demo))
+    first_id = counter.selected().shop_id
+    value = counter.cookies[SHOP_COOKIE].value
+    counter.accept(api.add_shop(api.ShopInput(name="Second Shop", owner="Second Owner"), counter.request(), demo))
+    second_id = counter.selected().shop_id
+    assert counter.cookies[SHOP_COOKIE]["httponly"]
+    assert first_id != second_id
+    for tampered in (str(second_id), f"{second_id}.{value.partition('.')[2]}", value + "0"):
+        counter.cookies[SHOP_COOKIE] = tampered
+        assert counter.selected().shop_id == demo.shop_id
+    counter.cookies[SHOP_COOKIE] = value
+    assert counter.selected().shop_id == first_id
+
+
+def test_unlock_throttles_by_shop_and_client_and_success_resets_failures(counter, monkeypatch):
+    current = 10_000
+    monkeypatch.setattr(shops, "time", SimpleNamespace(time=lambda: current))
+    shop = counter.selected()
+    api.change_pin(api.PinInput(pin="3187"), counter.request(), shop)
+    alternate = Counter(shop.db, client="192.0.2.2")
+
+    def fail(client, selected, pin="0", expected=403):
+        with pytest.raises(HTTPException) as error:
+            api.unlock(api.PinInput(pin=pin), client.request(), selected)
+        assert error.value.status_code == expected
+        return error.value
+
+    for _ in range(4):
+        fail(counter, shop)
+    api.unlock(api.PinInput(pin="3187"), counter.request(), shop)
+    for _ in range(5):
+        fail(counter, shop)
+    assert fail(counter, shop, pin="3187", expected=429).headers == {"Retry-After": "60"}
+    fail(alternate, shop)
+    alternate_shop = shops.create(shop.db, "Second Shop", "Second Owner")
+    shops.set_pin(shop.db, alternate_shop, "3187")
+    fail(counter, Shop(shop.db, alternate_shop))
+    current += 30
+    assert fail(counter, shop, expected=429).headers == {"Retry-After": "30"}
+    current += 30
+    api.unlock(api.PinInput(pin="3187"), counter.request(), shop)
+    fail(counter, shop)

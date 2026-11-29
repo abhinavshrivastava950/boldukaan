@@ -1,3 +1,5 @@
+import asyncio
+import json
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -5,7 +7,9 @@ from fastapi import HTTPException, Request
 
 from app.db import Database
 from app.engine import Shop
-from app.features.upi import _InboxBody, _StatementBody, _post_inbox, _post_statement, _qr_svg, _webhook
+from app.features.upi import (
+    _InboxBody, _StatementBody, _demo_qr_svg, _post_inbox, _post_statement, _qr_svg, _receive_statement, _webhook,
+)
 from app.main import app
 
 
@@ -18,7 +22,7 @@ def counter(monkeypatch):
 
 def test_configure_vpa_read_back_qr_pay_and_undo(counter):
     assert counter.handle("mera UPI id invalid hai")["status"] == "failed"
-    assert counter.handle("mera UPI id demo-store at upi hai")["status"] == "asked"
+    assert counter.handle("mera UPI id demo-store at example hai")["status"] == "asked"
     assert counter.handle("haan")["status"] == "done"
     assert counter.handle("ek maggi")["status"] == "done"
     result = counter.handle("QR dikhao")
@@ -26,7 +30,7 @@ def test_configure_vpa_read_back_qr_pay_and_undo(counter):
     assert card["type"] == "upi.qr" and card["svg_url"].startswith("/api/upi/qr.svg?")
     total = counter._bill_total()
     assert parse_qs(urlsplit(card["upi_url"]).query) == {
-        "pa": ["demo-store@upi"], "pn": ["Gupta General Store"],
+        "pa": ["demo-store@example"], "pn": ["Gupta General Store"],
         "am": [f"{total // 100}.{total % 100:02d}"], "cu": ["INR"], "tn": ["Bill b1"],
     }
     request = Request({"type": "http", "app": app})
@@ -34,7 +38,8 @@ def test_configure_vpa_read_back_qr_pay_and_undo(counter):
     assert svg.media_type == "image/svg+xml" and b"<svg " in svg.body
     assert counter.handle("UPI se aa gaye")["status"] == "asked"
     assert counter._bill_total() == total
-    assert counter.handle("haan")["status"] == "done"
+    paid = counter.handle("haan")
+    assert paid["status"] == "done" and paid["card"]["payment"] == "paid"
     assert counter._bill_total() == 0
     assert counter.db.one("SELECT amount_paise FROM bill_payments WHERE mode = 'upi'")["amount_paise"] == total
     assert counter.handle("galat ho gaya")["status"] == "done"
@@ -52,7 +57,7 @@ def test_inbox_choices_confirm_duplicate_reference_and_undo(counter):
     assert received["status"] == "asked"
     assert len(received["actions"]) == 2
     assert _post_inbox(request, body, "receipt-1") == received
-    assert counter.handle(received["actions"][0]["send"])["status"] == "asked"
+    assert counter.handle("यूपीआई चुन १")["status"] == "asked"
     assert counter.balance(first) == before
     assert counter.handle("haan")["status"] == "done"
     assert counter.balance(first) == before - 15001
@@ -87,6 +92,49 @@ def test_pasted_text_cannot_add_items_and_qr_known_missing_id(counter):
     assert counter.state()["features"]["upi"]["configured"] is False
     response = _qr_svg(Request({"type": "http", "app": app}), amount_paise=1200, note="Bill b1")
     assert response.status_code == 404 and b"upi id not set" in response.body
+
+
+def test_demo_qr_is_inert_even_with_the_legacy_demo_vpa(counter):
+    counter.db.run("UPDATE shops SET upi_id = 'guptastore@upi' WHERE id = ?", (counter.shop_id,))
+    assert not counter.state()["features"]["upi"]["configured"]
+    counter.handle("ek maggi")
+    for phrase in ("क्यू आर दिखाओ।", "यूपीआई से लेना है"):
+        card = counter.handle(phrase)["card"]
+        assert card["type"] == "upi.qr" and card["demo"] and card["upi_url"] is None
+        assert card["svg_url"] == "/api/upi/demo-qr.svg"
+    assert _demo_qr_svg().media_type == "image/svg+xml"
+    assert _qr_svg(Request({"type": "http", "app": app}), 1400, "Bill").status_code == 404
+    assert counter.handle("यूपीआई से आ गए")["status"] == "asked"
+    assert counter.handle("यूपीआई मिलाओ")["intent"] == "upi.reconcile"
+    assert counter.handle("यूपीआई इनबॉक्स")["intent"] == "upi.inbox"
+
+
+def test_statement_stream_limits_bytes_before_parsing(counter):
+    def request(chunks, *headers):
+        reads = []
+
+        async def receive():
+            assert len(reads) < len(chunks)
+            body = chunks[len(reads)]
+            reads.append(body)
+            return {"type": "http.request", "body": body, "more_body": len(reads) < len(chunks)}
+
+        return Request({"type": "http", "app": app, "headers": headers}, receive), reads
+
+    json_type = (b"content-type", b"application/json; charset=utf-8")
+    for chunks, headers, status, reads_expected in (
+        ([b"invalid"], ((b"content-type", b"text/csv"),), 415, 0),
+        ([b"invalid"], (json_type, (b"content-length", b"1048577")), 413, 0),
+        ([b"x" * 600_000, b"x" * 500_000, b"unread"], (json_type,), 413, 2),
+        ([b"invalid"], (json_type,), 422, 1),
+    ):
+        incoming, reads = request(chunks, *headers)
+        with pytest.raises(HTTPException) as rejected:
+            asyncio.run(_receive_statement(incoming))
+        assert rejected.value.status_code == status and len(reads) == reads_expected
+    payload = json.dumps({"csv": "timestamp,amount,reference\n2026-11-29T10:00:00+05:30,150,DEMO0005"}).encode()
+    incoming, _ = request([payload[:20], payload[20:]], json_type)
+    assert asyncio.run(_receive_statement(incoming))["statement_only"][0]["amount_paise"] == 15000
 
 
 def test_inbox_bill_payment_joins_book_reconciliation_and_void(counter):

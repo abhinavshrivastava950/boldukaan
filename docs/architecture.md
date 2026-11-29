@@ -265,6 +265,12 @@ active; `POST /api/bills/{id}/activate` switches. Both return the full state.
 "payments": [{"mode": "upi", "amount_paise": 15000},
 {"mode": "udhaar", "amount_paise": 4100, "customer_id": 1, "customer_name": "Ramesh Kumar"}]}`.
 
+**Closed cash memo** — a successful checkout returns
+`card = {"type": "bill.closed", "bill_id": 42, "payment": "paid"}`. The ID is
+the saved bill ID. `payment` is `paid` for cash or UPI, `udhaar` for a
+credit-only bill, or `split` for multiple payment modes. A read-back uses its
+own card or text until checkout succeeds.
+
 **Sales by day** (Neev) — `GET /api/sales/summary?days=7` →
 `{"days": [{"date": "2026-11-23", "total_paise": 412000, "bills": 31, "cash_paise": 0, "upi_paise": 0, "udhaar_paise": 0}, ...]}`
 oldest first, one entry per day including zero days.
@@ -274,6 +280,8 @@ returns `image/svg+xml` for `upi://pay?...` with the shop's UPI ID (404 with
 `{"error": "upi id not set"}` when none is saved). `state.features.upi =
 {"configured": true, "upi_id": "...", "payee": "..."}`. Reply card
 `{"type": "upi.qr", "amount_paise": 19100, "upi_url": "upi://pay?...", "svg_url": "/api/upi/qr.svg?..."}`.
+An unconfigured demo shop shows a sample card with `demo: true`, `upi_url: null`,
+and `svg_url: "/api/upi/demo-qr.svg"`. This QR encodes sample text.
 
 **Shops and PIN** (Neev, stage 4) — `GET /api/shops`; `POST /api/shops`
 `{name, owner}` creates an empty shop and selects it; `POST /api/shops/{id}/select`
@@ -283,6 +291,24 @@ returns `image/svg+xml` for `upi://pay?...` with the shop's UPI ID (404 with
 customer details are left out of the state.
 
 ---
+
+### Deploying on the internet
+
+Set `PUBLIC_ORIGIN` to the public HTTPS origin used in storefront and khata
+share links. An empty value produces same-origin relative links.
+
+At the public reverse proxy, allow the storefront and order pages under
+`/dukaan/`, customer statement links under `/khata/`, and their static assets.
+Keep the owner screen and `/api/` behind authenticated access or a private
+network. Turn on the owner PIN for each live shop. The PIN protects the
+counter's khata views and payment breakdowns. The proxy controls access to
+the owner API. After five failed unlocks for the same shop and client, the
+API returns `429` with `Retry-After` until a 60-second cooldown ends.
+
+Configure the proxy's allowed hosts and trust forwarded client addresses
+only from that proxy so PIN throttling identifies the client. Uvicorn
+access logs are disabled in Docker. Omit or redact `/khata/` token paths
+from proxy and hosting logs as well.
 
 ## 7. Screen (_binding_)
 

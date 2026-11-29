@@ -165,9 +165,9 @@ def test_aged_dues_fifo_and_payment_reversal(db):
 def test_khata_settings_are_scoped_and_reversible(db):
     assert insights.credit_projection(None, 200000, 1) == (200000, 200001)
     assert insights.credit_projection(300000, 200000, 100000) is None
-    assert insights.phone_number("+91 ६० ०० ०० ०० १०") == "6000000010"
-    assert insights.phone_number("six zero zero zero zero zero zero zero one zero") == "6000000010"
-    assert insights.phone_number("6000000010 or 6000000011") is None
+    assert insights.phone_number("+91 ९० ०० ०० ०० ०१") == "9000000001"
+    assert insights.phone_number("nine zero zero zero zero zero zero zero zero one") == "9000000001"
+    assert insights.phone_number("9000000001 or 9000000002") is None
     with pytest.raises(ValueError, match="Customer"):
         insights.change_setting(db, 2, 1, EARLIER, "limit", 500000)
     first = insights.change_setting(db, 1, 1, EARLIER, "limit", 500000)
@@ -250,11 +250,11 @@ def test_insights_voice_limit_phone_reminder_and_links(shop):
     assert "Phir bhi likhun" not in shop.handle("Ramesh ko 3000 udhaar likho")["reply"]["text"]
     shop.handle("nahi")
     before = shop.handle("Ramesh ko reminder bhej do")["link"]
-    assert shop.handle("Ramesh ka number 600")["state"]["pending"]["kind"] == "feature"
-    result = shop.handle("60 00 00 00 10")
-    assert "60 00 00 00 10" in result["reply"]["text"]
+    assert shop.handle("Ramesh ka number 900")["state"]["pending"]["kind"] == "feature"
+    result = shop.handle("90 00 00 00 01")
+    assert "90 00 00 00 01" in result["reply"]["text"]
     shop.handle("haan")
-    assert shop.handle("Ramesh ko reminder bhej do")["link"]["url"].startswith("https://wa.me/916000000010?")
+    assert shop.handle("Ramesh ko reminder bhej do")["link"]["url"].startswith("https://wa.me/919000000001?")
     shop.handle("galat ho gaya")
     assert shop.handle("Ramesh ko reminder bhej do")["link"] == before
 

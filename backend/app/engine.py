@@ -153,16 +153,14 @@ class Shop:
         shop = self.db.one(
             "SELECT id, name, owner, slug, language, is_demo, pin_hash IS NOT NULL AS pin_set FROM shops WHERE id = ?",
             (self.shop_id,))
-        session = self._session()
-        bills = [self._bill_public(session["bills"][bid]) for bid in session["order"]]
-        active = next(bill for bill in bills if bill["id"] == session["active"])
+        active, bills = self.open_bill_state()
         pending = self._pending()
         state = {
             "shop": dict(shop, pin_set=bool(shop["pin_set"]), locked=not self.khata_unlocked),
             "bill": active,
             "active_bill": active,
             "open_bills": bills,
-            "bills": {"active": session["active"],
+            "bills": {"active": active["id"],
                       "list": [{key: bill[key] for key in
                                 ("id", "label", "customer_id", "customer_name", "count", "total_paise")} for bill in bills]},
             "pending": self._pending_public(pending),
@@ -243,6 +241,12 @@ class Shop:
                 "customer_name": self.customer(cid)["name"] if cid and self.khata_unlocked else None,
                 "items": lines, "total_paise": total, "total": total / 100, "count": len(lines)}
 
+    def open_bill_state(self) -> tuple[dict, list[dict]]:
+        """Return the active bill and ordered open bills for a feature read-back."""
+        session = self._session()
+        bills = [self._bill_public(session["bills"][bid]) for bid in session["order"]]
+        return next(bill for bill in bills if bill["id"] == session["active"]), bills
+
     def _pending(self) -> dict | None:
         return self.db.get_kv("pending", shop_id=self.shop_id)
 
@@ -300,9 +304,12 @@ class Shop:
         return Reply(text, say, "ask", actions=options or [], status="asked")
 
     def confirm(self, action: dict, text: str, say: str, card: dict | None = None) -> Reply:
-        self._set_pending({"kind": "confirm", "action": action, "prompt": text, "options": YES_NO})
+        options = YES_NO
+        if confirmation_id := action.get("confirmation_id"):
+            options = [dict(option, pending_id=confirmation_id) for option in options]
+        self._set_pending({"kind": "confirm", "action": action, "prompt": text, "options": options})
         hl = {"type": "customer", "id": action["customer_id"]} if action.get("customer_id") else None
-        return Reply(text, say, "ask", actions=YES_NO, highlight=hl, status="asked", card=card)
+        return Reply(text, say, "ask", actions=options, highlight=hl, status="asked", card=card)
 
     def emit(self, event: str, **data) -> None:
         for feature in features.FEATURES:
@@ -324,7 +331,7 @@ class Shop:
         return core
 
     def handle(self, text: str, source: str = "text", request_id: str | None = None,
-               language: str | None = None) -> dict:
+               language: str | None = None, *, pending_id: str | None = None) -> dict:
         with self.db.lock, self.db.transaction():
             if request_id is not None:
                 prior = self.db.one("SELECT result_json FROM voice_commands WHERE shop_id = ? AND request_id = ?",
@@ -338,20 +345,27 @@ class Shop:
                         result["state"] = _locked_state(result["state"])
                     return result
             text = (text or "").strip()[:500]
-            matcher = Matcher(self.products(), self.customers())
-            p = self.parse_command(text, matcher, language)
-            used_ai = False
-            if p.intent == "unknown" and self.khata_unlocked and ai.enabled():
-                rewritten = ai.rewrite(text, self.products(), self.customers())
-                if rewritten:
-                    p2 = parse(rewritten, matcher)
-                    if p2.intent != "unknown":
-                        p, used_ai = p2, True
-                        p.confidence = round(min(p.confidence, 0.8), 2)
-            protected = self._requires_khata(p)
-            reply = _locked_reply() if protected and not self.khata_unlocked else self._respond(p)
-            if used_ai and reply.status != "failed":
-                reply.text += "  (AI se samjha)"
+            pending = self._pending() if pending_id is not None else None
+            if pending_id is not None and (pending or {}).get("action", {}).get("confirmation_id") != pending_id:
+                protected = True
+                p = Parse("stale_confirmation", 1, text)
+                reply = Reply("Sawaal badal gaya. Naya sawaal dekh lijiye.",
+                              "सवाल बदल गया। नया सवाल देख लीजिए।", "warn", status="failed")
+            else:
+                matcher = Matcher(self.products(), self.customers())
+                p = self.parse_command(text, matcher, language)
+                used_ai = False
+                if p.intent == "unknown" and self.khata_unlocked and ai.enabled():
+                    rewritten = ai.rewrite(text, self.products(), self.customers())
+                    if rewritten:
+                        p2 = parse(rewritten, matcher)
+                        if p2.intent != "unknown":
+                            p, used_ai = p2, True
+                            p.confidence = round(min(p.confidence, 0.8), 2)
+                protected = self._requires_khata(p)
+                reply = _locked_reply() if protected and not self.khata_unlocked else self._respond(p)
+                if used_ai and reply.status != "failed":
+                    reply.text += "  (AI se samjha)"
             command_id = self.db.run(
                 "INSERT INTO voice_commands (shop_id, request_id, heard, source, language, intent, confidence,"
                 " status, reply, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -1000,8 +1014,9 @@ class Shop:
             if (not bill or not bill["lines"] or type(total_paise) is not int
                     or sum(line["line_paise"] for line in self.bill_lines(bill)) != total_paise):
                 return self._changed_bill_reply()
-            self.close_bill(bill_id, payments=[dict(_payment(mode, total_paise), ref=ref)])
-        return self._paid_bill_reply(total_paise)
+            payments = [dict(_payment(mode, total_paise), ref=ref)]
+            closed_id = self.close_bill(bill_id, payments=payments)
+        return self._paid_bill_reply(total_paise, bill_closed_card(closed_id, payments))
 
     def _do_checkout_split(self, p: Parse) -> Reply:
         total = self._bill_total()
@@ -1102,7 +1117,8 @@ class Shop:
         if bill["id"] != action.get("open_bill_id", bill["id"]) or total != sum(part["amount_paise"] for part in payments):
             return self._changed_bill_reply()
         cid = self._with_new_customer(action).get("customer_id")
-        self._close_open_bill(session, bill, lines, cid, payments)
+        bill_id = self._close_open_bill(session, bill, lines, cid, payments)
+        card = bill_closed_card(bill_id, payments)
         if action.get("amount_paise"):
             customer = self.customer(cid)
             balance = self.balance(cid)
@@ -1113,8 +1129,8 @@ class Shop:
                 text, say = f"Bill band. {money(action['amount_paise'])} {customer['name']} ke khaate mein.", "बिल बंद।"
             return Reply(f"{text} Ab kul {money(balance)} baaki.",
                          f"{say} {customer['name_hi']} का अब कुल {money_say(balance)} बाकी है।",
-                         highlight={"type": "customer", "id": cid})
-        return self._paid_bill_reply(total)
+                         highlight={"type": "customer", "id": cid}, card=card)
+        return self._paid_bill_reply(total, card)
 
     def _close_open_bill(self, session: dict, bill: dict, lines: list[tuple[dict, float]],
                          cid: int | None, payments: list[dict]) -> int:
@@ -1139,9 +1155,9 @@ class Shop:
         return Reply("Bill badal gaya. Paise phir se batayein.", "बिल बदल गया। पैसे फिर से बताइए।",
                      "warn", status="failed")
 
-    def _paid_bill_reply(self, total: int) -> Reply:
+    def _paid_bill_reply(self, total: int, card: dict) -> Reply:
         return Reply(f"{money(total)} ka bill band.", f"{money_say(total)} का बिल बंद।",
-                     highlight={"type": "today"})
+                     highlight={"type": "today"}, card=card)
 
     def _do_credit_amount(self, p: Parse) -> Reply:
         amount = _positive_paise(p.amount)
@@ -1347,6 +1363,11 @@ class Shop:
     def _do_unknown(self, p: Parse) -> Reply:
         return Reply("Samajh nahi aaya. Aise boliye: 'do kilo aata' ya 'Ramesh ka kitna baaki hai'.",
                      "समझ नहीं आया। ऐसे बोलिए: दो किलो आटा, या रमेश का कितना बाकी है।", "error", status="failed")
+
+
+def bill_closed_card(bill_id: int, payments: list[dict]) -> dict:
+    payment = "split" if len(payments) > 1 else "udhaar" if payments[0]["mode"] == "udhaar" else "paid"
+    return {"type": "bill.closed", "bill_id": bill_id, "payment": payment}
 
 
 def _allows_new_customer(action: dict) -> bool:

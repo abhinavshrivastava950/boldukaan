@@ -1,9 +1,14 @@
 import { listPanels, listViews } from './registry.js';
-import { $, h, icon } from './ui.js';
+import { $, desktop, h, icon } from './ui.js';
+
+const PHONE_TABS = new Set(['counter', 'khata', 'stock', 'galla']);
 
 export function createScreen(ctx, renderSettings) {
   const main = $('#view-root');
   const nav = $('#view-nav');
+  const moreButton = $('#view-more-btn');
+  const more = $('#view-more');
+  const moreList = $('#view-more-list');
   const counter = $('#counter-view');
   const counterColumn = $('.counter');
   const secondary = $('#secondary-view');
@@ -25,12 +30,38 @@ export function createScreen(ctx, renderSettings) {
   const homePanels = $('#home-panels');
   const counterPanels = $('#counter-panels');
   let active = 'counter';
+  let loadFailed = false;
+  moreButton.prepend(icon('more'));
+  moreButton.addEventListener('click', () => {
+    more.showModal();
+    moreButton.setAttribute('aria-expanded', 'true');
+  });
+  more.addEventListener('click', (event) => {
+    if (event.target === more) more.close();
+  });
+  more.addEventListener('close', () => moreButton.setAttribute('aria-expanded', 'false'));
+  desktop.addEventListener('change', () => {
+    const restoreFocus = desktop.matches && more.open;
+    if (restoreFocus) more.close();
+    drawNavigation(listViews(defaults), ctx.state());
+    if (restoreFocus) nav.querySelector('[aria-current="page"]')?.focus();
+  });
+
+  function drawNavigation(views, state) {
+    const secondaryActive = !PHONE_TABS.has(active);
+    moreButton.hidden = desktop.matches;
+    moreButton.toggleAttribute('data-current', secondaryActive);
+    moreButton.setAttribute('aria-label', secondaryActive
+      ? `More, current page ${views.find(({ id }) => id === active).label}` : 'More');
+    drawNav(nav, desktop.matches ? views : views.filter(({ id }) => PHONE_TABS.has(id)), state, ctx, active);
+    drawNav(moreList, views.filter(({ id }) => !PHONE_TABS.has(id)), state, ctx, active);
+  }
 
   function render() {
     const views = listViews(defaults);
     const view = views.find(({ id }) => id === active);
     const state = ctx.state();
-    drawNav(nav, views, state, ctx, active);
+    drawNavigation(views, state);
     main.setAttribute('aria-label', view.label);
 
     if (active === 'counter' && view.render === defaults[0].render) {
@@ -48,11 +79,12 @@ export function createScreen(ctx, renderSettings) {
     if (consoleCard.parentElement !== secondary) secondary.prepend(consoleCard);
     counter.hidden = true;
     secondary.hidden = false;
-    const node = active === 'khata' && state?.shop?.locked ? khata : renderView(view, state, ctx);
+    const node = active === 'khata' && state?.shop?.locked ? khata : renderView(view, state, ctx, loadFailed);
     if (content.firstElementChild !== node) content.replaceChildren(node);
   }
 
   function navigate(id) {
+    if (more.open) more.close();
     if (id === active || !listViews(defaults).some((view) => view.id === id)) return;
     active = id;
     render();
@@ -60,11 +92,17 @@ export function createScreen(ctx, renderSettings) {
     window.scrollTo(0, 0);
   }
 
-  return { render, navigate };
+  function setLoadFailed(failed) {
+    if (loadFailed === failed) return;
+    loadFailed = failed;
+    render();
+  }
+
+  return { render, navigate, setLoadFailed };
 }
 
 function drawNav(nav, views, state, ctx, active) {
-  const buttons = new Map([...nav.children].map((button) => [button.dataset.view, button]));
+  const buttons = new Map([...nav.querySelectorAll('button[data-view]')].map((button) => [button.dataset.view, button]));
   for (const [index, view] of views.entries()) {
     const { id, label } = view;
     const button = buttons.get(id) ?? h('button', {
@@ -87,14 +125,16 @@ function drawNav(nav, views, state, ctx, active) {
   for (const button of buttons.values()) button.remove();
 }
 
-function renderView(view, state, ctx) {
+function renderView(view, state, ctx, loadFailed) {
+  if (!view.render) return viewMessage(view.label, 'Jald aayega.');
+  if (!state) return viewMessage(view.label, loadFailed ? 'Dukaan ka data nahi mila.' : 'Khul raha hai…');
   try {
-    if (view.render && state) return view.render(state, ctx);
+    const node = view.render(state, ctx);
+    if (node instanceof HTMLElement) return node;
   } catch (error) {
     console.error(`Could not render view ${view.id}`, error);
-    return viewMessage(view.label, 'Screen khul nahi paayi.');
   }
-  return viewMessage(view.label, view.render ? 'Khul raha hai…' : 'Jald aayega.');
+  return viewMessage(view.label, 'Screen khul nahi paayi.');
 }
 
 function viewMessage(label, message) {
@@ -109,7 +149,8 @@ function drawPanels(target, slot, state, ctx) {
   if (state) {
     for (const panel of listPanels(slot)) {
       try {
-        nodes.push(panel.render(state, ctx));
+        const node = panel.render(state, ctx);
+        if (node instanceof HTMLElement) nodes.push(node);
       } catch (error) {
         console.error(`Could not render panel ${panel.id}`, error);
       }

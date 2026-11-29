@@ -82,18 +82,39 @@
   color: var(--ink);
 }
 
-.view-tab[aria-current="page"] {
+.view-tab[aria-current="page"],
+.view-more-button[data-current] {
   border-top-color: var(--brand);
   color: var(--brand);
   font-weight: 700;
 }
 
-.view-tab[aria-current="page"] .icon {
+.view-tab[aria-current="page"] .icon,
+.view-more-button[data-current] .icon {
   stroke: var(--brand);
 }
 
 .view-tab:focus-visible {
   outline-offset: -2px;
+}
+
+.view-more {
+  inset: auto 0 0;
+  width: 100%;
+  height: auto;
+  max-height: 90dvh;
+}
+
+.view-more-list {
+  display: grid;
+  gap: 4px;
+}
+
+.view-more-list .view-tab {
+  justify-content: flex-start;
+  flex-direction: row;
+  gap: 8px;
+  font: inherit;
 }
 
 .view-badge {
@@ -185,6 +206,10 @@
 .reply-card {
   margin-block-start: 10px;
   min-width: 0;
+}
+
+#reply[data-readback] .reply-main {
+  position: static;
 }
 
 /* Open bills (index tabs along top of cash memo) */
@@ -485,12 +510,21 @@ html body .voice-flow-chip {
     display: grid;
     grid-template-columns: 116px minmax(0, 1fr);
     grid-template-rows: auto 1fr;
+    grid-template-areas: "rail voice" "rail content";
     align-items: start;
   }
 
+  #voice-root {
+    grid-area: voice;
+    min-width: 0;
+  }
+
+  #view-root {
+    grid-area: content;
+  }
+
   .view-nav {
-    grid-column: 1;
-    grid-row: 1 / span 2;
+    grid-area: rail;
     position: sticky;
     top: var(--header-h);
     height: auto;

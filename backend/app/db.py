@@ -152,6 +152,13 @@ CREATE TABLE IF NOT EXISTS rest_requests (
     result_json TEXT NOT NULL,
     PRIMARY KEY (shop_id, endpoint, request_id)
 );
+CREATE TABLE IF NOT EXISTS pin_attempts (
+    shop_id INTEGER NOT NULL REFERENCES shops(id),
+    client TEXT NOT NULL,
+    failures INTEGER NOT NULL,
+    expires_at REAL NOT NULL,
+    PRIMARY KEY (shop_id, client)
+);
 CREATE INDEX IF NOT EXISTS ledger_customer ON ledger(shop_id, customer_id);
 CREATE INDEX IF NOT EXISTS bills_created ON bills(shop_id, created_at);
 CREATE INDEX IF NOT EXISTS bill_items_bill ON bill_items(shop_id, bill_id);

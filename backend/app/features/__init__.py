@@ -110,6 +110,7 @@ BUILTIN: tuple[str, ...] = (
     "galla",
     "expenses",
     "insights",
+    "importer",
 )
 
 _loaded = False

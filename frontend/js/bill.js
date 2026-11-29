@@ -1,4 +1,4 @@
-import { $, countLabel, formatMoney, h, replay, rupees, scrollWithin, setMoney } from './ui.js';
+import { $, countLabel, formatMoney, h, replay, rupees, scrollWithin, setMoney, toDate } from './ui.js';
 
 const els = {
   billItems: $('#bill-items'),
@@ -7,12 +7,20 @@ const els = {
   billTotal: $('#bill-total'),
   billHint: $('#bill-hint'),
   billTitle: $('#bill-title'),
+  shop: $('#bill-shop'),
+  date: $('#bill-date'),
+  closed: $('#bill-closed'),
+  closedLabel: $('#bill-closed-label'),
+  stamp: $('#bill-stamp'),
   feedback: $('#bill-feedback'),
   openBills: $('#open-bills'),
 };
 let previousBill;
 let previousItems = new Map();
 let previousTabs;
+
+const memoDate = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeZone: 'Asia/Kolkata' });
+const paymentLabels = { paid: 'PAID', udhaar: 'UDHAAR', split: 'SPLIT' };
 
 export function renderOpenBills(bills, onSelect, onCreate) {
   const snapshot = JSON.stringify(bills);
@@ -39,12 +47,16 @@ export function renderOpenBills(bills, onSelect, onCreate) {
   if (focus != null) (buttons.find((button) => button.dataset.bill === focus) ?? buttons.at(-1))?.focus();
 }
 
-export function renderBill(bill, highlight, firstPaint, asking) {
+export function renderBill(bill, shop, highlight, firstPaint, asking) {
   const items = bill?.items ?? [];
   const focusId = highlight?.type === 'bill' ? highlight.id : undefined;
   const sameBill = !firstPaint && bill?.id === previousBill;
   const onCommand = highlight?.type === 'bill';
   const currentItems = new Map(items.map((item) => [item.id, item]));
+  if (!sameBill || currentItems.size !== previousItems.size || items.some((item) => {
+    const previous = previousItems.get(item.id);
+    return !previous || item.product_id !== previous.product_id || item.qty !== previous.qty;
+  })) showClosedMemo();
   const changes = [];
   let newest = null;
 
@@ -77,6 +89,14 @@ export function renderBill(bill, highlight, firstPaint, asking) {
   }
   els.feedback.textContent = changes.join(' · ');
   els.billTitle.textContent = bill?.label || 'Bill';
+  els.shop.textContent = shop?.name ?? '';
+  els.shop.hidden = !shop?.name;
+  if (bill) {
+    const date = toDate(bill.created_at) ?? new Date();
+    els.date.dateTime = date.toISOString();
+    els.date.textContent = memoDate.format(date);
+  }
+  els.date.hidden = !bill;
   els.billItems.replaceChildren(...rows);
   previousBill = bill?.id;
   previousItems = currentItems;
@@ -90,4 +110,21 @@ export function renderBill(bill, highlight, firstPaint, asking) {
   // On the tall desktop layout the bill list scrolls by itself; keep the new
   // row in sight there without ever moving the page.
   if (newest) scrollWithin(els.billItems, newest);
+}
+
+export function showClosedMemo(receipt) {
+  const label = Object.hasOwn(paymentLabels, receipt?.payment) ? paymentLabels[receipt.payment] : null;
+  els.closed.hidden = !label;
+  els.stamp.classList.remove('bill-stamp--paid', 'bill-stamp--udhaar', 'bill-stamp--split');
+  if (label) {
+    els.closed.dataset.billId = receipt.bill_id;
+    els.stamp.dataset.payment = receipt.payment;
+    els.stamp.classList.add(`bill-stamp--${receipt.payment}`);
+    els.closedLabel.textContent = `Bill ${receipt.bill_id}`;
+  } else {
+    delete els.closed.dataset.billId;
+    delete els.stamp.dataset.payment;
+    els.closedLabel.textContent = '';
+  }
+  els.stamp.textContent = label ?? '';
 }

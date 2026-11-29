@@ -32,7 +32,7 @@ registerCard('upi.qr', (card) => {
   });
   return h('section', { class: 'upi-qr', 'aria-label': 'UPI payment' },
     h('strong', { class: 'num' }, rupees(card.amount_paise)),
-    card.demo ? h('small', {}, 'Demo UPI ID') : null,
+    card.demo ? h('small', {}, 'Demo QR · Isse payment nahi hoti') : null,
     qr, status, link ? h('a', { class: 'action', href: link }, 'UPI app kholein') : null,
   );
 });
@@ -121,7 +121,7 @@ function inboxView(state, ctx) {
 
   return h('section', { class: 'card upi-stack' },
     h('header', { class: 'card-head' }, h('h1', { class: 'card-title' }, 'UPI inbox'),
-      h('small', {}, upi?.demo ? `Demo · ${upi.upi_id}` : upi?.upi_id || 'UPI ID abhi set nahi hai')),
+      h('small', {}, upi?.upi_id || 'UPI ID abhi set nahi hai')),
     settings, receive, upload,
     rows.length ? h('ul', { class: 'upi-entries' }, rows) : h('p', { class: 'empty' }, 'Abhi koi UPI message nahi hai.'),
   );

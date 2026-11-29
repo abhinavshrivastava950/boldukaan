@@ -8,3 +8,4 @@ import './insights.js';
 import './upi.js';
 import './online.js';
 import './score.js';
+import './importer.js';

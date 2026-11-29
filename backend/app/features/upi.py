@@ -19,8 +19,9 @@ from urllib.parse import urlencode
 
 from fastapi import APIRouter, Header, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 import segno
+from starlette.concurrency import run_in_threadpool
 
 from . import Ctx, Feature, Utterance
 from ..db import iso
@@ -35,6 +36,8 @@ if TYPE_CHECKING:
 
 _VPA = r"[a-z0-9][a-z0-9._-]{1,127}@[a-z0-9][a-z0-9.-]{0,62}[a-z0-9]"
 _DEMO_VPA = "guptastore@upi"
+DEMO_QR_TEXT = "BolDukaan sample QR. No payment."
+_STATEMENT_MAX_BYTES = 1024 * 1024
 _AMOUNT = r"(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,2}(?:,[0-9]{2})+,[0-9]{3})(?:\.[0-9]{1,2})?"
 _CURRENCY = r"(?:₹|\b(?:rs\.?|inr)\s*:?\s*)"
 _MONEY = re.compile(rf"{_CURRENCY}\s*({_AMOUNT})(?![\d,]|\.\d)", re.I)
@@ -340,6 +343,11 @@ def shop_payment_details(ctx: Ctx) -> dict:
     ))
 
 
+def configured_vpa(value: str | None) -> str | None:
+    vpa = normalize_vpa(value or "")
+    return vpa if vpa != _DEMO_VPA else None
+
+
 def qr_image(value: str) -> str:
     return segno.make_qr(value, error="M").svg_data_uri(scale=4, light="white", dark="black")
 
@@ -351,15 +359,8 @@ def qr_svg(value: str) -> Response:
 
 
 def _bill_snapshot(ctx: Ctx, bill_id: str | None = None) -> dict | None:
-    session = ctx.shop._session()
-    bill = session["bills"].get(bill_id or session["active"])
-    return _snapshot(ctx, bill) if bill is not None else None
-
-
-def _snapshot(ctx: Ctx, bill: dict) -> dict:
-    lines = ctx.shop.bill_lines(bill)
-    return {"id": bill["id"], "label": bill["label"], "customer_id": bill["customer_id"],
-            "lines": lines, "total_paise": sum(line["line_paise"] for line in lines)}
+    active, bills = ctx.shop.open_bill_state()
+    return active if bill_id is None else next((bill for bill in bills if bill["id"] == bill_id), None)
 
 
 def _inbox_entry(ctx: Ctx, inbox_id: int) -> dict | None:
@@ -426,11 +427,16 @@ def _qr_svg(request: Request, amount_paise: int = Query(gt=0, le=2**63 - 1), not
     ctx = request.app.state.shop.ctx
     with ctx.db.lock:
         settings = shop_payment_details(ctx)
-    vpa = normalize_vpa(settings["upi_id"] or "")
+    vpa = configured_vpa(settings["upi_id"])
     if not vpa:
         return JSONResponse({"error": "upi id not set"}, status_code=404)
     uri = upi_pay_url(vpa, settings["upi_name"] or settings["name"], amount_paise, note)
     return qr_svg(uri)
+
+
+@_router.get("/demo-qr.svg", response_class=Response)
+def _demo_qr_svg():
+    return qr_svg(DEMO_QR_TEXT)
 
 
 @_router.post("/inbox")
@@ -443,8 +449,25 @@ def _post_inbox(request: Request, body: _InboxBody, idempotency_key: str | None 
 
 
 @_router.post("/statement")
-def _post_statement(request: Request, body: _StatementBody,
-                    idempotency_key: Annotated[str | None, Header(max_length=64)] = None):
+async def _receive_statement(request: Request, idempotency_key: Annotated[str | None, Header(max_length=64)] = None):
+    if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
+        raise HTTPException(415, "Expected application/json")
+    length = request.headers.get("content-length", "")
+    if length.isascii() and length.isdecimal() and (len(length) > 10 or int(length) > _STATEMENT_MAX_BYTES):
+        raise HTTPException(413, "Statement upload is too large")
+    raw = bytearray()
+    async for chunk in request.stream():
+        if len(raw) + len(chunk) > _STATEMENT_MAX_BYTES:
+            raise HTTPException(413, "Statement upload is too large")
+        raw.extend(chunk)
+    try:
+        body = _StatementBody.model_validate_json(raw)
+    except ValidationError as exc:
+        raise HTTPException(422, "Expected JSON with a valid csv field") from exc
+    return await run_in_threadpool(_post_statement, request, body, idempotency_key)
+
+
+def _post_statement(request: Request, body: _StatementBody, idempotency_key: str | None = None):
     ctx = request.app.state.shop.ctx
     with ctx.db.lock, ctx.db.transaction():
         if idempotency_key is not None:
@@ -526,22 +549,26 @@ class UpiFeature(Feature):
 
     def detect(self, u: Utterance) -> Parse | None:
         text = canonical(u.text)
+        spoken = " ".join(u.text.casefold().strip(" .!।?").split()).replace("यू पी आई", "यूपीआई")
         words = [token.roman for token in u.words]
         op, extra = None, {"strong": True}
-        if match := re.fullmatch(r"(?:(?:mera|मेरी|मेरा|my)\s+)?(?:upi|यूपीआई)\s+(?:id|आईडी)\s+(.+?)(?:\s+(?:hai|है|rakho))?[.!।]?", u.text.strip(), re.I):
+        if match := re.fullmatch(r"(?:(?:mera|मेरी|मेरा|my)\s+)?(?:upi|यूपीआई)\s+(?:id|आईडी|आई डी)\s+(.+?)(?:\s+(?:hai|है|rakho|रखो))?", spoken):
             op = "id"
-            extra["vpa"] = re.sub(r"\s+(?:at the rate|at)\s+", "@", match[1], flags=re.I)
-        elif text in {"qr dikhao", "qr kod dikhao", "upi se lena hai"} or words == ["kyu", "ar", "dikhao"]:
+            extra["vpa"] = re.sub(r"\s+(?:at the rate|at|ऐट|एट)\s+", "@", match[1], flags=re.I)
+        elif (text in {"qr dikhao", "qr kod dikhao", "upi se lena hai"} or words == ["kyu", "ar", "dikhao"]
+              or spoken in {"क्यूआर दिखाओ", "क्यू आर दिखाओ", "क्यूआर कोड दिखाओ", "क्यू आर कोड दिखाओ", "यूपीआई से लेना है"}):
             op = "qr"
-        elif text in {"upi se aa gaye", "upi se aa gae", "upi se mil gaye"}:
+        elif text in {"upi se aa gaye", "upi se aa gae", "upi se mil gaye"} or spoken in {"यूपीआई से आ गए", "यूपीआई से मिल गए"}:
             op = "paid"
-        elif text in {"upi milao", "upi reconcile"}:
+        elif text in {"upi milao", "upi reconcile"} or spoken == "यूपीआई मिलाओ":
             op = "reconcile"
-        elif match := re.fullmatch(r"upi inbox(?: ([0-9]{1,18}))?", text):
+        elif match := re.fullmatch(r"(?:upi inbox|यूपीआई इनबॉक्स)(?: (\d{1,18}))?", spoken):
             op = "inbox"
             if match[1]:
                 extra["inbox_id"] = int(match[1])
-        elif message := re.match(r"upi message\s+", u.text, re.I):
+        elif re.fullmatch(r"यूपीआई चुन \d{1,18}", spoken):
+            op = "choose"
+        elif message := re.match(r"(?:upi message|(?:यूपीआई|यू पी आई) (?:मैसेज|संदेश))\s+", u.text, re.I):
             payment = parse_incoming_payment(u.text[message.end():])
             op = "incoming" if payment else "unreadable"
             if payment:
@@ -555,10 +582,9 @@ class UpiFeature(Feature):
 
         op = p.intent.partition(".")[2]
         if op == "id":
-            vpa = normalize_vpa(p.extra["vpa"])
+            vpa = configured_vpa(p.extra["vpa"])
             if not vpa:
-                return Reply("UPI ID samajh nahi aayi. Jaise guptastore@upi boliye.",
-                             "यूपीआई आईडी समझ नहीं आई। जैसे गुप्तास्टोर ऐट यूपीआई बोलिए।", "warn", status="failed")
+                return Reply("Apni UPI ID batayiye.", "अपनी यूपीआई आईडी बताइए।", "warn", status="failed")
             return ctx.shop.confirm({"feature": self.name, "op": "id", "vpa": vpa},
                                     f"UPI ID {vpa} rakhun?", f"यूपीआई आईडी {vpa.replace('@', ' ऐट ')} रखूँ?")
         if op == "qr":
@@ -566,8 +592,12 @@ class UpiFeature(Feature):
             settings = shop_payment_details(ctx)
             if not bill or not bill["total_paise"]:
                 return self._empty_bill()
-            vpa = normalize_vpa(settings["upi_id"] or "")
+            vpa = configured_vpa(settings["upi_id"])
             if not vpa:
+                if settings["is_demo"]:
+                    return Reply("Yeh demo QR hai. Isse paise nahi jaate.", "यह डेमो क्यूआर है। इससे पैसे नहीं जाते।",
+                                 card={"type": "upi.qr", "upi_url": None, "svg_url": "/api/upi/demo-qr.svg",
+                                       "amount_paise": bill["total_paise"], "demo": True})
                 return Reply("Pehle apni UPI ID batayiye.", "पहले अपनी यूपीआई आईडी बताइए।", "warn", status="failed")
             total = bill["total_paise"]
             note = f"Bill {bill['id']}"
@@ -575,7 +605,7 @@ class UpiFeature(Feature):
             params = urlencode({"amount_paise": total, "note": note})
             return Reply(f"{money(total)} ka UPI QR.", f"{money_say(total)} का यूपीआई क्यूआर।",
                          card={"type": "upi.qr", "upi_url": uri, "svg_url": f"/api/upi/qr.svg?{params}",
-                               "amount_paise": total, "demo": bool(settings["is_demo"] and vpa == _DEMO_VPA)},
+                               "amount_paise": total},
                          actions=[{"label": "UPI se aa gaye", "send": "UPI se aa gaye"}])
         if op == "paid":
             return self._confirm_bill(ctx)
@@ -641,8 +671,8 @@ class UpiFeature(Feature):
         inbox_id, amount = entry["id"], entry["amount_paise"]
         if _completed_inbox(ctx, inbox_id):
             return Reply("Yeh UPI payment pehle likh diya hai.", "यह यूपीआई भुगतान पहले लिख दिया है।")
-        session = ctx.shop._session()
-        bills = {bid: _snapshot(ctx, session["bills"][bid]) for bid in session["order"]}
+        _, open_bills = ctx.shop.open_bill_state()
+        bills = {bill["id"]: bill for bill in open_bills}
         targets = find_payment_targets(
             IncomingPayment(amount, entry["payer"], entry["vpa"], entry["reference"]), ctx.shop.customers(),
             [OpenBill(bill["id"], bill["total_paise"], bill["customer_id"]) for bill in bills.values()],
@@ -688,7 +718,9 @@ class UpiFeature(Feature):
         entry = _inbox_entry(ctx, data["inbox_id"])
         if not entry:
             return None
-        choice = re.fullmatch(r"(?:upi chun )?(\d+)", canonical(p.heard))
+        heard = " ".join(p.heard.strip(" .!।?").split())
+        choice = (re.fullmatch(r"(?:upi chun )?(\d+)", canonical(heard))
+                  or re.fullmatch(r"(?:यूपीआई|यू पी आई) चुन (\d+)", heard))
         if choice and 1 <= int(choice[1]) <= len(data["options"]):
             return self._select(ctx, entry, data["options"][int(choice[1]) - 1])
         if p.customer and len(p.customer.ids) == 1:
@@ -712,7 +744,7 @@ class UpiFeature(Feature):
         return None
 
     def confirmed(self, ctx: Ctx, action: dict) -> Reply:
-        from ..engine import Reply
+        from ..engine import Reply, bill_closed_card
 
         op = action["op"]
         if op == "id":
@@ -731,12 +763,15 @@ class UpiFeature(Feature):
             if _bill_snapshot(ctx, bill["id"]) != bill or (entry and entry["amount_paise"] != bill["total_paise"]):
                 return Reply("Bill badal gaya. UPI rakam phir dekhiye.", "बिल बदल गया। यूपीआई रकम फिर देखिए।",
                              "warn", status="failed")
-            payment = {"mode": "upi", "amount_paise": bill["total_paise"], "ref": entry["reference"] if entry else None}
+            if inbox_id is None:
+                return ctx.shop.close_confirmed_paid_bill("upi", bill["id"], bill["total_paise"])
+            payment = {"mode": "upi", "amount_paise": bill["total_paise"], "ref": entry["reference"]}
             bill_id = ctx.shop.close_bill(bill["id"], payments=[payment])
             if inbox_id is not None:
                 self._link_match(ctx, inbox_id, bill_id=bill_id)
             total = bill["total_paise"]
-            return Reply(f"{money(total)} ka bill band.", f"{money_say(total)} का बिल बंद।", highlight={"type": "today"})
+            return Reply(f"{money(total)} ka bill band.", f"{money_say(total)} का बिल बंद।",
+                         highlight={"type": "today"}, card=bill_closed_card(bill_id, [payment]))
 
         cid = action["customer_id"]
         amount = entry["amount_paise"]
@@ -757,15 +792,13 @@ class UpiFeature(Feature):
                    (entry["upi_id"], entry["upi_name"], ctx.shop_id))
         return Reply("Pehli UPI ID wapas rakh di.", "पहली यूपीआई आईडी वापस रख दी।")
 
-    def seed(self, ctx: Ctx, t0) -> None:
-        ctx.db.run("UPDATE shops SET upi_id = ?, upi_name = name WHERE id = ? AND is_demo = 1", (_DEMO_VPA, ctx.shop_id))
-
     def state(self, ctx: Ctx) -> dict:
         rows = ctx.db.q("SELECT * FROM upi_inbox WHERE shop_id = ? ORDER BY id DESC LIMIT 30", (ctx.shop_id,))
         settings = shop_payment_details(ctx)
-        return {"configured": bool(normalize_vpa(settings["upi_id"] or "")), "upi_id": settings["upi_id"],
+        vpa = configured_vpa(settings["upi_id"])
+        return {"configured": bool(vpa), "upi_id": vpa,
                 "payee": settings["upi_name"] or settings["name"],
-                "demo": bool(settings["is_demo"] and settings["upi_id"] == _DEMO_VPA),
+                "demo": bool(settings["is_demo"] and not vpa),
                 "inbox": [dict(row, matched=_completed_inbox(ctx, row["id"])) for row in rows]}
 
 
