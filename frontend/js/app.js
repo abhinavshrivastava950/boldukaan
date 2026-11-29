@@ -110,9 +110,10 @@ export const ctx = {
 const screen = createScreen(ctx, renderSettings);
 const judgeTour = mountTour($('#judge-tour'), {
   send: ctx.send,
-  readBack: ctx.readBack,
   state: ctx.state,
   reset: () => resetDemo({ forTour: true }),
+  reply: els.reply,
+  dismissReply: () => replySheet.close(false),
 });
 const shopControls = createShopControls(changeShop, toast);
 const voice = mountVoice({ ...ctx, busy: () => ui.busy, commandField: () => els.input }, {
@@ -215,16 +216,14 @@ function showCommandResult(result, source, language = voice.language) {
   speaker.speak(english ? reply?.text : (reply?.say || reply?.text));
 }
 
-async function readBack(path, body, { id } = {}) {
+async function readBack(path, body) {
   if (ui.busy) throw new Error('Finish the current command, then try again.');
   setBusy(true);
   speaker.cancel();
   voice.pause();
   try {
-    const headers = { 'Content-Type': 'application/json' };
-    if (id) headers['Idempotency-Key'] = id;
     const result = await offline.send(() => api(path, {
-      method: 'POST', headers, body: JSON.stringify(body),
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     }));
     showCommandResult(result, 'button');
     return result;
@@ -376,7 +375,7 @@ async function resetDemo({ forTour = false } = {}) {
   voice.abort();
   setBusy(true);
   try {
-    const state = forTour ? await post('/api/reset?tour=true') : await endpoints.reset();
+    const state = forTour ? await post('/api/reset?mode=no_bills') : await endpoints.reset();
     ui.state = null;
     if (!forTour) judgeTour.clear();
     applyState(state);

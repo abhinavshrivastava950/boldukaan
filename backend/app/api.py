@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field, StrictInt
 
 from .api_context import get_shop, require_khata, select_shop, set_shop_cookie, set_unlock_cookie
 from .db import IST, iso, now
-from .engine import Shop
+from .engine import ResetMode, Shop
 from .services import InvalidRecord, MissingRecord, analytics, inventory, sales, shops
 
 router = APIRouter(prefix="/api")
@@ -231,15 +231,15 @@ def activate_bill(bill_id: str, shop: SelectedShop, key: RequestKey = None) -> J
 
 
 @router.post("/reset")
-def reset(shop: UnlockedShop, key: RequestKey = None, tour: bool = False) -> JSONResponse:
+def reset(shop: UnlockedShop, key: RequestKey = None, mode: ResetMode = "default") -> JSONResponse:
     if shop.shop_id != 1:
         raise HTTPException(409, "Select the demo shop to reset its data.")
 
     def reset_and_read():
-        shop.reset(tour=tour)
+        shop.reset(mode=mode)
         return shop.state()
 
-    return _write(shop, "reset/tour" if tour else "reset", key, 200, reset_and_read, state_result=True)
+    return _write(shop, "reset/no_bills" if mode == "no_bills" else "reset", key, 200, reset_and_read, state_result=True)
 
 
 @router.get("/shops")

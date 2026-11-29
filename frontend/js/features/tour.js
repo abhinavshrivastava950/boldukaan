@@ -1,4 +1,4 @@
-import { h } from '../ui.js';
+import { formatMoney, h } from '../ui.js';
 import { newRequestId } from '../voice/offline.js';
 
 const steps = [
@@ -17,10 +17,11 @@ const steps = [
   },
   {
     title: 'Record UPI receipts together',
-    caption: 'Review two sample UPI notifications from the shop. They count toward today’s UPI total.',
-    text: 'You received ₹240.00 from Demo Payer. UPI Ref: TOURDEMO001\n'
-      + 'You received ₹185.00 from Demo Payer. UPI Ref: TOURDEMO002',
-    path: '/api/upi/bulk',
+    caption: 'Review three sample notifications. The repeated receipt counts once, and Sita’s payment goes to khata.',
+    text: 'You received ₹350.00. UPI Ref: DEMO3501\n'
+      + 'You received ₹150.00 from Sita. UPI Ref: DEMO1502\n'
+      + 'You received ₹350.00. UPI Ref: DEMO3501',
+    bulkUpi: true,
     language: 'en-IN',
     intent: 'upi.bulk',
     review: true,
@@ -34,32 +35,45 @@ const steps = [
   },
   {
     title: 'Record a cash collection',
-    caption: 'Record Sita’s ₹150 repayment. Collections are accounted for separately at closing.',
-    text: 'Sita ne 150 diye',
+    caption: 'Record Ramesh’s ₹150 cash repayment. The day close separates it from sales.',
+    text: 'Ramesh ne 150 nakad diye',
     intent: 'record_payment',
     review: true,
   },
   {
     title: 'Close the day without bills',
     caption: 'Count ₹4,200 in the drawer and review the day’s sales estimate.',
-    text: 'aaj galle mein 4200 hai',
+    text: 'Aaj galle mein chaar hazaar do sau hai.',
     intent: 'galla.count',
     review: true,
   },
 ];
 
-export function mountTour(root, { send, readBack, reset, state }) {
+export function mountTour(root, { send, reset, state, reply, dismissReply }) {
   let visible = false;
   let view = 'welcome';
   let index = 0;
   let pending = null;
   let requestId = null;
+  let closingEstimate = null;
   let busy = false;
   let message = '';
+  const home = document.createComment('Judge tour position');
+  root.before(home);
+  const replySheet = reply.parentElement;
+
+  function positionTour() {
+    const inReply = visible && (view === 'step' || view === 'done') && !replySheet.hidden;
+    if (inReply && root.nextElementSibling !== reply) reply.before(root);
+    if (!inReply && root.previousSibling !== home) home.after(root);
+  }
+
+  new MutationObserver(positionTour).observe(replySheet, { attributes: true, attributeFilter: ['hidden'] });
 
   function show(nextView) {
     view = nextView;
     message = '';
+    if (view === 'intro' || view === 'welcome') dismissReply();
     draw(true);
   }
 
@@ -68,6 +82,7 @@ export function mountTour(root, { send, readBack, reset, state }) {
     index = 0;
     pending = null;
     requestId = null;
+    closingEstimate = null;
     message = '';
     draw();
   }
@@ -87,6 +102,7 @@ export function mountTour(root, { send, readBack, reset, state }) {
     index = 0;
     pending = null;
     requestId = null;
+    closingEstimate = null;
     show('step');
   }
 
@@ -104,22 +120,16 @@ export function mountTour(root, { send, readBack, reset, state }) {
     message = '';
     draw();
     requestId ??= newRequestId();
-    let result;
-    try {
-      result = step.path && !pending
-        ? await readBack(step.path, { text: step.text }, { id: requestId })
-        : await send(pending?.send ?? step.text, {
-          source: 'button',
-          language: step.language ?? 'hi-IN',
-          pendingId: pending?.pending_id,
-          id: requestId,
-          liveResult: true,
-        });
-    } catch {
-      result = null;
-    } finally {
-      busy = false;
-    }
+    const bulkUpi = !pending && step.bulkUpi === true;
+    const result = await send(pending?.send ?? step.text, {
+      source: bulkUpi ? 'share' : 'button',
+      language: step.language ?? 'hi-IN',
+      pendingId: pending?.pending_id,
+      id: requestId,
+      bulkUpi,
+      liveResult: true,
+    });
+    busy = false;
     if (!visible) return;
     if (!result) {
       message = 'The counter could not run this line. Try the same step again.';
@@ -137,10 +147,13 @@ export function mountTour(root, { send, readBack, reset, state }) {
           return;
         }
       } else if ((!step.review || pending) && result.status === 'done') {
-        if (index === steps.length - 1 && result.state.today.bills_count !== 0) {
-          message = 'A bill was recorded during the tour. Restart for the no-bill close.';
-          draw(true);
-          return;
+        if (index === steps.length - 1) {
+          closingEstimate = result.card?.sales_estimate?.total_paise;
+          if (result.state.today.bills_count !== 0 || !result.card?.show_estimate || !Number.isInteger(closingEstimate)) {
+            message = 'The counter did not return a no-bill sales estimate. Restart the tour to try again.';
+            draw(true);
+            return;
+          }
         }
         pending = null;
         index += 1;
@@ -158,6 +171,7 @@ export function mountTour(root, { send, readBack, reset, state }) {
 
   function draw(moveFocus = false) {
     root.hidden = !visible;
+    positionTour();
     if (!visible) return;
     if (view === 'welcome') {
       const launch = button([
@@ -174,7 +188,7 @@ export function mountTour(root, { send, readBack, reset, state }) {
       step?.title ?? (view === 'done' ? 'Tour complete' : 'Take the 60-second tour'),
     );
     const caption = step?.caption ?? (view === 'done'
-      ? 'You checked a supplier deal, recorded UPI and khata, and closed the day without bills.'
+      ? 'Closed with zero itemised bills. The counter reply shows the full breakdown.'
       : 'This resets the demo shop. Each button sends a line to the counter, so you can follow along without a mic.');
     const controls = view === 'intro'
       ? [button('Start fresh demo', begin, true), button('Cancel', () => show('welcome'))]
@@ -185,6 +199,8 @@ export function mountTour(root, { send, readBack, reset, state }) {
     root.replaceChildren(h('section', { class: 'tour-card', 'aria-labelledby': 'judge-tour-title', 'aria-busy': busy },
       h('header', { class: 'tour-head' }, title,
         step ? h('p', { class: 'tour-progress' }, `Step ${index + 1} of ${steps.length}`) : null),
+      view === 'done' ? h('dl', { class: 'tour-estimate' },
+        h('dt', {}, 'Estimated sales'), h('dd', { class: 'num' }, formatMoney(closingEstimate / 100))) : null,
       h('p', { class: 'tour-caption' }, caption),
       message ? h('p', { class: 'tour-message', role: 'status' }, message) : null,
       h('div', { class: 'tour-actions' }, controls),
@@ -197,7 +213,8 @@ export function mountTour(root, { send, readBack, reset, state }) {
   return {
     clear,
     sync(state) {
-      const available = Boolean(state?.shop?.is_demo && !state.shop.locked && state.features?.upi?.today);
+      const available = Boolean(state?.shop?.is_demo && !state.shop.locked
+        && state.features?.upi?.today && state.features?.galla?.sales_estimate);
       if (available === visible) return;
       visible = available;
       clear();

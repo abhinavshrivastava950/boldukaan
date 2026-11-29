@@ -64,6 +64,12 @@
   color: var(--red);
 }
 
+.tour-estimate .num {
+  color: var(--brand);
+  font-size: max(28px, 1.75rem);
+  font-weight: 700;
+}
+
 .tour-actions .btn {
   min-height: 48px;
   max-width: 100%;
