@@ -353,7 +353,7 @@ def estimate_profit(db, shop_id, start, end):
         (row["unit_price_paise"] - row["cost_paise"]) * Decimal(str(row["qty"]))
         for row in rows if row["cost_paise"] is not None
     ), Decimal(0))
-    return {"profit_paise": rounded_paise(profit), "missing_cost_lines": sum(
+    return {"profit_paise": rounded_paise(profit), "sale_lines": len(rows), "missing_cost_lines": sum(
         row["cost_paise"] is None for row in rows
     )}
 
@@ -525,10 +525,15 @@ class StockFeature(Feature):
             strong = (op != "receive" or bool(matching_products(u.m.products.values(), data["item"]))
                       or (u.core.intent == "add_items" and data["qty"] is not None and bool(data["item"])))
             return Parse(f"stock.{op}", 1, u.text, extra=dict(data, strong=strong))
+        if (not u.m.products and u.core.intent in ("unknown", "add_items") and "STOCK" in u.tags
+                and (words & STOCK_KEYS or "KITNA" in u.tags)):
+            return Parse("stock.empty", 1, u.text, extra={"strong": True})
         return None
 
     def handle(self, ctx, p):
         op = p.intent.partition(".")[2]
+        if op == "empty":
+            return self.empty_catalog()
         if op == "reorder":
             return self.reorder_reply(ctx)
         if op in ("profit", "best", "trend"):
@@ -539,6 +544,8 @@ class StockFeature(Feature):
     def prepare(self, ctx, action):
         if "product_id" not in action:
             items = ctx.shop.products()
+            if not items:
+                return self.empty_catalog(action.get("item", ""), writing=True)
             ids = matching_products(items, action.get("item", ""))
             if len(ids) != 1:
                 action["product_choices"] = ids
@@ -728,6 +735,8 @@ class StockFeature(Feature):
 
         groups = self.reorder(ctx)
         if not groups:
+            if not ctx.db.one("SELECT 1 FROM products WHERE shop_id = ? LIMIT 1", (ctx.shop_id,)):
+                return self.empty_catalog()
             return Reply("Abhi mangwane ki zarurat nahi hai.", "अभी मँगवाने की ज़रूरत नहीं है।")
         items = [item for group in groups for item in group["items"]]
         text = ", ".join(f"{item['name']} ({qty_label(item['stock'], item['unit'])} bacha)"
@@ -737,6 +746,15 @@ class StockFeature(Feature):
         return Reply(f"Kam stock mein {text}.", f"कम स्टॉक में {say}।",
                      card={"type": "stock.reorder", "groups": groups},
                      link={"label": "WhatsApp order", "url": draft} if draft else None)
+
+    def empty_catalog(self, item="", *, writing=False):
+        from ..engine import Reply
+
+        text = f"'{item}' abhi list mein nahi hai." if item else "Stock ki list abhi khaali hai."
+        say = f"{item} अभी लिस्ट में नहीं है।" if item else "स्टॉक की लिस्ट अभी ख़ाली है।"
+        return Reply(f"{text} Pehle saamaan ka bikri daam likhiye, phir stock boliye.",
+                     f"{say} पहले सामान का बिक्री दाम लिखिए, फिर स्टॉक बोलिए।",
+                     "warn" if writing else "ok", status="failed" if writing else "done")
 
     def report_reply(self, ctx, op, weekly):
         from ..engine import Reply
@@ -748,6 +766,10 @@ class StockFeature(Feature):
         card = {"type": f"stock.{op}", "period": period, "from": iso(start), "until": iso(end)}
         if op == "profit":
             totals = estimate_profit(ctx.db, ctx.shop_id, start, end)
+            if not totals["sale_lines"]:
+                return Reply(f"{period} abhi bikri nahi likhi gayi. Munafe ka andaaza bikri ke baad dikhega.",
+                             f"{spoken_period} अभी बिक्री नहीं लिखी गई। मुनाफ़े का अंदाज़ा बिक्री के बाद दिखेगा।",
+                             card=dict(card, **totals, estimated=True))
             amount, say = money_labels(totals["profit_paise"])
             text = f"{period} ka munafa andaaza {amount}."
             spoken = f"{spoken_period} का मुनाफ़ा, अंदाज़ा {say}।"
@@ -760,13 +782,16 @@ class StockFeature(Feature):
             prior = sales_by_product(ctx.db, ctx.shop_id, previous, week)
             total = sum(i["sales_paise"] for i in items)
             prior_total = sum(i["sales_paise"] for i in prior)
+            card = dict(card, items=items, previous=prior, sales_paise=total,
+                        previous_sales_paise=prior_total, previous_from=iso(previous), previous_until=iso(week))
+            if not items and not prior:
+                return Reply("Is hafte aur pichhle hafte ki bikri abhi nahi likhi gayi.",
+                             "इस हफ़्ते और पिछले हफ़्ते की बिक्री अभी नहीं लिखी गई।", card=card)
             amount, say = money_labels(total)
             last_amount, last_say = money_labels(prior_total)
             return Reply(f"Is hafte bikri {amount}. Pichhle hafte {last_amount}.",
                          f"इस हफ़्ते बिक्री {say}। पिछले हफ़्ते {last_say}।",
-                         card=dict(card, items=items, previous=prior, sales_paise=total,
-                                   previous_sales_paise=prior_total, previous_from=iso(previous),
-                                   previous_until=iso(week)))
+                         card=card)
         if not items:
             return Reply(f"{period} abhi bikri nahi hui.", f"{spoken_period} अभी बिक्री नहीं हुई।",
                          card=dict(card, items=[]))

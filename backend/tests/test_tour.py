@@ -4,14 +4,20 @@ from datetime import datetime
 import pytest
 from fastapi import HTTPException
 
-from app import api, engine, seed
+from app import api, engine, features, seed
 from app.db import Database, IST, iso
 from app.engine import Shop
 
 
-def test_tour_demo_reset_preserves_examples_and_starts_without_todays_bills(monkeypatch):
-    evening = datetime(2026, 11, 29, 19, tzinfo=IST)
-    monkeypatch.setattr(engine, "now", lambda: evening)
+@pytest.fixture
+def evening(monkeypatch):
+    at = datetime(2026, 11, 29, 19, tzinfo=IST)
+    monkeypatch.setattr(engine, "now", lambda: at)
+    monkeypatch.setattr(features, "now", lambda: at)
+    return at
+
+
+def test_tour_demo_reset_preserves_examples_and_starts_without_todays_bills(evening):
     db = Database(":memory:")
     try:
         shop = Shop(db)
@@ -42,9 +48,8 @@ def test_tour_demo_reset_preserves_examples_and_starts_without_todays_bills(monk
         db.conn.close()
 
 
-def test_default_reset_reseeds_the_same_demo_sales(monkeypatch):
-    evening = datetime(2026, 11, 29, 19, tzinfo=IST)
-    monkeypatch.setattr(engine, "now", lambda: evening)
+@pytest.mark.usefixtures("evening")
+def test_default_reset_reseeds_the_same_demo_sales():
     db = Database(":memory:")
     try:
         shop = Shop(db)

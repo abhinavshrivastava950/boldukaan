@@ -1,8 +1,8 @@
 import pytest
 
-from app.db import Database, iso, now
+from app.db import Database
 from app.engine import Shop
-from app.services import inventory
+from app.services import inventory, shops
 
 
 @pytest.fixture
@@ -197,11 +197,46 @@ def test_low_stock_checks_the_full_bill_quantity(shop):
 
 
 def test_voice_features_in_an_empty_shop(shop):
-    shop.db.run("INSERT INTO shops (id, name, owner, slug, created_at) VALUES (2, 'Meri', 'Demo', 'empty', ?)",
-                (iso(now()),))
-    blank = Shop(shop.db, shop_id=2)
+    blank = Shop(shop.db, shop_id=shops.create(shop.db, "Nayi Kirana", "Meena"))
+    assert blank.products() == blank.customers() == []
+    assert blank.state()["features"]["supplier"]["suppliers"] == []
     assert blank.state()["features"]["stock"] == {"products": [], "reorder": [], "purchases": []}
-    assert blank.handle("customers ke liye kya mangwana hai")["card"]["items"] == []
-    assert blank.handle("aaj ka munafa")["card"]["profit_paise"] == 0
-    assert blank.handle("aaj 20 bread aaye")["state"]["pending"]["kind"] == "feature"
-    assert blank.db.one("SELECT COUNT(*) AS n FROM purchases WHERE shop_id = 2")["n"] == 0
+    assert blank.handle("aata kitna bacha hai")["intent"] == "stock.empty"
+    assert "khaali" in blank.handle("kal kya mangwana hai")["reply"]["text"]
+    for command, intent in (
+        ("aaj 20 bread aaye", "stock.receive"),
+        ("aata ka stock 3 kilo kar do", "stock.count"),
+        ("aata ka limit 3 kilo rakho", "stock.limit"),
+        ("do ande toot gaye", "stock.damage"),
+    ):
+        rejected = blank.handle(command)
+        assert rejected["intent"] == intent
+        assert rejected["state"]["pending"] is None
+        assert rejected["status"] == "failed" and "bikri daam" in rejected["reply"]["text"]
+    assert blank.state()["features"]["stock"]["purchases"] == []
+
+    profit = blank.handle("aaj ka munafa")
+    assert profit["card"]["sale_lines"] == 0
+    assert "bikri nahi likhi" in profit["reply"]["text"]
+    assert "bikri nahi" in blank.handle("sabse zyada kya bik raha hai")["reply"]["text"]
+    assert "bikri abhi nahi likhi" in blank.handle("is hafte vs pichhle hafte")["reply"]["text"]
+
+    purchase_list = blank.handle("customers ke liye kya mangwana hai")
+    assert purchase_list["card"]["items"] == [] and "Meena ko aloo" in purchase_list["reply"]["text"]
+    assert "saamaan nahi aaya" in blank.handle("ready requests")["reply"]["text"]
+    request = blank.handle("Meena ko aloo aate hi batana")
+    assert request["card"]["customer"] == "Meena"
+    assert "Meena" in request["reply"]["say"] and "aloo" in request["reply"]["say"]
+    assert blank.handle("haan")["status"] == "done"
+    assert blank.products() == blank.customers() == []
+
+    with blank.db.transaction():
+        inventory.add_product(blank.ctx, name="Aloo", name_hi="आलू", unit="kg", price_paise=3000)
+    assert blank.handle("aaj 5 kilo aloo aaye")["card"]["qty"] == 5
+    received = blank.handle("haan")
+    assert received["card"]["ready"][0]["customer_name"] == "Meena"
+    assert received["link"]["url"].startswith("https://wa.me/")
+    assert named(blank, "Aloo")["stock"] == 5
+    assert blank.handle("galat ho gaya")["status"] == "done"
+    assert named(blank, "Aloo")["stock"] == 0
+    assert blank.state()["features"]["requests"]["open"][0]["customer_name"] == "Meena"
