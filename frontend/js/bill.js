@@ -115,9 +115,11 @@ export function renderBill(bill, shop, highlight, firstPaint, asking) {
 export function showClosedMemo(receipt) {
   const label = Object.hasOwn(paymentLabels, receipt?.payment) ? paymentLabels[receipt.payment] : null;
   els.closed.hidden = !label;
+  els.stamp.classList.remove('bill-stamp--paid', 'bill-stamp--udhaar', 'bill-stamp--split');
   if (label) {
     els.closed.dataset.billId = receipt.bill_id;
     els.stamp.dataset.payment = receipt.payment;
+    els.stamp.classList.add(`bill-stamp--${receipt.payment}`);
     els.closedLabel.textContent = `Bill ${receipt.bill_id}`;
   } else {
     delete els.closed.dataset.billId;

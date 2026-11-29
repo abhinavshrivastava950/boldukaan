@@ -1,0 +1,542 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>BolDukaan · Design System &amp; Style Guide (Round 2b)</title>
+  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./css/shell.css">
+  <link rel="stylesheet" href="./css/supplier.css">
+  <style>
+    .sg-wrap {
+      max-width: 1260px;
+      margin: 0 auto;
+      padding: 24px var(--gutter) 64px;
+      display: flex;
+      flex-direction: column;
+      gap: 28px;
+    }
+
+    .sg-hero {
+      padding-bottom: 18px;
+      border-bottom: 1.5px solid var(--line-2);
+    }
+
+    .sg-h1 {
+      font-family: var(--font-display);
+      font-size: clamp(30px, 4.5vw, 46px);
+      font-weight: 400;
+      line-height: 1.05;
+      color: var(--brand);
+    }
+
+    .sg-lead {
+      margin-top: 8px;
+      max-width: 64ch;
+      color: var(--ink-2);
+      font-size: 16px;
+    }
+
+    .sg-grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+      gap: 24px;
+      align-items: start;
+    }
+
+    .sg-section-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 14px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .sg-section-title {
+      font-family: var(--font-display);
+      font-size: 22px;
+      font-weight: 400;
+    }
+
+    .sg-section-sub {
+      font-size: 13.5px;
+      color: var(--ink-3);
+    }
+
+    .sg-swatches {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+      gap: 12px;
+    }
+
+    .sg-swatch {
+      border: 1px solid var(--line-2);
+      border-radius: 2px;
+      background: var(--card);
+    }
+
+    .sg-swatch-chip {
+      height: 48px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .sg-swatch-meta {
+      padding: 8px 10px;
+      font-size: 13px;
+    }
+
+    .sg-swatch-name {
+      display: block;
+      font-weight: 650;
+    }
+
+    .sg-swatch-role {
+      color: var(--ink-3);
+      font-size: 12.5px;
+    }
+
+    .sg-type-row {
+      display: grid;
+      grid-template-columns: 190px minmax(0, 1fr);
+      gap: 8px 16px;
+      padding: 11px 0;
+      border-top: 1px solid var(--line);
+      align-items: baseline;
+    }
+
+    .sg-type-row:first-child {
+      border-top: 0;
+      padding-top: 0;
+    }
+
+    .sg-type-label {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink-3);
+    }
+
+    .sg-halftone-strip {
+      position: relative;
+      height: 68px;
+      border: 1px solid var(--brand);
+      background: var(--paper);
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      padding-inline: 16px;
+    }
+
+    .sg-halftone-strip::before,
+    .sg-halftone-strip::after {
+      content: "";
+      position: absolute;
+      inset: 0 0 0 auto;
+      width: min(960px, 85%);
+      -webkit-mask-image: url("./patterns/halftone-band.svg");
+      mask-image: url("./patterns/halftone-band.svg");
+      -webkit-mask-size: auto 100%;
+      mask-size: auto 100%;
+      -webkit-mask-repeat: no-repeat;
+      mask-repeat: no-repeat;
+    }
+
+    .sg-halftone-strip::before {
+      background-color: var(--brand);
+      opacity: 0.78;
+      -webkit-mask-position: right center;
+      mask-position: right center;
+    }
+
+    .sg-halftone-strip::after {
+      background-color: var(--voice-bright);
+      opacity: 0.65;
+      mix-blend-mode: multiply;
+      -webkit-mask-position: calc(100% - 5px) 3px;
+      mask-position: calc(100% - 5px) 3px;
+    }
+
+    .sg-halftone-label {
+      position: relative;
+      z-index: 1;
+      padding: 3px 10px 3px 0;
+      background: var(--paper);
+      font-weight: 650;
+      font-size: 14px;
+    }
+
+    .sg-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .sg-mic-stage {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 32px;
+      padding: 18px 8px;
+    }
+
+    .sg-mic-slot {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+      color: var(--ink-3);
+    }
+
+    @media (max-width: 600px) {
+      .sg-type-row {
+        grid-template-columns: 1fr;
+        gap: 3px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+          <rect width="32" height="32" rx="7" fill="#04473F"/>
+          <path d="M9 13.5v5M13 10.5v11M17 8v16M21 11.5v9M25 14.5v3" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/>
+        </svg>
+        <div class="brand-text">
+          <span class="wordmark"><span class="wordmark-bol">Bol</span>Dukaan</span>
+          <span class="shop-name">Style Guide · Lemon-Cream × Peacock × Lavender × Marigold</span>
+        </div>
+      </div>
+
+      <div class="tools">
+        <div class="seg" role="group" aria-label="Theme mode">
+          <button type="button" class="seg-btn" data-set-theme="light" aria-pressed="true">Light paper</button>
+          <button type="button" class="seg-btn" data-set-theme="dark" aria-pressed="false">Dark</button>
+        </div>
+        <a class="btn btn--sm" href="./index.html">Counter</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="sg-wrap">
+    <section class="sg-hero">
+      <h1 class="sg-h1">BolDukaan · बही-खाता × Wispr Flow</h1>
+      <p class="sg-lead">
+        Lemon-cream rag paper (#FFFDEB), deep peacock green (#04473F) for brand ink and cash-memo totals,
+        electric lavender (#6C35EB / #EBD9FF) for every voice and Wispr Flow moment, hot marigold (#FF9F1C / #A34E00)
+        for dues and warmth, and two-colour risograph halftone overprints (no gradients).
+      </p>
+    </section>
+
+    <!-- 1. Colour Palette -->
+    <section>
+      <div class="sg-section-head">
+        <h2 class="sg-section-title">Spot Inks &amp; Paper</h2>
+        <span class="sg-section-sub">Flat ink palette — light paper default; dark only via toggle</span>
+      </div>
+
+      <div class="sg-swatches">
+        <div class="sg-swatch"><div class="sg-swatch-chip" style="background: var(--paper)"></div><div class="sg-swatch-meta"><span class="sg-swatch-name">--paper</span><span class="sg-swatch-role">Lemon-cream ground</span></div></div>
+        <div class="sg-swatch"><div class="sg-swatch-chip" style="background: var(--brand)"></div><div class="sg-swatch-meta"><span class="sg-swatch-name">--brand</span><span class="sg-swatch-role">Peacock green: ink &amp; totals</span></div></div>
+        <div class="sg-swatch"><div class="sg-swatch-chip" style="background: var(--voice)"></div><div class="sg-swatch-meta"><span class="sg-swatch-name">--voice</span><span class="sg-swatch-role">Electric lavender: Flow &amp; mic</span></div></div>
+        <div class="sg-swatch"><div class="sg-swatch-chip" style="background: var(--voice-soft)"></div><div class="sg-swatch-meta"><span class="sg-swatch-name">--voice-soft</span><span class="sg-swatch-role">Lavender voice wash</span></div></div>
+        <div class="sg-swatch"><div class="sg-swatch-chip" style="background: var(--marigold)"></div><div class="sg-swatch-meta"><span class="sg-swatch-name">--marigold</span><span class="sg-swatch-role">Marigold: money due &amp; stamp</span></div></div>
+        <div class="sg-swatch"><div class="sg-swatch-chip" style="background: var(--green)"></div><div class="sg-swatch-meta"><span class="sg-swatch-name">--green</span><span class="sg-swatch-role">Leaf green: jama &amp; PAID</span></div></div>
+        <div class="sg-swatch"><div class="sg-swatch-chip" style="background: var(--red)"></div><div class="sg-swatch-meta"><span class="sg-swatch-name">--red</span><span class="sg-swatch-role">Sindoor: errors &amp; undo only</span></div></div>
+      </div>
+    </section>
+
+    <!-- 2. Two-Colour Risograph Halftone Overprint -->
+    <section>
+      <div class="sg-section-head">
+        <h2 class="sg-section-title">Two-Colour Risograph Overprint</h2>
+        <span class="sg-section-sub">Peacock green × Electric lavender multiply overprint (zero gradients)</span>
+      </div>
+
+      <div class="sg-halftone-strip">
+        <span class="sg-halftone-label">halftone-band.svg · Peacock green plate + offset lavender plate</span>
+      </div>
+    </section>
+
+    <!-- 3. Typography (Tiro Devanagari Hindi + Anek 10 Scripts) -->
+    <section>
+      <div class="sg-section-head">
+        <h2 class="sg-section-title">Typography · Tiro Devanagari Hindi + Anek (10 Scripts)</h2>
+        <span class="sg-section-sub">Editorial serif display + variable weight/width Indian sans (zero monospace in UI)</span>
+      </div>
+
+      <div class="card">
+        <div class="sg-type-row">
+          <span class="sg-type-label">Editorial Display (Tiro)</span>
+          <span class="num" style="font-family: var(--font-display); font-size: 46px; line-height: 1; color: var(--brand);">₹1,485 · गुप्ता जनरल स्टोर</span>
+        </div>
+        <div class="sg-type-row">
+          <span class="sg-type-label">Devanagari (hi / mr)</span>
+          <span lang="hi" style="font-size: 19px; font-weight: 600;">दो किलो आटा, एक मैगी और आधा किलो चीनी — रमेश जी का हिसाब</span>
+        </div>
+        <div class="sg-type-row">
+          <span class="sg-type-label">Kannada · Tamil</span>
+          <span style="font-size: 18px; font-weight: 600;">
+            <span lang="kn">ಎರಡು ಕಿಲೋ ಅಕ್ಕಿ</span> · <span lang="ta">இரண்டு கிலோ அரிசி</span>
+          </span>
+        </div>
+        <div class="sg-type-row">
+          <span class="sg-type-label">Telugu · Bangla · Gujarati</span>
+          <span style="font-size: 18px; font-weight: 600;">
+            <span lang="te">రెండు కిలోల బియ్యం</span> · <span lang="bn">দুই কেজি চাল</span> · <span lang="gu">બે કિલો લોટ</span>
+          </span>
+        </div>
+        <div class="sg-type-row">
+          <span class="sg-type-label">Gurmukhi · Malayalam · Odia</span>
+          <span style="font-size: 18px; font-weight: 600;">
+            <span lang="pa">ਦੋ ਕਿਲੋ ਆਟਾ</span> · <span lang="ml">രണ്ട് കിലോ അരി</span> · <span lang="or">ଦୁଇ କିଲୋ ଅଟା</span>
+          </span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Printed Cash Memo (Bill) & Ruled Khata -->
+    <div class="sg-grid-2">
+      <div>
+        <div class="sg-section-head">
+          <h2 class="sg-section-title">Printed Cash Memo</h2>
+          <span class="sg-section-sub">Serrated top &amp; bottom, memo paper, PAID / UDHAAR stamps</span>
+        </div>
+
+        <section class="card bill" data-stamp="paid">
+          <header class="card-head">
+            <div>
+              <h3 class="card-title">Bill 1</h3>
+              <p class="card-sub">Gupta General Store · 29 Nov</p>
+            </div>
+            <span class="pill">3 items</span>
+          </header>
+
+          <ol class="bill-items">
+            <li class="bill-row">
+              <span class="bill-qty num">2 kg</span>
+              <span class="bill-name">
+                <span class="bill-name-en">Aata</span>
+                <span class="bill-name-hi" lang="hi">आटा</span>
+                <span class="bill-rate num">₹45 / kg</span>
+              </span>
+              <span class="bill-amount num">₹90</span>
+            </li>
+            <li class="bill-row">
+              <span class="bill-qty num">1 packet</span>
+              <span class="bill-name">
+                <span class="bill-name-en">Surf</span>
+                <span class="bill-name-hi" lang="hi">सर्फ</span>
+                <span class="bill-rate num">₹65 / packet</span>
+              </span>
+              <span class="bill-amount num">₹65</span>
+            </li>
+            <li class="bill-row">
+              <span class="bill-qty num">½ kg</span>
+              <span class="bill-name">
+                <span class="bill-name-en">Cheeni</span>
+                <span class="bill-name-hi" lang="hi">चीनी</span>
+                <span class="bill-rate num">₹44 / kg</span>
+              </span>
+              <span class="bill-amount num">₹22</span>
+            </li>
+          </ol>
+
+          <footer class="bill-foot">
+            <div class="bill-total-row">
+              <span class="bill-total-label">Total</span>
+              <span class="bill-total num">₹177</span>
+            </div>
+            <p class="bill-hint">Cash se jama · Ramesh Kumar</p>
+          </footer>
+        </section>
+
+        <div class="sg-row" style="margin-top: 18px;">
+          <span class="bill-stamp bill-stamp--paid">PAID</span>
+          <span class="bill-stamp bill-stamp--udhaar">UDHAAR</span>
+          <button type="button" class="btn btn--primary">Haan, likh do</button>
+          <button type="button" class="btn">Nahi</button>
+          <button type="button" class="chip">do kilo aata</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="sg-section-head">
+          <h2 class="sg-section-title">Aaj Sentence &amp; Ruled Khata</h2>
+          <span class="sg-section-sub">Inline tally + marigold margin rule, zero avatars</span>
+        </div>
+
+        <section class="today" style="margin-bottom: 18px;">
+          <header class="card-head">
+            <h3 class="card-title">Aaj <span class="card-title-en">Today</span></h3>
+            <span class="pill">5 bills</span>
+          </header>
+          <dl class="tiles">
+            <div class="tile"><dt>Sales</dt><dd class="num">₹1,265</dd></div>
+            <div class="tile"><dt>Cash</dt><dd class="num">₹1,265</dd></div>
+            <div class="tile tile--red"><dt>Udhaar diya</dt><dd class="num">₹0</dd></div>
+            <div class="tile tile--green"><dt>Wapas aaya</dt><dd class="num">₹0</dd></div>
+          </dl>
+        </section>
+
+        <section class="card khata">
+          <header class="card-head">
+            <div>
+              <h3 class="card-title">Khata</h3>
+              <p class="card-sub">Kiska kitna baaki</p>
+            </div>
+            <div class="khata-total">
+              <span class="khata-total-label">Total baaki</span>
+              <span class="khata-total-value num">₹2,398</span>
+            </div>
+          </header>
+          <ul class="khata-list">
+            <li>
+              <button type="button" class="khata-row">
+                <span class="khata-who"><span class="khata-name">Sunil Sharma</span><span class="khata-name-hi" lang="hi">सुनील शर्मा</span></span>
+                <span class="days" data-age="old">9 din</span>
+                <span class="khata-amount num">₹800</span>
+              </button>
+            </li>
+            <li>
+              <button type="button" class="khata-row">
+                <span class="khata-who"><span class="khata-name">Mohan Lal</span><span class="khata-name-hi" lang="hi">मोहन लाल</span></span>
+                <span class="days" data-age="stale">20 din</span>
+                <span class="khata-amount num">₹643</span>
+              </button>
+            </li>
+            <li>
+              <button type="button" class="khata-row">
+                <span class="khata-who"><span class="khata-name">Ramesh Kumar</span><span class="khata-name-hi" lang="hi">रमेश कुमार</span></span>
+                <span class="days">2 din</span>
+                <span class="khata-amount num">₹450</span>
+              </button>
+            </li>
+          </ul>
+        </section>
+      </div>
+    </div>
+
+    <!-- 5. Lavender Voice & Mic Stamp + Supplier Audit Slip -->
+    <div class="sg-grid-2">
+      <section>
+        <div class="sg-section-head">
+          <h2 class="sg-section-title">Lavender Voice &amp; Mic Riso Stamp</h2>
+          <span class="sg-section-sub">Electric lavender links every voice/Wispr Flow moment</span>
+        </div>
+
+        <div class="sg-mic-stage">
+          <div class="sg-mic-slot">
+            <button type="button" class="mic" id="demo-mic" aria-pressed="false" aria-label="Toggle demo mic">
+              <span class="mic-halo" aria-hidden="true"></span>
+              <span class="mic-ring" aria-hidden="true"></span>
+              <span class="mic-ring mic-ring--late" aria-hidden="true"></span>
+              <svg class="mic-glyph mic-glyph--mic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11.5" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg>
+              <svg class="mic-glyph mic-glyph--stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2.6"/></svg>
+            </button>
+            <span>Idle (peacock cap)</span>
+          </div>
+
+          <div class="sg-mic-slot">
+            <button type="button" class="mic" aria-pressed="true" aria-label="Listening demo">
+              <span class="mic-halo" aria-hidden="true"></span>
+              <span class="mic-ring" aria-hidden="true"></span>
+              <span class="mic-ring mic-ring--late" aria-hidden="true"></span>
+              <svg class="mic-glyph mic-glyph--mic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11.5" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg>
+              <svg class="mic-glyph mic-glyph--stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2.6"/></svg>
+            </button>
+            <span>Listening (lavender riso ring)</span>
+          </div>
+        </div>
+
+        <div class="reply" data-tone="ask" style="margin-top: 10px;">
+          <p class="reply-heard"><span class="reply-heard-label">Suna</span> <q>Ramesh ke khaate mein daal do</q></p>
+          <div class="reply-main">
+            <span class="reply-icon" aria-hidden="true">
+              <svg class="icon" viewBox="0 0 24 24"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.6 9.4a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1.1.9-1.1 1.7M12 16.8v.1"/></svg>
+            </span>
+            <p class="reply-text">Ramesh Kumar ke khaate mein ₹177 likhun?</p>
+          </div>
+          <div class="reply-actions">
+            <button type="button" class="action action--primary">Haan</button>
+            <button type="button" class="action">Nahi</button>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <div class="sg-section-head">
+          <h2 class="sg-section-title">Supplier Audit Slip &amp; Table</h2>
+          <span class="sg-section-sub">Feature card &amp; ledger table contract</span>
+        </div>
+
+        <article class="card supplier-review" style="margin-bottom: 16px;">
+          <header class="card-head">
+            <div>
+              <h3 class="card-title">Sharma Traders · Surf Excel</h3>
+              <p class="card-sub">Bill #42 · Quoted ₹960</p>
+            </div>
+            <span class="supplier-status" data-tone="overdue">2 pending</span>
+          </header>
+          <dl class="supplier-counts">
+            <div class="tile"><dt>Promised</dt><dd class="num">12 packs</dd></div>
+            <div class="tile"><dt>Received</dt><dd class="num">10 packs</dd></div>
+            <div class="tile supplier-pending-tile"><dt>Pending</dt><dd class="num">2 packs</dd></div>
+          </dl>
+          <dl class="supplier-costs">
+            <div><dt>Promised unit cost</dt><dd class="num"><strong>₹80</strong> / pack</dd></div>
+            <div><dt>Effective unit cost</dt><dd class="num"><strong>₹96</strong> / pack</dd></div>
+          </dl>
+          <div class="supplier-actions">
+            <button type="button" class="btn btn--primary btn--sm">Save shortage</button>
+            <button type="button" class="btn btn--sm">WhatsApp draft</button>
+          </div>
+        </article>
+
+        <div class="table-wrap">
+          <table class="table">
+            <thead>
+              <tr>
+                <th>Item</th>
+                <th>Stock</th>
+                <th class="num">Rate</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td>Aata</td><td>18 kg</td><td class="num">₹45 / kg</td></tr>
+              <tr><td>Haldi</td><td>3 packet</td><td class="num">₹38 / packet</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    const root = document.documentElement;
+    const buttons = document.querySelectorAll('[data-set-theme]');
+    const applyTheme = (theme) => {
+      root.setAttribute('data-theme', theme);
+      for (const other of buttons) {
+        other.setAttribute('aria-pressed', String(other.dataset.setTheme === theme));
+      }
+    };
+    const qTheme = new URLSearchParams(location.search).get('theme');
+    if (qTheme === 'dark' || qTheme === 'light') applyTheme(qTheme);
+    for (const btn of buttons) {
+      btn.addEventListener('click', () => applyTheme(btn.dataset.setTheme));
+    }
+    const demoMic = document.getElementById('demo-mic');
+    if (demoMic) {
+      demoMic.addEventListener('click', () => {
+        demoMic.setAttribute('aria-pressed', String(demoMic.getAttribute('aria-pressed') !== 'true'));
+      });
+    }
+  </script>
+</body>
+</html>

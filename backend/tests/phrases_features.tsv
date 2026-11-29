@@ -11,7 +11,7 @@ Sharma ne 96 rupaye kam kar diye	supplier.credit
 
 # UPI
 QR dikhao	upi.qr
-mera UPI id demo-store at upi hai	upi.id
+mera UPI id demo-store at example hai	upi.id
 UPI se aa gaye	upi.paid
 You received ₹14.00. UPI Ref: DEMO0005	upi.incoming
 UPI inbox	upi.inbox
@@ -60,4 +60,4 @@ aaj ka score	score.show
 aaj ka dukaan score	score.show
 dukaan score	score.show
 Ramesh ko reminder bhej diya	score.reminder		Ramesh Kumar
-supplier ko follow up kar diya	score.supplier
+आज का दुकान स्कोर	score.show

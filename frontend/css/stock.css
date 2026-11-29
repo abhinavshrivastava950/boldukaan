@@ -1,3 +1,5 @@
+/* Stock, Purchases & Reorder — Ruled Inventory Ledger */
+
 .inventory-view,
 .inventory-group {
   display: grid;
@@ -15,6 +17,8 @@
 
 .inventory-group-head {
   justify-content: space-between;
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid var(--line);
 }
 
 .inventory-group + .inventory-group {
@@ -29,16 +33,23 @@
   width: 100%;
   border-collapse: collapse;
   text-align: start;
+  font-variant-numeric: tabular-nums;
 }
 
 .inventory-table :is(th, td) {
-  padding: 0.5rem;
+  padding: 0.55rem 0.5rem;
   text-align: start;
   border-block-end: 1px solid var(--line);
 }
 
-.inventory-table thead {
+.inventory-table thead th {
+  border-block-end: 1.5px solid var(--ink);
   color: var(--ink-2);
+  font-weight: 650;
+}
+
+.inventory-table tbody tr:last-child td {
+  border-block-end: 0;
 }
 
 .inventory-highlight {

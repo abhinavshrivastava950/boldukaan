@@ -1,5 +1,8 @@
+/* BolDukaan App Shell — Navigation Rail (desktop), Bottom Bar (phones),
+   Open Bills, Customer Display, Shop Switcher & Voice Bubble Harmony */
+
 :root {
-  --view-nav-h: calc(52px + env(safe-area-inset-bottom));
+  --view-nav-h: calc(54px + env(safe-area-inset-bottom));
 }
 
 .app-shell,
@@ -9,12 +12,12 @@
 }
 
 .app-shell {
-  max-width: calc(var(--max) + 108px);
+  max-width: calc(var(--max) + 120px);
   margin-inline: auto;
 }
 
 .app-shell .layout {
-  padding-inline: 16px;
+  padding-inline: var(--gutter);
   padding-bottom: calc(var(--dock-h, 190px) + var(--view-nav-h) + 20px);
 }
 
@@ -24,7 +27,7 @@
 
 .feature-panels {
   display: grid;
-  gap: 14px;
+  gap: 16px;
   min-width: 0;
   grid-column: 1 / -1;
 }
@@ -39,8 +42,13 @@
   height: var(--view-nav-h);
   padding: 2px 4px calc(2px + env(safe-area-inset-bottom));
   overflow-x: auto;
+  scrollbar-width: none;
   background: var(--paper);
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--line-2);
+}
+
+.view-nav::-webkit-scrollbar {
+  display: none;
 }
 
 .view-tab {
@@ -51,14 +59,18 @@
   justify-content: center;
   gap: 2px;
   min-height: 44px;
-  padding: 2px;
+  padding: 3px 2px;
   border: 0;
-  border-radius: 8px;
+  border-top: 2.5px solid transparent;
+  border-radius: 0;
   background: transparent;
-  color: var(--ink-2);
+  color: var(--ink-3);
   cursor: pointer;
   font: inherit;
-  font-size: 10px;
+  font-size: 10.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: color 0.16s var(--ease), border-color 0.16s var(--ease);
 }
 
 .view-tab .icon {
@@ -66,15 +78,20 @@
   height: 18px;
 }
 
-.view-tab[aria-current="page"],
-.view-more-button[data-current],
 .view-tab:hover {
-  background: var(--paper-2);
   color: var(--ink);
 }
 
-.view-tab[aria-current="page"] {
+.view-tab[aria-current="page"],
+.view-more-button[data-current] {
+  border-top-color: var(--brand);
+  color: var(--brand);
   font-weight: 700;
+}
+
+.view-tab[aria-current="page"] .icon,
+.view-more-button[data-current] .icon {
+  stroke: var(--brand);
 }
 
 .view-tab:focus-visible {
@@ -102,21 +119,23 @@
 
 .view-badge {
   position: absolute;
-  inset: 1px 1px auto auto;
-  min-width: 1.15em;
+  inset: 2px 2px auto auto;
+  min-width: 1.2em;
   padding: 0 3px;
-  font-size: 9px;
-  line-height: 1.4;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--marigold-ink);
 }
 
 .app-shell .dock {
   bottom: var(--view-nav-h);
-  padding-inline: 16px;
-  padding-bottom: 12px;
+  padding-inline: var(--gutter);
+  padding-bottom: 10px;
 }
 
 .reply-card {
-  margin-block-start: 8px;
+  margin-block-start: 10px;
   min-width: 0;
 }
 
@@ -124,26 +143,33 @@
   position: static;
 }
 
+/* Open bills (index tabs along top of cash memo) */
 .open-bills {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-block: 0 14px;
+  gap: 6px;
+  margin-block: 0 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
 }
 
 .bill-tab {
   display: grid;
   justify-items: start;
-  gap: 2px;
+  gap: 1px;
   min-height: 44px;
   max-width: 100%;
+  padding: 5px 11px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--paper);
   overflow-wrap: anywhere;
 }
 
 .bill-tab[aria-pressed="true"] {
-  border-color: var(--red);
-  background: var(--red-soft);
-  color: var(--red-deep);
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand-deep);
 }
 
 .bill-tab span,
@@ -157,21 +183,21 @@
 }
 
 .bill-row.is-corrected {
-  outline: 1px solid var(--line-2);
-  outline-offset: -1px;
+  background: var(--amber-soft);
 }
 
 #bill-total {
-  font-size: clamp(2rem, 6vw, 3.5rem);
+  font-size: clamp(2.4rem, 6vw, 3.8rem);
 }
 
 .customer-display-link {
   margin-block-start: 10px;
 }
 
+/* Payment breakdown inside reply-card */
 .payment-card {
   display: grid;
-  gap: 8px;
+  gap: 6px;
 }
 
 .payment-breakdown > div {
@@ -191,21 +217,24 @@
   font-weight: 700;
 }
 
+/* 7-day sales chart inside Today */
 .sales-chart {
-  margin-block-start: 16px;
+  margin-block-start: 14px;
 }
 
 .sales-chart h3 {
   margin-block-end: 8px;
   font-size: 0.9rem;
+  font-weight: 650;
+  color: var(--ink-2);
 }
 
 .sales-chart-days {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 4px;
+  gap: 6px;
   text-align: center;
-  font-size: 0.7rem;
+  font-size: 0.76rem;
 }
 
 .sales-chart-day {
@@ -217,31 +246,33 @@
 
 .sales-chart-amount {
   overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
 }
 
 .sales-chart-track {
   display: flex;
   align-items: end;
   justify-content: center;
-  height: 64px;
+  height: 56px;
   border-bottom: 1px solid var(--line-2);
 }
 
 .sales-chart-track > span {
-  border-radius: 4px 4px 0 0;
-  width: min(70%, 30px);
+  border-radius: 2px 2px 0 0;
+  width: min(68%, 26px);
   height: var(--bar-height);
-  background: var(--red);
+  background: var(--brand);
 }
 
+/* Customer-facing second screen */
 .customer-display {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
   align-items: start;
-  gap: 16px;
+  gap: 18px;
   max-width: 980px;
   margin-inline: auto;
-  padding: 16px;
+  padding: 20px var(--gutter);
 }
 
 .customer-payment {
@@ -255,15 +286,17 @@
   margin: 10px auto;
 }
 
+/* Shop switcher & Settings shop form */
 .shop-picker {
   width: fit-content;
   max-width: 100%;
   min-height: 26px;
-  padding: 2px 4px;
+  padding: 1px 6px;
   border: 1px solid var(--line-2);
-  border-radius: 4px;
+  border-radius: 3px;
   background: var(--card);
   color: var(--ink);
+  font-size: 13px;
 }
 
 .shop-settings {
@@ -276,7 +309,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: end;
-  gap: 8px;
+  gap: 10px;
   margin-block: 8px;
 }
 
@@ -284,17 +317,18 @@
   display: grid;
   gap: 4px;
   max-width: 100%;
-  font-size: 0.88rem;
+  font-size: 0.9rem;
+  font-weight: 550;
 }
 
 .shop-form input {
   width: 13rem;
   max-width: 100%;
-  min-height: 42px;
-  padding-inline: 8px;
+  min-height: 44px;
+  padding-inline: 10px;
   border: 1px solid var(--line-2);
-  border-radius: 5px;
-  background: var(--paper);
+  border-radius: var(--radius);
+  background: var(--card);
   color: var(--ink);
 }
 
@@ -306,23 +340,107 @@
   display: none;
 }
 
+/* Voice / Wispr Flow intro & settings bar — electric lavender accent */
+html body #voice-root {
+  padding: 10px var(--gutter) 0;
+}
+
+html body .voice-intro {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  max-width: none;
+  margin-block: 6px 2px;
+  padding: 10px 14px;
+  border: 1px solid var(--voice-bright);
+  border-left: 3px solid var(--voice);
+  border-radius: 4px;
+  background: var(--voice-soft);
+  color: var(--ink);
+  font-size: 13.5px;
+}
+
+html body .voice-intro p {
+  flex: 1 1 260px;
+}
+
+html body .voice-intro .btn {
+  min-height: 36px;
+  padding: 0 14px;
+  font-size: 13.5px;
+}
+
+html body .voice-settings select,
+html body .voice-bubble select,
+html body .voice-bubble input[type="text"] {
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+/* Harmonize voice-bubble with Wispr Flow lavender + lemon-cream paper */
+html body .voice-bubble {
+  color: var(--ink);
+  background: var(--memo);
+  border: 1.5px solid var(--voice);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lift);
+}
+
+html body .voice-bubble .btn {
+  background: var(--card);
+  color: var(--ink);
+  border-color: var(--line-2);
+}
+
+html body .voice-bubble .btn--primary,
+html body .voice-bubble [aria-pressed="true"] {
+  background: var(--voice);
+  border-color: var(--voice);
+  color: var(--on-solid);
+}
+
+html body .voice-level {
+  height: 6px;
+  border-radius: 2px;
+  background: var(--voice-soft);
+}
+
+html body .voice-level::before {
+  background: var(--voice);
+}
+
+html body .voice-flow-chip {
+  padding: 2px 8px;
+  border-radius: 3px;
+  border: 1px solid var(--voice-bright);
+  color: var(--voice-deep);
+  background: var(--voice-soft);
+  font-weight: 600;
+}
+
 .shell-toast:not(:empty) {
   position: fixed;
   z-index: 32;
-  inset: auto 16px calc(var(--dock-h, 190px) + var(--view-nav-h) + 12px);
+  inset: auto var(--gutter) calc(var(--dock-h, 190px) + var(--view-nav-h) + 12px);
   width: fit-content;
   max-width: calc(100% - 32px);
-  padding: 8px 12px;
-  border: 1px solid var(--line-2);
-  border-radius: 8px;
-  background: var(--card);
+  padding: 10px 14px;
+  border: 1.5px solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--memo);
   color: var(--ink);
+  font-weight: 600;
+  box-shadow: var(--shadow-lift);
 }
 
 @media (min-width: 1024px) {
   .app-shell {
     display: grid;
-    grid-template-columns: 108px minmax(0, 1fr);
+    grid-template-columns: 116px minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
     grid-template-areas: "rail voice" "rail content";
     align-items: start;
   }
@@ -341,27 +459,61 @@
     position: sticky;
     top: var(--header-h);
     height: auto;
+    min-height: calc(100dvh - var(--header-h));
     grid-auto-flow: row;
     grid-auto-columns: auto;
-    gap: 4px;
-    padding: 24px 8px;
+    align-content: start;
+    gap: 2px;
+    padding: 20px 10px;
     border-top: 0;
+    border-right: 1px solid var(--line);
+  }
+
+  #voice-root {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  #view-root {
+    grid-column: 2;
+    grid-row: 2;
   }
 
   .view-tab {
     flex-direction: row;
     justify-content: flex-start;
-    gap: 6px;
-    padding-inline: 6px;
+    gap: 9px;
+    min-height: 42px;
+    padding: 0 10px;
+    border-top: 0;
+    border-left: 2.5px solid transparent;
+    border-radius: 3px;
+    font-size: 14px;
+  }
+
+  .view-tab:hover {
+    background: var(--paper-2);
+  }
+
+  .view-tab[aria-current="page"] {
+    border-top-color: transparent;
+    border-left-color: var(--brand);
+    background: var(--card);
+    color: var(--brand);
+  }
+
+  .view-badge {
+    position: static;
+    margin-left: auto;
     font-size: 12px;
   }
 
   .app-shell .layout {
-    padding: 24px 16px;
+    padding: 24px var(--gutter);
   }
 
   #counter-view {
-    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1.06fr) minmax(0, 1fr);
   }
 
   #secondary-view {
@@ -369,6 +521,6 @@
   }
 
   .shell-toast:not(:empty) {
-    bottom: 16px;
+    bottom: 20px;
   }
 }

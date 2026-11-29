@@ -1,3 +1,5 @@
+/* Galla (Cash Drawer) & Expenses — Ledger Sheet */
+
 .galla-view,
 .galla-card {
   display: grid;
@@ -7,11 +9,16 @@
 
 .galla-card {
   padding: 16px;
+  background: var(--memo);
+  border: 1px solid var(--line-2);
+  border-radius: 2px;
 }
 
 .galla-card .card-head {
   flex-wrap: wrap;
   margin: 0;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
 }
 
 .galla-actions {
@@ -47,13 +54,19 @@
 }
 
 .galla-table :is(th, td) {
-  padding: 8px;
+  padding: 8px 6px;
   border-bottom: 1px solid var(--line);
 }
 
-.galla-table th {
+.galla-table thead th {
+  border-bottom: 1.5px solid var(--ink);
   color: var(--ink-2);
   font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.galla-table tbody tr:last-child td {
+  border-bottom: 0;
 }
 
 .galla-table :is(th, td):last-child {

@@ -1,7 +1,9 @@
+/* Dukaan Online & Public Customer Khata Page — Printed Catalog & Receipt */
+
 .online-view,
 .online-khata-links {
   display: grid;
-  gap: .75rem;
+  gap: 0.75rem;
 }
 
 .online-actions,
@@ -9,17 +11,22 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: .5rem;
+  gap: 0.5rem;
 }
 
 .online-khata-links li {
   justify-content: space-between;
-  padding: .55rem 0;
+  padding: 0.55rem 0;
   border-block-end: 1px solid var(--line);
 }
 
 :is(.online-actions, .online-share) .btn--primary {
-  color: var(--card);
+  color: var(--on-solid);
+  border-color: var(--green-deep);
+  background: var(--green);
+}
+
+:is(.online-actions, .online-share) .btn--primary:hover {
   background: var(--green-deep);
 }
 
@@ -30,12 +37,11 @@
 
 .public-heading,
 .public-section {
-  margin-block-end: 1rem;
-  padding: clamp(1rem, 4vw, 1.75rem);
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow);
+  margin-block-end: 1.25rem;
+  padding: clamp(1rem, 4vw, 1.65rem);
+  background: var(--memo);
+  border: 1px solid var(--line-2);
+  border-radius: 2px;
 }
 
 .public-heading p,
@@ -44,28 +50,35 @@
 }
 
 .public-heading h1 {
-  font: 700 clamp(1.75rem, 7vw, 2.75rem)/1.1 var(--font-display);
+  font-family: var(--font-sans);
+  font-size: clamp(1.75rem, 6vw, 2.6rem);
+  font-weight: 760;
+  font-stretch: 110%;
+  line-height: 1.08;
   overflow-wrap: anywhere;
 }
 
 .public-heading .public-balance {
-  color: var(--green-deep);
-  font-size: 1.25rem;
-  font-weight: 700;
-  margin-block-start: .5rem;
+  color: var(--marigold-ink);
+  font-size: 1.35rem;
+  font-weight: 740;
+  margin-block-start: 0.5rem;
 }
 
 .public-section h2 {
   font-size: 1.15rem;
-  margin-block-end: .55rem;
+  font-weight: 700;
+  margin-block-end: 0.55rem;
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid var(--line);
 }
 
 .public-item {
   display: grid;
   align-items: center;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: .7rem;
-  padding: .72rem 0;
+  gap: 0.7rem;
+  padding: 0.72rem 0;
   border-block-end: 1px solid var(--line);
   cursor: pointer;
 }
@@ -76,29 +89,34 @@
 }
 
 .public-item input {
-  width: 1rem;
-  height: 1rem;
+  width: 1.05rem;
+  height: 1.05rem;
   accent-color: var(--green);
 }
 
 .public-qr {
-  margin-block: .55rem;
+  margin-block: 0.55rem;
   width: 10rem;
   height: auto;
+  border: 1px solid var(--line-2);
 }
 
 .public-button {
   display: inline-block;
-  margin-block-start: .8rem;
-  padding: .6rem .95rem;
+  margin-block-start: 0.8rem;
+  padding: 0.65rem 1rem;
   font: inherit;
-  font-weight: 650;
+  font-weight: 600;
   text-decoration: none;
-  color: var(--card);
-  background: var(--green-deep);
-  border: 0;
+  color: var(--on-solid);
+  background: var(--green);
+  border: 1px solid var(--green-deep);
   border-radius: var(--radius);
   cursor: pointer;
+}
+
+.public-button:hover {
+  background: var(--green-deep);
 }
 
 .public-table {
@@ -113,9 +131,14 @@
 }
 
 .public-table :is(th, td) {
-  padding: .65rem .45rem;
+  padding: 0.65rem 0.45rem;
   border-block-end: 1px solid var(--line);
   text-align: start;
+}
+
+.public-table thead th {
+  border-block-end: 1.5px solid var(--ink);
+  font-weight: 650;
 }
 
 .public-table :is(th, td):nth-last-child(-n+2) {

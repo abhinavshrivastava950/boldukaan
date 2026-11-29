@@ -7,6 +7,10 @@ import pytest
 from app import engine, features
 from app.db import IST, Database
 from app.engine import Shop
+from app.features import upi
+
+
+DEMO_VPA = "demo@example"
 
 
 @pytest.fixture
@@ -14,6 +18,7 @@ def demo_shop(monkeypatch):
     evening = datetime(2026, 11, 29, 19, tzinfo=IST)
     monkeypatch.setattr(engine, "now", lambda: evening)
     monkeypatch.setattr(features, "now", lambda: evening)
+    monkeypatch.setattr(upi, "_DEMO_VPA", DEMO_VPA)
     db = Database(":memory:")
     with closing(db.conn):
         yield Shop(db)
@@ -98,9 +103,10 @@ def test_demo_story(demo_shop):
     assert second["id"] != first_bill
     goods = say("ek Maggi", "add_items", "Total ₹14")
     assert goods["state"]["bill"]["total_paise"] == 1400
-    qr = say("QR dikhao", "upi.qr", "₹14 ka UPI QR", card="upi.qr")["card"]
-    assert qr["amount_paise"] == 1400 and qr["svg_url"].startswith("/api/upi/qr.svg?")
-    assert parse_qs(urlsplit(qr["upi_url"]).query)["am"] == ["14.00"]
+    # The demo shop's UPI ID is sample data, so its QR is clearly labelled and not payable.
+    qr = say("QR dikhao", "upi.qr", "demo QR", card="upi.qr")["card"]
+    assert qr["amount_paise"] == 1400 and qr["demo"] is True and qr["upi_url"] is None
+    assert qr["svg_url"] == "/api/upi/demo-qr.svg"
     sms = say("You received ₹14.00. UPI Ref: DEMO0005", "upi.incoming", "Sita Devi band karun?",
               status="asked", source="text")
     assert sms["state"]["bill"]["total_paise"] == 1400
@@ -120,9 +126,8 @@ def test_demo_story(demo_shop):
     assert chat.netloc == "wa.me"
     message = parse_qs(chat.query)["text"][0]
     assert "₹491 baaki" in message and "Aapka khata:" in message
-    upi_url = urlsplit(message.split("UPI se ₹491: ", 1)[1])
-    assert (upi_url.scheme, upi_url.netloc) == ("upi", "pay")
-    assert parse_qs(upi_url.query)["am"] == ["491.00"]
+    # The demo shop's UPI ID is sample data: reminders carry the khata link but no payable UPI link.
+    assert "upi://" not in message
 
     count = say("galle mein 900 hai, hisaab milao", "galla.count", "₹605 kam hai",
                 status="asked", card="galla.count")

@@ -35,6 +35,10 @@ def _signature(shop_id: int, expiry: int, pin_hash: str) -> str:
     return hmac.digest(_SIGNING_KEY, f"{shop_id}:{expiry}:{pin_hash}".encode(), "sha256").hex()
 
 
+def _shop_signature(shop_id: str) -> str:
+    return hmac.digest(_SIGNING_KEY, f"shop:{shop_id}".encode(), "sha256").hex()
+
+
 def _has_unlock(request: Request, shop_id: int, pin_hash: str) -> bool:
     token = request.cookies.get(UNLOCK_COOKIE, "").split(".")
     if len(token) != 2:
@@ -57,12 +61,13 @@ def select_shop(request: Request, shop_id: int) -> Shop:
 
 
 def get_shop(request: Request) -> Shop:
-    try:
-        shop_id = int(request.cookies.get(SHOP_COOKIE, "1"))
-        if not 1 <= shop_id <= 2**63 - 1:
-            shop_id = 1
-    except ValueError:
-        shop_id = 1
+    value, _, signature = request.cookies.get(SHOP_COOKIE, "").partition(".")
+    shop_id = 1
+    if (0 < len(value) <= 19 and value.isascii() and value.isdecimal()
+            and hmac.compare_digest(_shop_signature(value).encode(), signature.encode())):
+        signed_id = int(value)
+        if 1 <= signed_id <= 2**63 - 1:
+            shop_id = signed_id
     try:
         selected = select_shop(request, shop_id)
     except MissingRecord:
@@ -88,7 +93,9 @@ async def bind_feature_shop(request: Request, shop: Annotated[Shop, Depends(get_
 
 
 def set_shop_cookie(request: Request, response: Response, shop_id: int) -> None:
-    response.set_cookie(SHOP_COOKIE, str(shop_id), httponly=True, samesite="lax", secure=request.url.scheme == "https")
+    value = str(shop_id)
+    response.set_cookie(SHOP_COOKIE, f"{value}.{_shop_signature(value)}",
+                        httponly=True, samesite="lax", secure=request.url.scheme == "https")
 
 
 def set_unlock_cookie(request: Request, response: Response, shop_id: int, pin_hash: str | None) -> None:

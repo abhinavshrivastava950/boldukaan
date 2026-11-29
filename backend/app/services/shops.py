@@ -4,14 +4,18 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import math
 import re
 import secrets
+import time
 import unicodedata
 
 from ..db import Database, iso, now
 from . import InvalidRecord, MissingRecord
 
 PIN_ITERATIONS = 600_000
+MAX_PIN_FAILURES = 5
+PIN_RETRY_SECONDS = 60
 
 
 def all_shops(db: Database) -> list[dict]:
@@ -59,6 +63,26 @@ def verify_pin(pin: str, stored: str) -> bool:
     if algorithm != "pbkdf2_sha256":
         return False
     return hmac.compare_digest(_digest(pin, bytes.fromhex(salt), int(iterations)), bytes.fromhex(digest))
+
+
+def check_unlock(db: Database, shop_id: int, client: str, pin: str) -> tuple[str | None, int | None]:
+    """Return the digest and a retry delay (zero on mismatch, None on success)."""
+    digest = pin_hash(db, shop_id)
+    args = (shop_id, client)
+    current = time.time()
+    db.run("DELETE FROM pin_attempts WHERE shop_id = ? AND expires_at <= ?", (shop_id, current))
+    attempts = db.one("SELECT failures, expires_at FROM pin_attempts WHERE shop_id = ? AND client = ?", args)
+    if digest and attempts and attempts["failures"] >= MAX_PIN_FAILURES:
+        return None, math.ceil(attempts["expires_at"] - current)
+    if digest and not verify_pin(pin, digest):
+        db.run(
+            "INSERT INTO pin_attempts (shop_id, client, failures, expires_at) VALUES (?, ?, 1, ?)"
+            " ON CONFLICT (shop_id, client) DO UPDATE SET failures = failures + 1, expires_at = excluded.expires_at",
+            (*args, time.time() + PIN_RETRY_SECONDS),
+        )
+        return None, 0
+    db.run("DELETE FROM pin_attempts WHERE shop_id = ? AND client = ?", args)
+    return digest, None
 
 
 def _digest(pin: str, salt: bytes, iterations: int = PIN_ITERATIONS) -> bytes:
