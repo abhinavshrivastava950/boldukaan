@@ -1,5 +1,6 @@
 import { registerCard, registerView } from '../registry.js';
 import { formatMoney, formatWhen, h, rupees, safeUrl } from '../ui.js';
+import { renderRequests } from './requests.js';
 
 const amount = (paise) => paise == null ? '—' : formatMoney(rupees(paise));
 const quantity = (qty, unit) => `${qty.toLocaleString('en-IN', { maximumFractionDigits: 4 })} ${unit}`;
@@ -41,19 +42,31 @@ function purchaseHistory(purchases) {
   ]));
 }
 
+function stockList(products) {
+  if (!products.length) return h('p', { class: 'empty' }, 'Stock ki list abhi khaali hai.');
+  return table(['Saamaan', 'Bacha', 'Limit', 'Bikri ka daam'], products.map(item => [
+    h('span', { class: 'inventory-item' }, item.name,
+      item.stock <= item.reorder_level ? h('span', { class: 'pill' }, 'Kam stock') : null),
+    h('span', { class: 'num' }, quantity(item.stock, item.unit)),
+    quantity(item.reorder_level, item.unit), h('span', { class: 'num' }, amount(item.price_paise)),
+  ]));
+}
+
 registerView({
   id: 'stock',
   badge: state => state.features?.stock?.reorder?.reduce((sum, group) => sum + group.items.length, 0) || null,
   render(state, ctx) {
-    const { purchases = [], reorder: groups = [] } = state.features?.stock ?? {};
+    const { products = [], purchases = [], reorder: groups = [] } = state.features?.stock ?? {};
     return h('div', { class: 'inventory-view' },
       h('div', { class: 'inventory-actions' },
         h('button', { type: 'button', class: 'btn', onclick: () => ctx.send('kal kya mangwana hai', { source: 'button' }) }, 'Mangwane ki list'),
         h('button', { type: 'button', class: 'btn', onclick: () => ctx.send('is hafte kitna kamaya', { source: 'button' }) }, 'Hafte ka munafa'),
         h('button', { type: 'button', class: 'btn', onclick: () => ctx.send('sabse zyada kya bik raha hai', { source: 'button' }) }, 'Sabse zyada bika'),
         h('button', { type: 'button', class: 'btn', onclick: () => ctx.send('is hafte vs pichhle hafte', { source: 'button' }) }, 'Hafte ki tulna')),
+      card('Stock ki list', stockList(products)),
       card('Mangwane ki list', reorder(groups)),
-      card('Recent khareed', purchaseHistory(purchases)));
+      card('Recent khareed', purchaseHistory(purchases)),
+      renderRequests(state));
   },
 });
 

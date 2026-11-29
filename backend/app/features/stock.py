@@ -783,7 +783,12 @@ class StockFeature(Feature):
         seed_stock(ctx.db, ctx.shop_id, t0)
 
     def state(self, ctx):
-        return {"reorder": self.reorder(ctx),
+        products = ctx.db.q(
+            "SELECT id, name, unit, stock, reorder_level, price_paise FROM products"
+            " WHERE shop_id = ? ORDER BY name COLLATE NOCASE, id", (ctx.shop_id,),
+        )
+        return {"products": [dict(row) for row in products],
+                "reorder": self.reorder(ctx),
                 "purchases": recent_purchases(ctx.db, ctx.shop_id)}
 
 
