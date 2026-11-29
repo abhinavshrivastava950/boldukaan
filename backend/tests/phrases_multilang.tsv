@@ -305,3 +305,133 @@ ari vila ethra	price_query	1 kg Chawal				ml
 രമേശ് രണ്ട് ആയിരം രൂപ അടച്ചു	record_payment		Ramesh Kumar	2000		ml
 Ramesh randu aayiram roopa adachu	record_payment		Ramesh Kumar	2000		ml
 പണം കൊടുത്തു	checkout_paid					ml
+
+# Voice navigation, native script and Roman or mixed input
+ಖಾತೆ ತೋರಿಸಿ	nav.khata					kn
+khaate torisi	nav.khata					kn
+ದಾಸ್ತಾನು ತೆರೆಯಿರಿ	nav.stock					kn
+dastaanu tereyiri	nav.stock					kn
+ನಗದು ಪೆಟ್ಟಿಗೆ ತೋರಿಸಿ	nav.galla					kn
+nagadu pettige torisi	nav.galla					kn
+ಪೂರೈಕೆದಾರ ತೋರಿಸಿ	nav.suppliers					kn
+pooraikedara torisi	nav.suppliers					kn
+ಯುಪಿಐ ತೆರೆಯಿರಿ	nav.upi					kn
+UPI tereyiri	nav.upi					kn
+ಆನ್‌ಲೈನ್ ತೋರಿಸಿ	nav.online					kn
+aanlain torisi	nav.online					kn
+ಸೆಟ್ಟಿಂಗ್‌ಗಳು ತೆರೆಯಿರಿ	nav.settings					kn
+settingsgalu tereyiri	nav.settings					kn
+ಹಿಂದೆ ಹೋಗಿ	nav.counter					kn
+hinde hogi	nav.counter					kn
+கணக்கு காட்டுங்க	nav.khata					ta
+kanakku kaattunga	nav.khata					ta
+இருப்பு திறக்கவும்	nav.stock					ta
+iruppu thirakkavum	nav.stock					ta
+பணப்பெட்டி காட்டுங்கள்	nav.galla					ta
+panappetti kaattungal	nav.galla					ta
+சப்ளையர் காட்டுங்க	nav.suppliers					ta
+saplayar kaattunga	nav.suppliers					ta
+யூபிஐ திறங்க	nav.upi					ta
+UPI thiranga	nav.upi					ta
+ஆன்லைன் காட்டுங்க	nav.online					ta
+aanlain kaattunga	nav.online					ta
+அமைப்புகள் திறக்கவும்	nav.settings					ta
+amaippugal thirakkavum	nav.settings					ta
+முகப்புக்குச் செல்லுங்கள்	nav.counter					ta
+mugappukku sellungal	nav.counter					ta
+ఖాతా చూపించండి	nav.khata					te
+khaata choopinchandi	nav.khata					te
+నిల్వలు తెరవండి	nav.stock					te
+nilvalu teravandi	nav.stock					te
+నగదు పెట్టె చూపండి	nav.galla					te
+nagadu pette choopandi	nav.galla					te
+సరఫరాదారు చూపించండి	nav.suppliers					te
+sarapharadaaru choopinchandi	nav.suppliers					te
+యూపీఐ తెరవండి	nav.upi					te
+UPI teravandi	nav.upi					te
+ఆన్‌లైన్ చూపించండి	nav.online					te
+aanlain choopinchandi	nav.online					te
+అమరికలు తెరవండి	nav.settings					te
+amarikalu teravandi	nav.settings					te
+వెనక్కి వెళ్లండి	nav.counter					te
+venakki vellandi	nav.counter					te
+खाते दाखवा	nav.khata					mr
+khaate dakhva	nav.khata					mr
+साठा उघडा	nav.stock					mr
+saatha ughada	nav.stock					mr
+रोकड पेटी दाखवा	nav.galla					mr
+rokad peti dakhva	nav.galla					mr
+पुरवठादार दाखवा	nav.suppliers					mr
+puravathadaar dakhva	nav.suppliers					mr
+यूपीआय उघडा	nav.upi					mr
+UPI ughada	nav.upi					mr
+ऑनलाइन दाखवा	nav.online					mr
+onlain dakhva	nav.online					mr
+सेटिंग्ज उघडा	nav.settings					mr
+settingz ughada	nav.settings					mr
+मागे जा	nav.counter					mr
+mage ja	nav.counter					mr
+খাতা দেখান	nav.khata					bn
+khaata dekhan	nav.khata					bn
+মজুত খুলুন	nav.stock					bn
+mojut khulun	nav.stock					bn
+ক্যাশবাক্স দেখান	nav.galla					bn
+cashbaksho dekhan	nav.galla					bn
+সরবরাহকারী দেখান	nav.suppliers					bn
+shorborahokari dekhan	nav.suppliers					bn
+ইউপিআই খুলুন	nav.upi					bn
+UPI khulun	nav.upi					bn
+অনলাইন দেখান	nav.online					bn
+onlain dekhan	nav.online					bn
+সেটিংস খুলুন	nav.settings					bn
+settingz khulun	nav.settings					bn
+পিছনে যান	nav.counter					bn
+pichhone jaan	nav.counter					bn
+ખાતું બતાવો	nav.khata					gu
+khaatu bataavo	nav.khata					gu
+જથ્થો ખોલો	nav.stock					gu
+jaththo kholo	nav.stock					gu
+રોકડ પેટી બતાવો	nav.galla					gu
+rokad peti batavo	nav.galla					gu
+પુરવઠાકાર બતાવો	nav.suppliers					gu
+puravathakar bataavo	nav.suppliers					gu
+યુપીઆઈ ખોલો	nav.upi					gu
+UPI kholo	nav.upi					gu
+ઓનલાઇન બતાવો	nav.online					gu
+onlain batavo	nav.online					gu
+સેટિંગ્સ ખોલો	nav.settings					gu
+settingz kholo	nav.settings					gu
+પાછા જાઓ	nav.counter					gu
+paachha jao	nav.counter					gu
+ਖਾਤਾ ਵਿਖਾਓ	nav.khata					pa
+khaata vikhao	nav.khata					pa
+ਭੰਡਾਰ ਖੋਲ੍ਹੋ	nav.stock					pa
+bhandaar kholho	nav.stock					pa
+ਨਕਦੀ ਦਾ ਡੱਬਾ ਦਿਖਾਓ	nav.galla					pa
+nakdi da dabba dikhao	nav.galla					pa
+ਸਪਲਾਇਰ ਦਿਖਾਓ	nav.suppliers					pa
+saplaair dikhao	nav.suppliers					pa
+ਯੂਪੀਆਈ ਖੋਲ੍ਹੋ	nav.upi					pa
+UPI kholho	nav.upi					pa
+ਆਨਲਾਈਨ ਵਿਖਾਓ	nav.online					pa
+aanlain vikhao	nav.online					pa
+ਸੈਟਿੰਗਾਂ ਖੋਲ੍ਹੋ	nav.settings					pa
+settingan kholho	nav.settings					pa
+ਪਿੱਛੇ ਜਾਓ	nav.counter					pa
+pichhe jao	nav.counter					pa
+കണക്ക് കാണിക്കൂ	nav.khata					ml
+kanakku kaanikkoo	nav.khata					ml
+സ്റ്റോക്ക് തുറക്കൂ	nav.stock					ml
+stokk thurakkoo	nav.stock					ml
+പണപ്പെട്ടി കാണിക്കൂ	nav.galla					ml
+panappetti kaanikkoo	nav.galla					ml
+വിതരണക്കാരൻ കാണിക്കൂ	nav.suppliers					ml
+vitharanakkaran kaanikkoo	nav.suppliers					ml
+യുപിഐ തുറക്കൂ	nav.upi					ml
+UPI thurakkoo	nav.upi					ml
+ഓൺലൈൻ കാണിക്കൂ	nav.online					ml
+onlain kaanikkoo	nav.online					ml
+ക്രമീകരണങ്ങൾ തുറക്കൂ	nav.settings					ml
+kramikaranangal thurakkoo	nav.settings					ml
+തിരിച്ചു പോകൂ	nav.counter					ml
+thirichu pokoo	nav.counter					ml

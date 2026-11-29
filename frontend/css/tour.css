@@ -1,6 +1,7 @@
 .judge-tour {
   margin-block-end: 12px;
   min-width: 0;
+  max-width: 100%;
 }
 
 .tour-launch {
@@ -8,8 +9,12 @@
   flex-wrap: wrap;
   justify-content: flex-start;
   gap: 4px 12px;
+  width: 100%;
+  max-width: 100%;
   min-height: 48px;
   text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .tour-english {
@@ -20,6 +25,8 @@
 .tour-card {
   display: grid;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
   padding: 14px;
   border: 1px solid var(--line-2);
   border-radius: var(--radius-lg);

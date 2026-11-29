@@ -149,6 +149,7 @@ def test_reset_restores_demo(shop):
 @pytest.mark.parametrize(("text", "view"), [
     ("khata dikhao", "khata"), ("stock dikhao", "stock"), ("galla kholo", "galla"),
     ("supplier dikhao", "suppliers"), ("UPI dikhao", "upi"), ("dukaan online", "online"),
+    ("online dikhao", "online"),
     ("settings", "settings"), ("wapas", "counter"), ("requests", "requests"),
     ("bills", "bills"), ("activity", "activity"), ("खाता खोलो", "khata"),
 ])
@@ -168,8 +169,10 @@ def test_navigation_preserves_pending_confirmation_and_keeps_specific_queries(sh
     assert say(shop, "haan")["status"] == "done"
     result = say(shop, "Ramesh ka khata dikhao")
     assert result["intent"] == "balance_query" and "navigate" not in result["reply"]
-    share = say(shop, "dukaan online karo")
-    assert share["intent"] == "online.share" and "navigate" not in share["reply"]
+    for text in ("dukaan online karo", "dukaan ka link do"):
+        share = say(shop, text)
+        assert share["intent"] == "online.share" and "navigate" not in share["reply"]
+        assert share["card"]["type"] == "online.share"
     locked = Shop(shop.db, khata_unlocked=False)
     assert locked.handle("khata kholo")["reply"]["navigate"] == "khata"
     assert locked.handle("khata kholo")["state"]["khata"]["locked"]
