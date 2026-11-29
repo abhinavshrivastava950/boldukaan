@@ -4,7 +4,7 @@ from datetime import datetime
 import pytest
 from fastapi import HTTPException
 
-from app import api, engine
+from app import api, engine, seed
 from app.db import Database, IST, iso
 from app.engine import Shop
 
@@ -20,10 +20,10 @@ def test_tour_demo_reset_preserves_examples_and_starts_without_todays_bills(monk
                (iso(evening),))
         other = Shop(db, 2)
         with pytest.raises(HTTPException) as error:
-            api.reset(other, tour=True)
+            api.reset(other, mode="no_bills")
         assert error.value.status_code == 409
 
-        first = api.reset(shop, key="tour-start", tour=True)
+        first = api.reset(shop, key="tour-start", mode="no_bills")
         state = json.loads(first.body)
         assert state["today"]["bills_count"] == 0
         assert state["bill"]["items"] == []
@@ -34,8 +34,24 @@ def test_tour_demo_reset_preserves_examples_and_starts_without_todays_bills(monk
         assert db.one("SELECT name FROM shops WHERE id = ?", (2,))["name"] == "Other"
 
         shop.handle("help")
-        assert api.reset(shop, key="tour-start", tour=True).body == first.body
+        assert api.reset(shop, key="tour-start", mode="no_bills").body == first.body
         assert shop.state()["activity"][0]["intent"] == "help"
-        assert json.loads(api.reset(shop, key="tour-start").body)["today"]["bills_count"] > 0
+        state = json.loads(api.reset(shop, key="tour-start").body)
+        assert state["today"]["bills_count"] == len(seed.TODAY_CASH)
+    finally:
+        db.conn.close()
+
+
+def test_default_reset_reseeds_the_same_demo_sales(monkeypatch):
+    evening = datetime(2026, 11, 29, 19, tzinfo=IST)
+    monkeypatch.setattr(engine, "now", lambda: evening)
+    db = Database(":memory:")
+    try:
+        shop = Shop(db)
+        baseline = shop.state()["today"]
+        assert baseline["bills_count"] == len(seed.TODAY_CASH)
+        shop.reset(mode="no_bills")
+        assert shop.state()["today"]["bills_count"] == 0
+        assert json.loads(api.reset(shop, mode="default").body)["today"] == baseline
     finally:
         db.conn.close()
