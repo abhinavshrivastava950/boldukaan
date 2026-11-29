@@ -6,7 +6,7 @@
 //   2. reads the reply aloud, and
 //   3. redraws every panel from the State the server sends back.
 
-import { VoiceInput, Speaker } from './speech.js';
+import { mountVoice, Speaker } from './js/voice/index.js';
 
 /* ------------------------------------------------------------------ */
 /* Copy                                                               */
@@ -283,7 +283,7 @@ async function request(path, { method = 'GET', body } = {}) {
 const api = {
   state: () => request('./api/state'),
   config: () => request('./api/config'),
-  command: (text, source) => request('./api/command', { method: 'POST', body: { text, source } }),
+  command: (body) => request('./api/command', { method: 'POST', body }),
   reset: () => request('./api/reset', { method: 'POST' }),
   customer: (id) => request(`./api/customers/${encodeURIComponent(id)}`),
 };
@@ -295,7 +295,6 @@ const api = {
 const els = {
   topbar: $('.topbar'),
   shopName: $('#shop-name'),
-  langButtons: [...document.querySelectorAll('[data-lang]')],
   muteBtn: $('#mute-btn'),
   infoBtn: $('#info-btn'),
   infoPop: $('#info-pop'),
@@ -351,7 +350,6 @@ const els = {
 const ui = {
   state: null, // the last State from the server
   config: null,
-  lang: prefs.get('lang', 'hi-IN') === 'en-IN' ? 'en-IN' : 'hi-IN',
   busy: false, // a command is in flight
   billIds: new Set(), // bill rows on screen, to spot new ones
   activityIds: null, // activity rows on screen (null before the first paint)
@@ -364,7 +362,13 @@ const speaker = new Speaker();
 speaker.muted = prefs.get('muted', '0') === '1';
 speaker.onSpeakingChange = (speaking) => els.reply.toggleAttribute('data-speaking', speaking);
 
-const voice = new VoiceInput({
+const voice = mountVoice({
+  send: (text, options) => sendCommand(text, options),
+  busy: () => ui.busy,
+  commandField: () => els.input,
+}, {
+  speaker,
+  canUseSpace: () => !els.drawer.open && !isPopoverOpen(),
   onListening(listening) {
     els.mic.setAttribute('aria-pressed', String(listening));
     document.body.toggleAttribute('data-listening', listening);
@@ -372,28 +376,21 @@ const voice = new VoiceInput({
     else if (!ui.busy) showTranscript('');
     updateVoiceStatus();
   },
-  onTranscript: (text) => showTranscript(text, 'interim'),
-  onFinal(text) {
-    showTranscript(text, 'final');
-    sendCommand(text, 'voice');
-  },
+  onTranscript: showTranscript,
   onError: (code) => showVoiceNotice(VOICE_ERRORS[code] ?? VOICE_ERRORS.default),
 });
-voice.lang = ui.lang;
-
-const canListen = () => voice.supported && window.isSecureContext;
 
 /* ------------------------------------------------------------------ */
 /* Commands                                                           */
 /* ------------------------------------------------------------------ */
 
 /** Send one command and redraw from the reply. Resolves true on success. */
-async function sendCommand(text, source) {
+async function sendCommand(text, options) {
+  const { source = 'text', language = voice.language } = typeof options === 'string' ? { source: options } : options ?? {};
   const phrase = text.trim();
   if (!phrase || ui.busy) return false;
 
   speaker.cancel();
-  if (source !== 'voice') voice.abort();
   if (phrase.length > MAX_COMMAND_CHARS) {
     paintTooLong(phrase);
     return false;
@@ -403,11 +400,11 @@ async function sendCommand(text, source) {
   ui.thinkingTimer = setTimeout(() => paintThinking(phrase), 180);
 
   try {
-    const result = await api.command(phrase, source);
+    const result = await api.command({ text: phrase, source, language });
     clearTimeout(ui.thinkingTimer);
     applyState(result.state, result.highlight);
-    paintResult(result);
-    speaker.speak(result.reply?.say || result.reply?.text);
+    paintResult(result, source);
+    speaker.speak(language.startsWith('en') ? result.reply?.text : (result.reply?.say || result.reply?.text));
     return true;
   } catch (error) {
     clearTimeout(ui.thinkingTimer);
@@ -417,6 +414,7 @@ async function sendCommand(text, source) {
     return false;
   } finally {
     setBusy(false);
+    voice.onIdle();
     showTranscript('');
     revealReply();
   }
@@ -438,7 +436,10 @@ function setBusy(busy) {
 
 async function loadEverything() {
   const [state, config] = await Promise.allSettled([api.state(), api.config()]);
-  if (config.status === 'fulfilled') ui.config = config.value;
+  if (config.status === 'fulfilled') {
+    ui.config = config.value;
+    voice.setLanguages(ui.config.languages);
+  }
 
   if (state.status === 'fulfilled') {
     ui.state = null; // a first paint: nothing flashes as "new"
@@ -515,7 +516,7 @@ function paintReply({ tone = 'idle', heard = '', text = '', intent = '', confide
   replay(reply, 'is-fresh');
 }
 
-function paintResult(result) {
+function paintResult(result, source) {
   const pending = ui.state?.pending;
   paintReply({
     tone: result.reply?.tone ?? (result.ok ? 'ok' : 'error'),
@@ -528,6 +529,10 @@ function paintResult(result) {
     choose: pending?.kind === 'choose',
     link: result.link,
   });
+  if (source === 'flow') {
+    els.replyMeta.append(h('span', { class: 'pill voice-flow-chip' }, 'Wispr Flow dictation'));
+    els.replyMeta.hidden = false;
+  }
 }
 
 function paintThinking(phrase) {
@@ -614,24 +619,6 @@ function scrollWithin(container, el) {
 /* Voice                                                              */
 /* ------------------------------------------------------------------ */
 
-function startListening() {
-  if (!canListen()) {
-    showVoiceNotice(voice.supported ? STATUS.insecure : STATUS.noVoice);
-    els.input.focus();
-    return;
-  }
-  if (ui.busy || voice.active) return;
-  speaker.cancel(); // never listen to our own voice
-  showTranscript('');
-  voice.lang = ui.lang;
-  voice.start();
-}
-
-function toggleListening() {
-  if (voice.active) voice.stop();
-  else startListening();
-}
-
 function showTranscript(text, state = 'final') {
   els.transcript.textContent = text;
   els.transcript.dataset.state = state;
@@ -666,15 +653,6 @@ function showVoiceNotice(message) {
 function clearVoiceNotice() {
   clearTimeout(ui.noticeTimer);
   ui.noticeTimer = 0;
-}
-
-function setLanguage(lang) {
-  ui.lang = lang;
-  prefs.set('lang', lang);
-  for (const button of els.langButtons) {
-    button.setAttribute('aria-pressed', String(button.dataset.lang === lang));
-  }
-  voice.abort(); // the next tap listens in the new language
 }
 
 function setMuted(muted) {
@@ -977,7 +955,7 @@ function renderConfig() {
     rows.push(['Server', 'not reachable']);
   }
   rows.push(['Mic here', !voice.supported ? 'not in this browser' : window.isSecureContext ? 'ready' : 'needs localhost or https']);
-  rows.push(['Hindi voice', speaker.supported ? speaker.voiceName ?? 'browser default' : 'not available']);
+  rows.push(['Speech voice', speaker.supported ? speaker.voiceName ?? 'browser default' : 'not available']);
   if (config?.version) rows.push(['Version', config.version]);
 
   els.configList.replaceChildren(...rows.flatMap(([term, value]) => [h('dt', {}, term), h('dd', {}, value)]));
@@ -986,16 +964,6 @@ function renderConfig() {
 /* ------------------------------------------------------------------ */
 /* Wiring                                                             */
 /* ------------------------------------------------------------------ */
-
-const HOLD_MS = 350; // holding Space longer than this means push-to-talk
-let spaceDownAt = 0;
-
-/** Space talks unless the user is typing or a panel is open. */
-function isSpaceToTalk(event) {
-  if (event.code !== 'Space' || event.ctrlKey || event.metaKey || event.altKey) return false;
-  if (event.target.closest?.('input, textarea, select, [contenteditable]')) return false;
-  return !els.drawer.open && !isPopoverOpen();
-}
 
 function wire() {
   els.chips.replaceChildren(
@@ -1008,43 +976,15 @@ function wire() {
     event.preventDefault();
     const text = els.input.value.trim();
     if (!text || ui.busy) return;
-    els.input.value = '';
-    const sent = await sendCommand(text, 'text');
-    if (!sent && !els.input.value) els.input.value = text; // keep it for a retry
-  });
-
-  if (!canListen()) els.mic.setAttribute('aria-disabled', 'true');
-  els.mic.addEventListener('click', toggleListening);
-
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && voice.active) {
-      voice.abort();
-      return;
+    const source = voice.sourceFor(els.input);
+    const sent = await sendCommand(text, source);
+    if (sent && els.input.value.trim() === text) {
+      els.input.value = '';
+      voice.clearDraft(els.input);
     }
-    if (!isSpaceToTalk(event)) return;
-    event.preventDefault(); // keep Space from pressing a focused button or scrolling
-    if (event.repeat) return;
-    if (voice.active) {
-      voice.stop(); // a second press ends the phrase
-      spaceDownAt = 0;
-      return;
-    }
-    spaceDownAt = performance.now();
-    startListening();
   });
 
-  document.addEventListener('keyup', (event) => {
-    if (!isSpaceToTalk(event)) return;
-    event.preventDefault();
-    // Held down: letting go ends the phrase. A quick tap keeps listening until a pause.
-    if (spaceDownAt && performance.now() - spaceDownAt >= HOLD_MS) voice.stop();
-    spaceDownAt = 0;
-  });
-
-  for (const button of els.langButtons) {
-    button.addEventListener('click', () => setLanguage(button.dataset.lang));
-  }
-  setLanguage(ui.lang);
+  els.mic.addEventListener('click', voice.toggle);
 
   els.muteBtn.addEventListener('click', () => setMuted(!speaker.muted));
   setMuted(speaker.muted);

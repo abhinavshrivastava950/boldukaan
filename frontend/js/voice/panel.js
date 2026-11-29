@@ -1,0 +1,62 @@
+const android = navigator.userAgentData?.platform === 'Android' || /Android/i.test(navigator.userAgent);
+export const flowShortcut = android
+  ? 'Tap the Flow bubble to dictate with Wispr Flow.'
+  : /Mac/i.test(navigator.userAgentData?.platform ?? navigator.platform)
+    ? 'Hold Fn or your configured Wispr Flow shortcut to dictate.'
+    : 'Hold Ctrl + Win to dictate with Wispr Flow, or use your configured shortcut.';
+
+export function createVoicePanel(settingsRoot, bubbleRoot) {
+  settingsRoot.innerHTML = `
+    <div class="voice-settings">
+      <label>Speech language <select data-voice="language"></select></label>
+      <button class="btn" type="button" data-voice="open" aria-expanded="false">Voice options</button>
+    </div>
+    <div class="voice-intro card" data-voice="intro" hidden>
+      <strong>Speak with BolDukaan</strong>
+      <p>Hold Ctrl + Space to dictate with your browser. Tap the shortcut to start or stop. Browser speech recognition needs internet.</p>
+      <p>Already use Wispr Flow? Turn on Wispr Flow in Voice options, then dictate into the command field.</p>
+      <button type="button" class="btn" data-voice="dismiss">Got it</button>
+    </div>`;
+
+  bubbleRoot.innerHTML = `
+    <section class="voice-bubble" aria-label="Voice options" data-voice="bubble" popover="manual" hidden>
+      <header class="voice-bubble-head">
+        <strong>BolDukaan voice</strong>
+        <button type="button" data-voice="close" aria-label="Close voice options">×</button>
+      </header>
+      <p class="voice-bubble-status" data-voice="status" role="status"></p>
+      <div class="voice-level" data-voice="meter" aria-hidden="true" hidden></div>
+      <p class="voice-bubble-transcript" data-voice="transcript" hidden></p>
+      <div class="voice-review" data-voice="review" hidden>
+        <span class="pill voice-flow-chip">Wispr Flow dictation</span>
+        <p>Check what we heard</p>
+        <p class="voice-bubble-transcript" data-voice="preview"></p>
+        <button type="button" class="btn btn--primary" data-voice="use">Run command</button>
+        <button type="button" class="btn" data-voice="edit">Edit</button>
+      </div>
+      <label class="voice-draft" data-voice="draft-label" hidden>Command
+        <input type="text" data-voice="draft" maxlength="500" autocomplete="off" enterkeyhint="send">
+      </label>
+      <div class="voice-bubble-actions">
+        <button class="btn btn--primary" type="button" data-voice="mic">Start mic</button>
+        <button class="btn" type="button" data-voice="hands" aria-pressed="false">Hands-free</button>
+      </div>
+      <label class="voice-wake">Wake word
+        <select data-voice="wake">
+          <option value="">None</option><option>BolDukaan</option><option>bhaiya</option>
+        </select>
+      </label>
+      <label class="voice-flow-toggle"><input type="checkbox" data-voice="flow"> Wispr Flow</label>
+      <details data-voice="help">
+        <summary>Use with Wispr Flow</summary>
+        <p>Windows: focus a text field and hold Ctrl + Win, or use your configured shortcut.</p>
+        <p>Android: focus a text field and tap the Flow bubble.</p>
+      </details>
+      <small>Browser speech recognition needs internet.</small>
+    </section>`;
+  const controls = { settingsRoot, bubbleRoot };
+  for (const root of [settingsRoot, bubbleRoot]) {
+    for (const node of root.querySelectorAll('[data-voice]')) controls[node.dataset.voice] = node;
+  }
+  return controls;
+}

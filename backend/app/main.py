@@ -25,7 +25,7 @@ shop = Shop(Database())
 
 class Command(BaseModel):
     text: str = Field(..., max_length=500)
-    source: str = Field("text", pattern="^(voice|text|chip|button)$")
+    source: str = Field("text", pattern="^(voice|text|chip|button|flow|share|offline)$")
     id: str | None = Field(None, max_length=64, description="optional request id; a retry with the same id is not applied twice")
 
 
