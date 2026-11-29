@@ -4,20 +4,25 @@ from datetime import datetime
 import pytest
 from fastapi import HTTPException
 
-from app import api, engine, features, seed
+from app import api, engine, seed
 from app.db import Database, IST, iso
 from app.engine import Shop
 
 
-@pytest.fixture
-def evening(monkeypatch):
-    at = datetime(2026, 11, 29, 19, tzinfo=IST)
-    monkeypatch.setattr(engine, "now", lambda: at)
-    monkeypatch.setattr(features, "now", lambda: at)
-    return at
+def _freeze_clock(monkeypatch, moment):
+    """Pin every app module's now() to one moment, so the test does not depend on the real date."""
+    import sys
+    from app import db as db_module
+
+    original = db_module.now
+    for name, module in list(sys.modules.items()):
+        if (name == "app" or name.startswith("app.")) and getattr(module, "now", None) is original:
+            monkeypatch.setattr(module, "now", lambda: moment)
 
 
-def test_tour_demo_reset_preserves_examples_and_starts_without_todays_bills(evening):
+def test_tour_demo_reset_preserves_examples_and_starts_without_todays_bills(monkeypatch):
+    evening = datetime(2026, 11, 29, 19, tzinfo=IST)
+    _freeze_clock(monkeypatch, evening)
     db = Database(":memory:")
     try:
         shop = Shop(db)
@@ -48,8 +53,9 @@ def test_tour_demo_reset_preserves_examples_and_starts_without_todays_bills(even
         db.conn.close()
 
 
-@pytest.mark.usefixtures("evening")
-def test_default_reset_reseeds_the_same_demo_sales():
+def test_default_reset_reseeds_the_same_demo_sales(monkeypatch):
+    evening = datetime(2026, 11, 29, 19, tzinfo=IST)
+    _freeze_clock(monkeypatch, evening)
     db = Database(":memory:")
     try:
         shop = Shop(db)
