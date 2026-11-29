@@ -105,4 +105,4 @@ docs/api.md                    API contract
 * This is a single-shop prototype: no login, and the data lives in one SQLite file (a Docker volume).
 * Demo customers have no phone numbers, so reminders open WhatsApp and let you pick the contact.
 
-© 2026 BolDukaan team. All rights reserved.
+MIT licence, see [LICENSE](LICENSE).

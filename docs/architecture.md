@@ -1,0 +1,262 @@
+# BolDukaan architecture (v2)
+
+This is the system design the code follows. It replaces the single-bill,
+single-shop prototype (v1) with the layered design from the original plan:
+shop-scoped data, a registry of feature modules, several open bills at once,
+money in paise, and REST endpoints for every record type.
+
+**Interfaces marked _binding_ are contracts between modules.** A module may add
+to them but must not rename or remove what is listed here. If one has to
+change, update this file in the same commit.
+
+---
+
+## 1. Rules every module keeps
+
+1. **The parser proposes, the engine decides.** Speech recognition only
+   transcribes, parsing only structures, and an AI model never writes to the
+   database. The engine validates every product, customer, quantity and amount
+   against the shop's own records.
+2. **Money is read back before it is written** ("Ramesh ke khaate mein ₹191
+   likhun?") and written only after "haan".
+3. **Never guess.** An unclear name, item, quantity or amount gets one short
+   question.
+4. **History is append-only.** Mistakes are fixed with reversal entries,
+   never by editing or deleting rows.
+5. **Say "done" only after the transaction commits.** Linked writes (a sale,
+   its stock movement, its khata entry) happen in one SQLite transaction.
+6. **Idempotent.** A retried request (same request id) never writes twice.
+7. **Shop-scoped.** Every row carries `shop_id` (or hangs off a row that does),
+   and every query filters on it.
+8. **No keys needed.** The app starts and every core flow works without any
+   API key or `.env`. A feature that needs a key shows "key not set".
+9. **Two forms of every reply:** `text` (Roman Hinglish, for the screen) and
+   `say` (Devanagari, for speech).
+10. **Every new table gets tests** for the happy path, the ambiguous path and
+    undo.
+
+---
+
+## 2. Layers
+
+```
+ VOICE IN      browser speech (hi-IN, en-IN, kn-IN, ta-IN, ...)  |  Wispr Flow
+               dictation into any text field  |  optional Wispr / OpenAI speech
+               API (/api/stt, key-gated)  |  typed text  |  shared text (PWA)
+                     │ transcript + source + language
+                     ▼
+ NORMALISE     lang/indic.py: any Indian script → Devanagari → Roman
+               lang/langs/*: language packs map number words, units and verbs
+               onto the shared vocabulary; phonetic keys (lang/normalize.py)
+                     ▼
+ PARSE         core rules (lang/parse.py) + each feature's detect()
+               → one Parse: intent, items, customer, amount, extra{}
+                     ▼
+ ENGINE        engine.py (Shop): session (open bills, pending question, undo),
+               confirmation, customer resolution, dispatch to features
+                     ▼
+ FEATURES      features/*.py — suppliers, stock, galla, upi, online, ...
+ & SERVICES    services/*.py — inventory, sales, credit, analytics (shared SQL)
+                     ▼
+ STORE         SQLite (db.py), WAL, foreign keys on, one transaction per command
+                     ▼
+ REPLY         {text, say, tone, status, card, actions, link} + fresh state
+                     ▼
+ VOICE OUT     screen (frontend/js), speechSynthesis in the shop's language
+```
+
+---
+
+## 3. Data model
+
+* **Money is INTEGER paise.** Columns that hold money end in `_paise`.
+  Convert at the edges only: `fmt.to_paise(rupees)` when reading speech,
+  `fmt.money(paise)` / `fmt.money_say(paise)` when writing replies.
+* **Quantities** are REAL in the product's own unit (`kg`, `litre`, `packet`,
+  `piece`).
+* **Timestamps** are ISO-8601 strings in IST (`db.iso(db.now())`).
+* **Schema version** lives in `meta(key='schema_version')`. A database from an
+  older version is rebuilt with fresh demo data (it only ever held demo data).
+
+Core tables (owned by the engine):
+
+| Table | Purpose |
+|---|---|
+| `shops` | id, name, owner, slug, upi_id, upi_name, pin_hash, language, is_demo, created_at |
+| `products` | shop_id, name, name_hi, aliases, unit, price_paise, cost_paise, stock, reorder_level, pack_size, pack_unit |
+| `customers` | shop_id, name, name_hi, phone, credit_limit_paise (NULL = shop default), public_token, created_at |
+| `bills` | shop_id, customer_id, status (`closed`, `void`), total_paise, label, created_at, voided_at |
+| `bill_items` | bill_id, product_id, qty, unit_price_paise, line_paise |
+| `bill_payments` | bill_id, mode (`cash`, `upi`, `udhaar`), amount_paise, ref — one bill can be split |
+| `ledger` | shop_id, customer_id, type (`credit`, `payment`, `reversal`), amount_paise, delta_paise, pay_mode, bill_id, note, reverses_id, reversed, created_at |
+| `stock_movements` | shop_id, product_id, type (`sale`, `stock_in`, `adjust`, `reversal`), qty (signed), ref_type, ref_id, note, created_at |
+| `voice_commands` | shop_id, request_id (UNIQUE per shop), heard, source, language, intent, confidence, status, reply, result_json, created_at |
+| `kv` | shop_id, key, value — session state (open bills, pending question, undo stack) |
+| `meta` | key, value — schema_version |
+
+Feature tables are created by the feature that owns them (section 5) and
+follow the same rules: `shop_id`, `_paise` money, append-only history.
+
+---
+
+## 4. The engine session
+
+Per shop, in `kv`:
+
+* **Open bills** — several customers can be served at once.
+  `{"active": "b2", "order": ["b1", "b2"], "bills": {"b1": {"id": "b1", "label": "Bill 1", "customer_id": null, "lines": [...]}}}`
+  Spoken: "naya bill" / "agla customer" (open a new bill), "Sunil ka bill" (open
+  or switch to Sunil's bill), "pehla bill" / "Ramesh wala bill" (switch),
+  "Maggi do se ek kar do" (change one line), "kitna hua" (the running total).
+* **Split payment** — "dedh sau UPI, baaki Ramesh ke khaate mein" closes the
+  active bill with `bill_payments` rows for UPI ₹150 and udhaar for the rest,
+  after one read-back. Stock is deducted once.
+* **Pending question** — one at a time: `confirm`, `choose`, `name`, `price`,
+  or `feature` (a feature's own follow-up question).
+* **Undo stack** — "galat ho gaya" reverses the last entry with reversal rows.
+
+---
+
+## 5. Feature registry (_binding_)
+
+Each feature is one module in `backend/app/features/`, listed in
+`features/__init__.py`. Intents of a feature are named `<feature>.<op>`
+(for example `supplier.report`).
+
+```python
+class Feature:
+    name: str = ""                       # "supplier"
+    schema: str = ""                     # CREATE TABLE IF NOT EXISTS ... (run at startup)
+    concepts: dict[str, list[str]] = {}  # extra vocabulary -> tags (Roman, English, Devanagari)
+    priority: int = 100                  # lower = asked earlier in detect()
+    router = None                        # optional fastapi.APIRouter, mounted at /api/<name>
+
+    def detect(self, u: Utterance) -> Parse | None: ...
+    def handle(self, ctx: Ctx, p: Parse) -> Reply | None: ...       # intents "<name>.<op>"
+    def answer(self, ctx: Ctx, pending: dict, p: Parse) -> Reply | None: ...  # our own follow-up question
+    def confirmed(self, ctx: Ctx, action: dict) -> Reply: ...       # after "haan" on our action
+    def undo(self, ctx: Ctx, entry: dict) -> Reply: ...             # "galat ho gaya" on our entry
+    def seed(self, ctx: Ctx, t0) -> None: ...                       # demo data for the demo shop
+    def state(self, ctx: Ctx) -> dict | None: ...                   # -> state["features"][name]
+    def on_event(self, ctx: Ctx, event: str, data: dict) -> None: ...   # see events below
+    def confirm_notes(self, ctx: Ctx, action: dict) -> list[tuple[str, str]]: ...  # extra read-back lines
+    def reminder_extras(self, ctx: Ctx, customer: dict, due_paise: int) -> dict: ...  # {"text": str, "links": [..]}
+```
+
+**`Utterance`** (what `detect` sees): `text`, `tokens`, `words` (tokens that
+are not separators), `tags` (all concept tags, including every feature's
+`concepts`), `core` (the core parser's `Parse`), `m` (the `Matcher` for this
+shop's products and customers), `language`.
+
+**Who wins:** the core parser runs first. Then features are asked in priority
+order. A feature's `Parse` wins if it sets `p.extra["strong"] = True` (its
+trigger words are unmistakable, e.g. "supplier", "galle mein", "bijli ka
+bill"), or if the core intent is `unknown`. Every feature must keep
+`python -m app.eval` at 100% on the shared phrase file: a detector that steals
+a core phrase is a bug.
+
+**`Parse.extra`** is a free dict for the feature's own fields.
+
+**`Ctx`**: `shop` (the engine), `db`, `shop_id`, `now()`.
+
+**Engine helpers a feature may call** (`ctx.shop.*`):
+
+| Helper | Does |
+|---|---|
+| `products()`, `product(pid)`, `customers()`, `customer(cid)` | read this shop's records |
+| `balance(cid) -> int` | khata balance in paise |
+| `confirm(action, text, say, card=None) -> Reply` | read back and wait for "haan"; then `feature.confirmed(ctx, action)` runs. `action` must contain `"feature"` and `"op"`. |
+| `resolve_customer(p, action, confirm=True) -> Reply` | the shared "kaun se Sunil?" / "naya khata kholun?" flow; when the customer is known, `action["customer_id"]` is set and the action continues to `confirm` (or straight to `confirmed`) |
+| `ask(feature, kind, text, say, data, options=None) -> Reply` | store a feature question; the next utterance goes to `feature.answer` |
+| `push_undo(entry)` | `entry` contains `"feature"` and `"label"`; "galat ho gaya" calls `feature.undo` |
+| `emit(event, **data)` | tell every feature's `on_event` (same transaction) |
+
+**Events** the engine emits: `bill_closed` (bill_id, payments), `bill_voided`,
+`credit_written`, `payment_recorded` (customer_id, amount_paise, pay_mode),
+`stock_changed` (product_id, qty, type). Features may emit their own
+(`supplier_reported`, `drawer_counted`, `upi_matched`, ...).
+
+**`Reply`** (_binding_): `text`, `say`, `tone` (`ok`, `ask`, `warn`, `error`),
+`status` (`done`, `asked`, `failed`), `actions` (buttons:
+`{"label", "send"}`), `link` (`{"label", "url"}`), `highlight`, and **`card`**:
+`{"type": "<feature>.<kind>", ...}` — structured data the screen renders
+(a review card, a breakdown, a QR). The screen falls back to `text` when it
+has no renderer for a card type.
+
+---
+
+## 6. API
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /api/command` | `{text, source, language, id}` → reply + state. `source`: `voice`, `text`, `chip`, `button`, `flow`, `share`, `stt`, `offline` |
+| `GET /api/state` | everything the counter screen shows, plus `features` |
+| `GET /api/config` | what is switched on (keys present or not, languages, voice providers) |
+| `POST /api/reset` | rebuild the demo shop |
+| `GET /api/dashboard/summary` | today's sales, product count, low stock, total udhaar, recent activity |
+| `GET/POST /api/products` | list / add products |
+| `POST /api/inventory/movements` | stock in or adjust (append-only) |
+| `GET /api/sales`, `GET /api/sales/summary` | bills and totals for a period |
+| `GET /api/customers`, `GET /api/customers/{id}` | khata list and one customer's ledger |
+| `POST /api/credits` | credit or payment ledger entry |
+| `/api/<feature>/...` | each feature's own router |
+
+Writes through REST follow the same validation as voice and accept an
+`Idempotency-Key` header.
+
+---
+
+## 7. Screen (_binding_)
+
+Plain HTML, CSS and ES modules, no build step.
+
+```
+frontend/index.html         the shell
+frontend/styles.css         design system: tokens, components, patterns
+frontend/css/<name>.css     one file per feature, tokens only
+frontend/js/app.js          boot, state, command loop
+frontend/js/registry.js     registerCard / registerView / registerPanel
+frontend/js/features/<name>.js   one file per feature, imported by features/index.js
+frontend/js/voice/*.js      speech in/out, Wispr Flow, hands-free
+```
+
+```js
+registerCard(type, (card, ctx) => HTMLElement)          // renders reply.card
+registerView({ id, label, labelHi, icon, order, render: (state, ctx) => HTMLElement, badge })
+registerPanel({ id, slot, order, render: (state, ctx) => HTMLElement })  // slot: "home" | "counter"
+// ctx: send(text, {source}), api(path, init), speak(say), navigate(viewId), toast(text, tone), state()
+```
+
+Components use the shared classes from `styles.css` (`card`, `card-head`,
+`card-title`, `pill`, `btn`, `btn--primary`, `tiles`, `tile`, `num`, `empty`,
+`table`) and only `var(--token)` colours, so the design system restyles every
+feature at once.
+
+---
+
+## 8. Voice providers
+
+| Provider | Needs | Notes |
+|---|---|---|
+| Browser speech recognition | Chrome or Edge, internet | default; language chosen in the app |
+| Wispr Flow dictation | Wispr Flow app (Windows: hold Ctrl + Win; Android: Flow bubble) | Flow types into any BolDukaan text field; the app shows what it understood before anything is saved |
+| Wispr / OpenAI speech API | server-side key in `.env` | optional; `/api/stt` answers "key not set" without one |
+| Typed or shared text | nothing | always works, also offline (queued, replayed with the same request id) |
+
+In the app, **Ctrl + Space** opens the voice bubble on every screen.
+
+---
+
+## 9. Module owners
+
+| Module | Owner |
+|---|---|
+| engine, db, services, core parser, REST, shops | Neev |
+| language packs, Indian scripts | Bhasha |
+| `features/supplier` — supplier deals, shortfalls, follow-up, resolution | Munshi |
+| `features/upi`, `features/online`, `features/score` — UPI QR and links, UPI inbox and matching, shop page, customer khata page, Dukaan score | Khazanchi |
+| `features/stock`, `features/requests` — stock in, purchases, reorder, customer requests, best sellers | Bhandari |
+| `features/galla`, `features/expenses`, `features/insights` — cash drawer, expenses, day summary, credit limit, receipt trace | Galla |
+| screen shell, views, cards | Kaarigar |
+| voice, Wispr Flow, hands-free, offline app | Awaaz |
+| design system | Chitrakar |
