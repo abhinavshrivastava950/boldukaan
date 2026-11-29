@@ -443,7 +443,7 @@ kbd {
 
 /* ---------- Reply ---------- */
 
-.console {
+.card {
   scroll-margin-top: 12px;
 }
 
@@ -1717,6 +1717,7 @@ body[data-busy] .mic::after {
 
   .card {
     padding: 22px 24px;
+    scroll-margin-top: calc(var(--header-h) + 12px); /* clear the sticky header */
   }
 
   /* The voice console: mic on the left, words on the right. */
@@ -1825,7 +1826,7 @@ body[data-busy] .mic::after {
   }
 
   .bill-row {
-    padding: 10px 8px;
+    padding: 8px 8px;
   }
 
   .tile dd {
@@ -1833,10 +1834,12 @@ body[data-busy] .mic::after {
   }
 }
 
-/* Tall enough: the counter stays put while the books scroll beside it.
+/* Tall screens (the 1080p demo): the counter stays put while the books
+   scroll beside it. Laptops under 900px tall keep normal page scrolling,
+   so the whole bill stays readable.
    The extra padding (cancelled by negative margins) leaves room for the
    card shadows inside the scroll box. */
-@media (min-width: 1024px) and (min-height: 700px) {
+@media (min-width: 1024px) and (min-height: 900px) {
   .counter {
     position: sticky;
     top: calc(var(--header-h) + 10px);

@@ -5,7 +5,6 @@
 services:
   boldukaan:
     build: .
-    image: boldukaan:latest
     ports:
       - "${PORT:-8000}:8000"
     environment:

@@ -66,6 +66,15 @@ def customer(cid: int) -> dict:
     return detail
 
 
+@app.middleware("http")
+async def fresh_screen_files(request, call_next):
+    """Always revalidate the screen files, so an update is never hidden by a browser cache."""
+    response = await call_next(request)
+    if not request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 @app.exception_handler(Exception)
 async def on_error(request, exc):  # never show a stack trace to the shopkeeper
     return JSONResponse(status_code=500, content={"ok": False, "error": "Kuch gadbad ho gayi. Phir se koshish kariye."})

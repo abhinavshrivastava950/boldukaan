@@ -12,6 +12,7 @@ from difflib import SequenceMatcher
 
 from .lexicon import FILLER_KEYS, FUNCTION_KEYS, UNIT_KEYS, tags_for
 from .normalize import Token, canonical, tokenize
+from .translit import has_devanagari
 from .numbers import AMBIGUOUS, is_numberish, read_number
 
 # Product aliases that are also common verbs: "daal" is lentils, but
@@ -50,6 +51,8 @@ class Parse:
     amount: float | None = None
     product_ids: list[int] = field(default_factory=list)
     ordinal: int | None = None
+    full: bool = False             # "poora hisaab chuka diya": the whole balance
+    pay_mode: str | None = None    # "cash" or "upi" for a paid bill
     tags: set[str] = field(default_factory=set)
 
 
@@ -58,12 +61,18 @@ def _ratio(a: str, b: str) -> float:
 
 
 def pretty_name(tokens: list[Token]) -> str:
-    """Roman display form of a spoken name: "raajoo" -> "Raju", "suneel" -> "Sunil"."""
+    """Roman display form of a spoken name.
+
+    Names heard in Devanagari get everyday Roman spelling ("राजू" -> "Raju",
+    not "Raajoo"); names already in Roman keep the speaker's own spelling
+    ("Deepak" stays "Deepak").
+    """
     out = []
     for t in tokens:
         w = t.roman
-        for src, dst in (("aa", "a"), ("ee", "i"), ("oo", "u")):
-            w = w.replace(src, dst)
+        if has_devanagari(t.raw):
+            for src, dst in (("aa", "a"), ("ee", "i"), ("oo", "u")):
+                w = w.replace(src, dst)
         out.append(w[:1].upper() + w[1:])
     return " ".join(out)
 
@@ -92,7 +101,7 @@ class Matcher:
                     self._customer_seqs.append((seq, c["id"]))
 
     # -- products -----------------------------------------------------------
-    def product_at(self, tokens: list[Token], i: int, allow_verbish: bool = False):
+    def product_at(self, tokens: list[Token], i: int, allow_verbish: bool = False, fuzzy: bool = True):
         """(product_id, tokens used, confidence) for a product starting at i."""
         n = len(tokens)
         if i >= n or tokens[i].sep or tokens[i].is_number:
@@ -102,12 +111,15 @@ class Matcher:
             if i + k <= n and tuple(t.key for t in tokens[i:i + k]) == seq:
                 if k == 1 and seq[0] in VERBISH_PRODUCT_KEYS and not allow_verbish:
                     nxt = tokens[i + 1] if i + 1 < n else None
-                    if not (nxt and is_numberish(nxt) and nxt.key not in AMBIGUOUS):
+                    after = tokens[i + 2] if i + 2 < n else None
+                    # "dal ek kilo", "dal do kilo" (a quantity follows), but not "daal do"
+                    if not (nxt and is_numberish(nxt) and (
+                            nxt.key not in AMBIGUOUS or (after is not None and after.key in UNIT_KEYS))):
                         continue
                 return pid, k, 1.0
         # Fuzzy match for one content word, e.g. "magi" -> "maggi".
         key = tokens[i].key
-        if len(key) < 4 or key in FUNCTION_KEYS or key in UNIT_KEYS or is_numberish(tokens[i]):
+        if not fuzzy or len(key) < 4 or key in FUNCTION_KEYS or key in UNIT_KEYS or is_numberish(tokens[i]):
             return None
         best: tuple[float, int] | None = None
         for seq, pid in self._product_seqs:
@@ -146,7 +158,7 @@ class Matcher:
             return first, 1, 1.0
         # A surname alone ("Verma ji") if exactly one customer has it.
         last = sorted({cid for seq, cid in self._customer_seqs if len(seq) >= 2 and seq[-1] == key})
-        if len(last) == 1 and len(key) >= 4:
+        if len(last) == 1 and len(key) >= 3:
             return last, 1, 0.85
         if len(key) >= 4:
             scored: dict[int, float] = {}
@@ -266,7 +278,17 @@ def _extract_items(tokens: list[Token], m: Matcher, skip: set[int]) -> list[Item
             i += 1
             continue
         waiting_for_product = cur is not None and cur["pid"] is None and cur["value"] is not None
+        # "chhe ande": "chhe" (6) sounds like "chai", but a number word right
+        # before a product or a unit is a quantity.
         hit = m.product_at(tokens, i, allow_verbish=waiting_for_product)
+        counting = (
+            hit is not None and hit[1] == 1 and is_numberish(tok)
+            and i + 1 < n and not tokens[i + 1].sep
+            and (tokens[i + 1].key in UNIT_KEYS
+                 or m.product_at(tokens, i + 1, allow_verbish=True, fuzzy=False))
+        )
+        if counting:
+            hit = None
         if hit:
             pid, length, conf = hit
             if cur is not None and cur["pid"] == pid and not cur["unknown"]:
@@ -290,6 +312,7 @@ def _extract_items(tokens: list[Token], m: Matcher, skip: set[int]) -> list[Item
                         nxt.key in UNIT_KEYS
                         or m.product_at(tokens, j, allow_verbish=True)
                         or is_numberish(nxt)
+                        or "MONEY" in tags_for(nxt.key)  # "sau rupaye"
                         # "do kurkure": a sentence that opens with "do" is counting
                         or (opening and nxt.key not in FUNCTION_KEYS)
                     )
@@ -310,6 +333,11 @@ def _extract_items(tokens: list[Token], m: Matcher, skip: set[int]) -> list[Item
                     else:
                         i = k  # a money amount, not an item
                         continue
+                elif (value >= 5 and k + 1 < n and tags_for(tokens[k].key) & {"KA"}
+                      and m.product_at(tokens, k + 1, allow_verbish=True)):
+                    # "pachaas ka tel", "bees ki chai patti": a price, not a count
+                    unit = "rs"
+                    k += 1
                 if cur is not None and cur["pid"] is not None and cur["value"] is None:
                     # Product first ("aata do kilo"), unless the number clearly
                     # belongs to the next product ("Surf, do kilo aata").
@@ -428,10 +456,16 @@ def parse(text: str, m: Matcher) -> Parse:
     if "REMIND" in tags:
         needs_name()
         return done("send_reminder", 0.9 * (customer.conf if customer else 0.8))
-    if "WHO" in tags and tags & {"BAAKI", "UDHAAR", "KHATA", "HISAAB"}:
-        return done("all_dues", 0.9)
-    if customer and amount is None and (
+    if customer is None and tags & {"BAAKI", "UDHAAR", "KHATA", "HISAAB"} and (
+        "WHO" in tags or ("ALL" in tags and tags & {"KITNA", "SHOW"})
+    ):
+        return done("all_dues", 0.9)  # "kiska kitna baaki", "sab ka udhaar kitna hai"
+    if customer and amount is None and "ALL" in tags and "STRONG_PAY" in tags:
+        p.full = True  # "Mohan ne poora hisaab chuka diya"
+        return done("record_payment", 0.88 * customer.conf)
+    if customer and amount is None and not tags & {"WRITE"} and (
         "BAAKI" in tags or "HISAAB" in tags or ("KITNA" in tags and tags & {"UDHAAR", "KHATA"})
+        or ("KHATA" in tags and "SHOW" in tags)  # "Sita ka khata dikhao"
     ):
         return done("balance_query", 0.92 * customer.conf)
     if amount is not None and not has_qty and (
@@ -452,17 +486,20 @@ def parse(text: str, m: Matcher) -> Parse:
         conf = 0.92 * (customer.conf if customer else 0.8) * item_conf
         return done("checkout_udhaar", conf)
     if "PAYMODE" in tags or ("MONEY" in tags and tags & {"GOT", "PAY_VERB"}) or "paid" in {t.roman for t in words}:
+        p.pay_mode = "upi" if "DIGITAL" in tags else "cash"
         return done("checkout_paid", 0.9)
 
     # 4. Questions about the day and the shelf.
     if "SALE" in tags or ("AAJ" in tags and tags & {"HISAAB", "KITNA"} and not items):
         return done("sales_today", 0.9)
-    if product_ids and ("PRICE" in tags or ("KITNA" in tags and "KA" in tags and "STOCK" not in tags)):
-        return done("price_query", 0.9 * item_conf)
+    if product_ids and ("REMOVE" in tags or ("DENY" in tags and not has_qty)):
+        return done("remove_item", 0.9 * item_conf)  # "Surf hata do", "bread nahi chahiye"
     if product_ids and "STOCK" in tags:
         return done("stock_query", 0.9 * item_conf)
-    if product_ids and "REMOVE" in tags:
-        return done("remove_item", 0.9 * item_conf)
+    if product_ids and ("PRICE" in tags or ("KITNA" in tags and "KA" in tags)):
+        return done("price_query", 0.9 * item_conf)
+    if product_ids and "BAAKI" in tags and not has_qty:
+        return done("stock_query", 0.85 * item_conf)  # "aata kitna baaki hai"
     if customer and amount is None and not items and "KITNA" in tags:
         return done("balance_query", 0.85 * customer.conf)
 

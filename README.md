@@ -16,7 +16,13 @@ Open **http://localhost:8000** in **Chrome or Edge**, allow the microphone, tap 
 
 No microphone? Type in the box or tap one of the example chips. Everything works the same way.
 
-Port 8000 busy? `PORT=8080 docker compose up` and open http://localhost:8080.
+Port 8000 busy? Pick another port and open http://localhost:8080:
+
+```bash
+PORT=8080 docker compose up                 # macOS / Linux / Git Bash
+$env:PORT=8080; docker compose up           # Windows PowerShell
+set PORT=8080 && docker compose up          # Windows cmd
+```
 
 ## Try saying
 
@@ -31,7 +37,8 @@ Port 8000 busy? `PORT=8080 docker compose up` and open http://localhost:8080.
 | Sunil ko 300 udhaar likho | There are two Sunils, so it asks which one instead of guessing |
 | galat ho gaya | Undoes the last entry (with a reversal record, never a silent delete) |
 | paise mil gaye / UPI se diya | Closes the bill as paid |
-| pachaas rupaye ka tel | Sells by amount: as much oil as ₹50 buys |
+| pachaas rupaye ka tel / ₹50 का तेल | Sells by amount: as much oil as ₹50 buys |
+| bread nahi chahiye | Takes it off the bill |
 | ek kurkure | Not on the shelf list: it asks the price once and remembers it |
 | aaj kitni sale hui | Today's sales, cash vs udhaar, and udhaar collected |
 | दो किलो चीनी और एक मैगी | Devanagari works too (Chrome's Hindi recogniser returns it) |

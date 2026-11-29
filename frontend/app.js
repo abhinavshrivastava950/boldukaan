@@ -49,6 +49,13 @@ const VOICE_ERRORS = {
   default: 'Awaaz samajh nahi aayi. Phir se boliye.',
 };
 
+// The server takes commands up to this length. Speech can run past it.
+const MAX_COMMAND_CHARS = 500;
+const TOO_LONG = {
+  text: 'Bahut lamba hai — chhota karke boliye.',
+  say: 'बहुत लंबा है, छोटा करके बोलिए।',
+};
+
 const TONES = {
   idle: { icon: 'wave' },
   busy: { icon: 'wave' },
@@ -266,7 +273,9 @@ async function request(path, { method = 'GET', body } = {}) {
   const data = await response.json().catch(() => null);
   if (!response.ok) {
     const message = [data?.detail, data?.error].find((value) => typeof value === 'string');
-    throw new Error(message ?? `Server error ${response.status}.`);
+    const error = new Error(message ?? `Server error ${response.status}.`);
+    error.status = response.status;
+    throw error;
   }
   return data;
 }
@@ -284,6 +293,7 @@ const api = {
 /* ------------------------------------------------------------------ */
 
 const els = {
+  topbar: $('.topbar'),
   shopName: $('#shop-name'),
   langButtons: [...document.querySelectorAll('[data-lang]')],
   muteBtn: $('#mute-btn'),
@@ -384,6 +394,10 @@ async function sendCommand(text, source) {
 
   speaker.cancel();
   if (source !== 'voice') voice.abort();
+  if (phrase.length > MAX_COMMAND_CHARS) {
+    paintTooLong(phrase);
+    return false;
+  }
   setBusy(true);
   // Show "thinking" only if the server takes a moment, so quick replies don't flicker.
   ui.thinkingTimer = setTimeout(() => paintThinking(phrase), 180);
@@ -397,13 +411,21 @@ async function sendCommand(text, source) {
     return true;
   } catch (error) {
     clearTimeout(ui.thinkingTimer);
-    paintReply({ tone: 'error', heard: phrase, text: `Server se jawab nahi aaya. ${errorText(error)}` });
+    // 422 means the server could not take this text as a command (in practice: too long).
+    if (error.status === 422) paintTooLong(phrase);
+    else paintReply({ tone: 'error', heard: phrase, text: `Server se jawab nahi aaya. ${errorText(error)}` });
     return false;
   } finally {
     setBusy(false);
     showTranscript('');
     revealReply();
   }
+}
+
+function paintTooLong(phrase) {
+  const heard = phrase.length > 140 ? `${phrase.slice(0, 140)}…` : phrase;
+  paintReply({ tone: 'warn', heard, text: TOO_LONG.text });
+  speaker.speak(TOO_LONG.say);
 }
 
 function setBusy(busy) {
@@ -560,13 +582,32 @@ function confidenceMeter(value) {
   );
 }
 
-/** On phones, bring the reply back into view after a command. */
+/**
+ * After a command, bring the reply back into view if the page has scrolled
+ * away from it. It lands below the sticky header (see .card scroll-margin-top).
+ */
 function revealReply() {
-  if (desktop.matches) return;
-  const top = els.console.getBoundingClientRect().top;
-  if (top < 0 || top > window.innerHeight * 0.5) {
-    els.console.scrollIntoView({ block: 'start', behavior: scrollBehavior() });
+  let away;
+  if (desktop.matches) {
+    // Only when the reply is fully out of sight (e.g. Space pressed while reading
+    // the khata), so someone who scrolled a little to see the total isn't pulled back.
+    const text = els.replyText.getBoundingClientRect();
+    away = text.bottom <= els.topbar.getBoundingClientRect().bottom || text.top >= window.innerHeight;
+  } else {
+    // Phones: the reply sits at the top of the page, above the bill.
+    const top = els.console.getBoundingClientRect().top;
+    away = top < 0 || top > window.innerHeight * 0.5;
   }
+  if (away) els.console.scrollIntoView({ block: 'start', behavior: scrollBehavior() });
+}
+
+/** Scroll `container` (not the page) just enough to show `el`. */
+function scrollWithin(container, el) {
+  if (container.scrollHeight <= container.clientHeight) return; // nothing to scroll
+  const box = container.getBoundingClientRect();
+  const row = el.getBoundingClientRect();
+  const offset = row.bottom > box.bottom ? row.bottom - box.bottom : row.top < box.top ? row.top - box.top : 0;
+  if (offset) container.scrollBy({ top: offset, behavior: scrollBehavior() });
 }
 
 /* ------------------------------------------------------------------ */
@@ -656,7 +697,7 @@ function applyState(state, highlight = null) {
   ui.state = state;
 
   renderShop(state.shop);
-  renderBill(state.bill, highlight, firstPaint);
+  renderBill(state.bill, highlight, firstPaint, Boolean(state.pending));
   renderToday(state.today, highlight?.type === 'today', firstPaint);
   renderKhata(state.khata, highlight?.type === 'customer' ? highlight.id : null);
   renderLowStock(state.low_stock);
@@ -670,7 +711,7 @@ function renderShop(shop) {
   document.title = `BolDukaan · ${shop.name}`;
 }
 
-function renderBill(bill, highlight, firstPaint) {
+function renderBill(bill, highlight, firstPaint, asking) {
   const items = bill?.items ?? [];
   const focusId = highlight?.type === 'bill' ? highlight.id : undefined;
   let newest = null;
@@ -697,12 +738,14 @@ function renderBill(bill, highlight, firstPaint) {
   els.billItems.replaceChildren(...rows);
   ui.billIds = new Set(items.map((item) => item.id));
   els.billEmpty.hidden = items.length > 0;
-  els.billHint.hidden = items.length === 0;
+  // The "what to say next" hint steps aside while a question is waiting for an answer.
+  els.billHint.hidden = items.length === 0 || asking;
   els.billCount.textContent = countLabel(bill?.count ?? items.length, 'item');
 
   if (setMoney(els.billTotal, bill?.total) && !firstPaint) replay(els.billTotal, 'is-bump');
-  // On desktop the bill list scrolls by itself; keep the new row in sight.
-  if (newest && desktop.matches) newest.scrollIntoView({ block: 'nearest', behavior: scrollBehavior() });
+  // On the tall desktop layout the bill list scrolls by itself; keep the new
+  // row in sight there without ever moving the page.
+  if (newest) scrollWithin(els.billItems, newest);
 }
 
 function renderToday(today, flashAll, firstPaint) {
@@ -724,7 +767,8 @@ function renderKhata(khata, focusId) {
   const customers = khata?.customers ?? [];
   setMoney(els.khataTotal, khata?.total_outstanding);
 
-  let focusRow = null;
+  // A highlighted row glows where it is; the page is not scrolled to it,
+  // so the reply the shopkeeper is reading stays put.
   const items = customers.map((customer) => {
     const row = h(
       'button',
@@ -744,13 +788,11 @@ function renderKhata(khata, focusId) {
       daysChip(customer.days_since),
       h('span', { class: 'khata-amount num' }, formatMoney(customer.balance)),
     );
-    if (customer.id === focusId) focusRow = row;
     return h('li', {}, row);
   });
 
   els.khataList.replaceChildren(...items);
   els.khataEmpty.hidden = customers.length > 0;
-  if (focusRow && desktop.matches) focusRow.scrollIntoView({ block: 'nearest', behavior: scrollBehavior() });
 }
 
 /** "aaj" / "3 din", warming in colour as a debt gets older. */

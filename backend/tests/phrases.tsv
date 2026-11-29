@@ -78,3 +78,32 @@ how much does Ramesh owe	balance_query		Ramesh Kumar
 आटा 5 किलो चावल 2 किलो	add_items	5 kg Aata; 2 kg Chawal
 सुनील शर्मा ने 300 दिए	record_payment		Sunil Sharma	300
 रमेश ने ₹200 दिए	record_payment		Ramesh Kumar	200
+# Found by QA on unseen phrases (29 Nov) — keep them passing
+sau rupaye ka sarson tel	add_items	0.6061 litre Sarson Tel
+chawal paanch kilo aur dal do kilo	add_items	5 kg Chawal; 2 kg Toor Dal
+chhe ande aur ek doodh	add_items	6 piece Ande; 1 packet Doodh
+एक कोलगेट और एक लक्स साबुन	add_items	1 piece Colgate; 1 piece Sabun
+add two kg sugar and one packet of Maggi	add_items	2 kg Cheeni; 1 packet Maggi
+500 grams of tea	add_items	2 packet Chai Patti
+what is Lakshmi's balance	balance_query		Lakshmi Rao
+how much atta is left	stock_query	1 kg Aata
+Mohan Lal ne poora hisaab chuka diya	record_payment		Mohan Lal
+sab ka udhaar kitna hai	all_dues
+bread nahi chahiye	remove_item
+Sita ka khata dikhao	balance_query		Sita Devi
+₹50 का तेल	add_items	0.303 litre Sarson Tel
+Rs.50 ka tel	add_items	0.303 litre Sarson Tel
+pachaas ka tel	add_items	0.303 litre Sarson Tel
+do sau ka tel	add_items	1.2121 litre Sarson Tel
+सौ रुपये की चीनी	add_items	2.2727 kg Cheeni
+fifty rupees of oil	add_items	0.303 litre Sarson Tel
+che ande	add_items	6 piece Ande
+dal do kilo	add_items	2 kg Toor Dal
+दाल दो किलो	add_items	2 kg Toor Dal
+one kg of sugar	add_items	1 kg Cheeni
+Surf mat do	remove_item
+Ali bhai ka hisaab	balance_query		Imran Ali
+Rao ji ka kitna baaki hai	balance_query		Lakshmi Rao
+Lakshmi ka balance batao	balance_query		Lakshmi Rao
+Imran gave 150	record_payment		Imran Ali	150
+यूपीआई से दिया	checkout_paid

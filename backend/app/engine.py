@@ -279,7 +279,7 @@ class Shop:
         with self.db.lock:
             if request_id and request_id in self._recent:
                 return self._recent[request_id]
-            text = (text or "").strip()[:300]
+            text = (text or "").strip()[:500]
             matcher = Matcher(self.products(), self.customers())
             p = parse(text, matcher)
             used_ai = False
@@ -351,12 +351,13 @@ class Shop:
                     return self._ask_choose(pending["action"], sorted(set(p.customer.ids) & set(pending["candidates"])))
                 return None
             self._set_pending(None)
-            action = dict(pending["action"], customer_id=cid)
-            return self._run_action(action)
+            return self._proceed(dict(pending["action"], customer_id=cid))
         if kind == "name":
+            if p.intent == "confirm":
+                return Reply(f"{pending['prompt']} Naam boliye.", "नाम बोलिए।", "ask", status="asked")
             if p.customer and len(p.customer.ids) == 1:
                 self._set_pending(None)
-                return self._run_action(dict(pending["action"], customer_id=p.customer.ids[0]))
+                return self._proceed(dict(pending["action"], customer_id=p.customer.ids[0]))
             if p.customer and len(p.customer.ids) > 1:
                 return self._ask_choose(pending["action"], p.customer.ids)
             # A name we do not know, said on its own ("Raju"): offer a new khata.
@@ -379,6 +380,16 @@ class Shop:
             self._set_pending(None)
             return self._create_product_and_add(pending["item"], float(price))
         return None
+
+    def _proceed(self, action: dict) -> Reply:
+        """The customer is now known: money is read back first, questions are answered."""
+        if action["type"] in ("udhaar_bill", "credit", "payment"):
+            if action.get("full"):
+                action = dict(action, amount=self.balance(action["customer_id"]))
+                if action["amount"] <= 0.01:
+                    return self._say_balance(action["customer_id"])
+            return self._confirm(action)
+        return self._run_action(action)
 
     def _pick(self, p: Parse, candidates: list[int]) -> int | None:
         if p.ordinal and 1 <= p.ordinal <= len(candidates):
@@ -412,6 +423,8 @@ class Shop:
             return f"({money(amt)} udhaar likhna hai)", f"({money_say(amt)} उधार लिखना है)"
         if kind == "credit":
             return f"({money(amt)} udhaar likhna hai)", f"({money_say(amt)} उधार लिखना है)"
+        if kind == "payment" and action.get("full"):
+            return "(poora hisaab jama karna hai)", "(पूरा हिसाब जमा करना है)"
         if kind == "payment":
             return f"({money(amt)} jama karna hai)", f"({money_say(amt)} जमा करना है)"
         return "", ""
@@ -425,8 +438,7 @@ class Shop:
         if ref and len(ref.ids) > 1:
             return self._ask_choose(action, ref.ids)
         if ref and len(ref.ids) == 1:
-            action = dict(action, customer_id=ref.ids[0])
-            return self._confirm(action) if confirm else self._run_action(action)
+            return self._proceed(dict(action, customer_id=ref.ids[0]))
         if p.new_name and action["type"] in ("udhaar_bill", "credit"):
             action = dict(action, new_name=p.new_name.name, new_name_hi=p.new_name.name_raw or p.new_name.name)
             return self._confirm(action)
@@ -459,9 +471,12 @@ class Shop:
             else:  # payment
                 text = f"{c['name']} se {money(amt)} jama karun?"
                 say = f"{c['name_hi']} से {money_say(amt)} जमा करूँ?"
-                if amt > bal + 0.01:
-                    text += f" Unka sirf {money(bal)} baaki hai."
-                    say += f" उनका सिर्फ़ {money_say(bal)} बाकी है।"
+                if bal <= 0.01:
+                    text += f" Unka kuch baaki nahi hai, poora {money(amt)} advance jama hoga."
+                    say += f" उनका कुछ बाकी नहीं है, पूरा {money_say(amt)} एडवांस जमा होगा।"
+                elif amt > bal + 0.01:
+                    text += f" Unka sirf {money(bal)} baaki hai; {money(amt - bal)} advance jama hoga."
+                    say += f" उनका सिर्फ़ {money_say(bal)} बाकी है, {money_say(amt - bal)} एडवांस जमा होगा।"
                 else:
                     text += f" Baaki {money(bal - amt)} bachega."
                     say += f" बाकी {money_say(bal - amt)} बचेगा।"
@@ -492,8 +507,13 @@ class Shop:
             lid = self._ledger(cid, "payment", amt, "Paise jama", None)
             self._push_undo({"type": "ledger", "ledger_id": lid, "label": f"{money(amt)} jama ({c['name']})"})
             bal = self.balance(cid)
-            tail = f"Ab {money(bal)} baaki." if bal > 0.01 else "Khata saaf ho gaya."
-            tail_hi = f"अब {money_say(bal)} बाकी है।" if bal > 0.01 else "खाता साफ़ हो गया।"
+            if bal > 0.01:
+                tail, tail_hi = f"Ab {money(bal)} baaki.", f"अब {money_say(bal)} बाकी है।"
+            elif bal < -0.01:
+                tail, tail_hi = (f"Khata saaf, aur {money(-bal)} advance jama hai.",
+                                 f"खाता साफ़, और {money_say(-bal)} एडवांस जमा है।")
+            else:
+                tail, tail_hi = "Khata saaf ho gaya.", "खाता साफ़ हो गया।"
             return Reply(f"{money(amt)} jama kar liye. {tail}", f"{money_say(amt)} जमा कर लिए। {tail_hi}",
                          highlight={"type": "customer", "id": cid})
         if kind == "balance":
@@ -555,15 +575,28 @@ class Shop:
     def _do_add_items(self, p: Parse) -> Reply:
         added, undo_lines = self._add_lines(p.items)
         unknown = next((i for i in p.items if i.product_id is None), None)
-        parts_en = [f"{qty_label(q, pr['unit'])} {pr['name']}" for pr, q in added]
-        parts_hi = [f"{qty_say(q, pr['unit'])} {pr['name_hi']}" for pr, q in added]
+        merged: dict[int, tuple[dict, float]] = {}
+        for pr, q in added:  # "ek Maggi ... aur ek Maggi" is said once in the reply
+            prev = merged.get(pr["id"])
+            merged[pr["id"]] = (pr, round((prev[1] if prev else 0) + q, 4))
+        parts_en = [f"{qty_label(q, pr['unit'])} {pr['name']}" for pr, q in merged.values()]
+        parts_hi = [f"{qty_say(q, pr['unit'])} {pr['name_hi']}" for pr, q in merged.values()]
         if added:
             self._push_undo({"type": "add", "lines": undo_lines, "label": join_en(parts_en)})
         total = self._bill_total()
         text = say = ""
+        tone = "ok"
         if added:
             text = f"{join_en(parts_en)} jod diya. Total {money(total)}."
             say = f"{join_hi(parts_hi)} जोड़ दिया। कुल {money_say(total)}।"
+            # Never block a sale, but say so when the bill asks for more than the shelf has.
+            on_bill = {l["product_id"]: l["qty"] for l in self._bill()["lines"]}
+            short = [pr for pr, _ in merged.values() if on_bill.get(pr["id"], 0) > pr["stock"] + 1e-6]
+            if short:
+                pr = short[0]
+                text += f" Dhyan dein: {pr['name']} stock mein sirf {qty_label(pr['stock'], pr['unit'])} hai."
+                say += f" ध्यान दें: {pr['name_hi']} स्टॉक में सिर्फ़ {qty_say(pr['stock'], pr['unit'])} है।"
+                tone = "warn"
         if unknown:
             spoken = unknown.name_raw if has_devanagari(unknown.name_raw or "") else unknown.name
             unknown.name_raw = spoken
@@ -573,7 +606,7 @@ class Shop:
             text += f" '{unknown.name}' list mein nahi hai. Iska daam kya hai?"
             say += f" {unknown.name_raw or unknown.name} लिस्ट में नहीं है। इसका दाम क्या है?"
             return Reply(text.strip(), say.strip(), "ask", highlight={"type": "bill"}, status="asked")
-        return Reply(text, say, highlight={"type": "bill"})
+        return Reply(text, say, tone, highlight={"type": "bill"})
 
     def _create_product_and_add(self, item: dict, price: float) -> Reply:
         unit = item.get("unit") or "piece"
@@ -648,7 +681,7 @@ class Shop:
         lines = self._bill()["lines"]
         if not lines:
             return self._empty_bill_reply()
-        mode = "upi" if any(w in p.heard.lower() for w in ("upi", "online", "paytm", "phonepe", "gpay", "scan", "यूपीआई", "ऑनलाइन")) else "cash"
+        mode = p.pay_mode or "cash"
         prods = [(self.product(l["product_id"]), l["qty"]) for l in lines]
         bill_id, _ = self._write_bill(prods, "paid", None, mode)
         self._save_bill({"lines": [], "next_id": self._bill()["next_id"]})
@@ -664,6 +697,8 @@ class Shop:
         return self._with_customer(p, {"type": "credit", "amount": float(p.amount)}, confirm=True)
 
     def _do_record_payment(self, p: Parse) -> Reply:
+        if p.full:
+            return self._with_customer(p, {"type": "payment", "full": True, "amount": 0.0}, confirm=True)
         if not p.amount or p.amount <= 0:
             return Reply("Kitne rupaye mile?", "कितने रुपये मिले?", "ask", status="asked")
         return self._with_customer(p, {"type": "payment", "amount": float(p.amount)}, confirm=True)
@@ -674,6 +709,10 @@ class Shop:
     def _say_balance(self, cid: int) -> Reply:
         row = self.customer_row(cid)
         bal = row["balance"]
+        if bal < -0.01:
+            return Reply(f"{row['name']} ka kuch baaki nahi; {money(-bal)} advance jama hai.",
+                         f"{row['name_hi']} का कुछ बाकी नहीं, {money_say(-bal)} एडवांस जमा है।",
+                         highlight={"type": "customer", "id": cid})
         if bal <= 0.01:
             return Reply(f"{row['name']} ka kuch baaki nahi hai.", f"{row['name_hi']} का कुछ बाकी नहीं है।",
                          highlight={"type": "customer", "id": cid})

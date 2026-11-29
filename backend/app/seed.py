@@ -28,7 +28,7 @@ PRODUCTS = [
     ("Maggi", "मैगी", "packet", 14, 40, 12, None, None, ["maggie", "noodles", "मैगी", "मैग्गी"]),
     ("Parle-G", "पारले जी", "packet", 10, 48, 12, None, None, ["parle g", "parle ji", "parleg", "parle", "biscuit", "पारले जी", "बिस्कुट"]),
     ("Surf", "सर्फ", "packet", 65, 15, 5, 0.5, "kg", ["surf excel", "sarf", "detergent", "washing powder", "सर्फ", "सर्फ एक्सेल"]),
-    ("Sabun", "साबुन", "piece", 35, 24, 6, None, None, ["soap", "lux", "nahane ka sabun", "साबुन"]),
+    ("Sabun", "साबुन", "piece", 35, 24, 6, None, None, ["soap", "lux", "lux sabun", "nahane ka sabun", "साबुन", "लक्स", "लक्स साबुन"]),
     ("Chai Patti", "चाय पत्ती", "packet", 130, 10, 4, 0.25, "kg", ["chai", "chaipatti", "tea", "tea patti", "चाय", "चायपत्ती"]),
     ("Haldi", "हल्दी", "packet", 30, 3, 4, None, None, ["turmeric", "हल्दी"]),
     ("Lal Mirch", "लाल मिर्च", "packet", 35, 9, 4, None, None, ["mirch", "mirchi", "chilli", "मिर्च", "मिर्ची"]),

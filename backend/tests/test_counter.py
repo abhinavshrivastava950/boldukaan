@@ -52,7 +52,10 @@ def test_two_sunils_are_never_guessed(shop):
     assert r["state"]["pending"]["kind"] == "choose"
     assert {a["send"] for a in r["actions"]} == {"Sunil Sharma", "Sunil Verma"}
     before = balance(shop, "Sunil Verma")
-    say(shop, "Sunil Verma")
+    r = say(shop, "Sunil Verma")
+    assert r["state"]["pending"]["kind"] == "confirm"  # money is still read back
+    assert balance(shop, "Sunil Verma") == before
+    say(shop, "haan")
     assert balance(shop, "Sunil Verma") == before + 300
 
 
@@ -115,6 +118,18 @@ def test_devanagari_speech_end_to_end(shop):
     assert "रमेश कुमार" in r["reply"]["say"]
     r = say(shop, "हाँ")
     assert "लिख दिया" in r["reply"]["say"]
+
+
+def test_optional_ai_only_rewrites_text_and_still_goes_through_checks(shop, monkeypatch):
+    from app import ai
+    monkeypatch.setattr(ai, "enabled", lambda: True)
+    monkeypatch.setattr(ai, "rewrite", lambda text, products, customers: "do kilo aata")
+    r = say(shop, "ರಮೇಶ್‌ಗೆ ಎರಡು ಕಿಲೋ ಹಿಟ್ಟು")  # Kannada, unknown to the built-in parser
+    assert r["intent"] == "add_items" and r["state"]["bill"]["total"] == 90
+    assert "AI se samjha" in r["reply"]["text"]
+    monkeypatch.setattr(ai, "rewrite", lambda text, products, customers: None)
+    r = say(shop, "xyz abc")
+    assert r["intent"] == "unknown" and r["state"]["bill"]["total"] == 90
 
 
 def test_reset_restores_demo(shop):

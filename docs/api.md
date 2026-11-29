@@ -17,7 +17,7 @@ shopkeeper speaks
   -> browser speaks `say` and redraws from `state`
 ```
 
-The parser only proposes. The engine checks every name, amount and quantity against the database before anything is written. Money is never written without a read-back, except a paid cash bill, which can be undone by voice.
+The parser only proposes. The engine checks every name, amount and quantity against the database before anything is written. Money for a customer's khata (udhaar, credit, payment) is never written without a read-back and a "haan", including after the shopkeeper picks between two customers with the same name. A paid cash bill closes at once and can be undone by voice.
 
 ## Endpoints
 
@@ -26,7 +26,7 @@ The parser only proposes. The engine checks every name, amount and quantity agai
 | GET | `/api/health` | | `{ "ok": true }` |
 | GET | `/api/config` | | `Config` |
 | GET | `/api/state` | | `State` |
-| POST | `/api/command` | `{ "text": string, "source": "voice" \| "text" \| "chip" \| "button" }` | `CommandResult` |
+| POST | `/api/command` | `{ "text": string (≤ 500 chars), "source": "voice" \| "text" \| "chip" \| "button", "id"?: string }` — a retry with the same `id` is not applied twice | `CommandResult` |
 | POST | `/api/reset` | | `State` (demo data restored) |
 | GET | `/api/customers/{id}` | | `CustomerDetail` |
 
@@ -135,7 +135,7 @@ interface CustomerDetail {
 | `sales_today` | aaj kitni sale hui | आज कितनी बिक्री हुई |
 | `price_query` | cheeni kitne ki hai | चीनी कितने की है |
 | `stock_query` | aata kitna bacha hai | आटा कितना बचा है |
-| `remove_item` | Surf hata do | सर्फ हटा दो |
+| `remove_item` | Surf hata do / bread nahi chahiye | सर्फ हटा दो |
 | `undo` | galat ho gaya / cancel karo | गलत हो गया |
 | `clear_bill` | naya bill / bill saaf karo | नया बिल |
 | `confirm` / `deny` | haan / nahi | हाँ / नहीं |
