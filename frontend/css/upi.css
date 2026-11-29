@@ -1,0 +1,76 @@
+.upi-stack,
+.upi-qr {
+  display: grid;
+  gap: .75rem;
+}
+
+.upi-qr {
+  justify-items: start;
+}
+
+.upi-qr img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+}
+
+.upi-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+}
+
+.upi-actions[hidden] {
+  display: none;
+}
+
+.upi-stack label {
+  display: grid;
+  gap: .35rem;
+}
+
+.upi-stack :is(textarea, input[type="text"]) {
+  width: 100%;
+  padding: .6rem .7rem;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  color: var(--ink);
+  background: var(--card);
+  font: inherit;
+}
+
+.upi-stack textarea {
+  resize: vertical;
+}
+
+.upi-stack form > .action {
+  justify-self: start;
+}
+
+.upi-group summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.upi-entries li,
+.upi-group li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  padding: .55rem 0;
+  border-block-end: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.upi-entries li > span:first-child {
+  display: grid;
+  gap: .1rem;
+}
+
+.upi-entries small {
+  color: var(--ink-3);
+}

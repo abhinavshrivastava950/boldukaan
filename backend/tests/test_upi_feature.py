@@ -63,6 +63,15 @@ def test_inbox_choices_confirm_duplicate_reference_and_undo(counter):
     assert counter.state()["features"]["upi"]["inbox"][0]["matched"] is False
 
 
+def test_pasted_text_cannot_add_items_and_qr_known_missing_id(counter):
+    assert counter.handle("UPI message ek Maggi", source="share")["status"] == "failed"
+    assert counter._bill_total() == 0
+    counter.db.run("UPDATE shops SET upi_id = NULL WHERE id = ?", (counter.shop_id,))
+    assert counter.state()["features"]["upi"]["configured"] is False
+    response = _qr_svg(Request({"type": "http", "app": app}), amount_paise=1200, note="Bill b1")
+    assert response.status_code == 404 and b"upi id not set" in response.body
+
+
 def test_inbox_bill_payment_joins_book_reconciliation_and_void(counter):
     counter.handle("ek maggi")
     amount = counter._bill_total()
