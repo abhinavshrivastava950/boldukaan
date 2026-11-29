@@ -520,6 +520,12 @@ def _reference_and_date(words):
 def detect(u: Utterance) -> Parse | None:
     """Propose supplier commands from the registry's Utterance fields."""
     words = u.words
+    if len(words) == 4 and _marker(words, "supplier follow up") == (0, 3):
+        supplier_id = words[3].raw
+        if supplier_id.isdecimal() and 0 < int(supplier_id) < 2**63:
+            return Parse("supplier.follow_up", 1, u.text,
+                         extra={"strong": True, "supplier_id": int(supplier_id)})
+        return None
     markers = _marker(words, "wale ne", "wala ne", "ne", "se", "ko", "ka")
     start, end = markers if markers else (0, 0)
     name_words = words[:start]

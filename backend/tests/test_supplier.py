@@ -209,6 +209,10 @@ def test_empty_shop_read_back_before_write_then_replace_close_and_undo(ctx, monk
     draft = shop.handle("Sharma ko message bhejo")
     message = parse_qs(urlsplit(draft["link"]["url"]).query)["text"][0]
     assert f"2 packet baaki (ref: 432), {issue['promised_by']} tak" in message
+    button = f"supplier follow up {issue['supplier_id']}"
+    assert shop.handle(button, source="button")["link"] == draft["link"]
+    other = Shop(ctx.db)
+    assert other.handle(button, source="button")["status"] == "failed"
 
     shop.handle("Sharma ne ek packet de diya")
     assert shop.handle("haan")["card"]["issue"]["pending_qty"] == 1
