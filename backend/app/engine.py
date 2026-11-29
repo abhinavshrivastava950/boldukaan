@@ -51,6 +51,7 @@ class Shop:
         self.db = db
         self.shop_id = shop_id
         self.khata_unlocked = khata_unlocked
+        self._command_events: list[dict] | None = None
         if shop_id == 1:
             with db.lock:
                 if db.is_empty():
@@ -312,8 +313,18 @@ class Shop:
         return Reply(text, say, "ask", actions=options, highlight=hl, status="asked", card=card)
 
     def emit(self, event: str, **data) -> None:
+        if self._command_events is not None:
+            self._command_events.append(_public_event(event, data))
         for feature in features.FEATURES:
             feature.on_event(self.ctx, event, data)
+
+    def _respond_with_events(self, p: Parse, events: list[dict]) -> Reply:
+        previous = self._command_events
+        self._command_events = events
+        try:
+            return self._respond(p)
+        finally:
+            self._command_events = previous
 
     # =====================================================================
     # The command entry point
@@ -339,12 +350,15 @@ class Shop:
                 if prior is not None:
                     result = json.loads(prior["result_json"])
                     protected = result.pop("_requires_khata", True)
+                    result.setdefault("events", [])
                     if not self.khata_unlocked:
                         if protected:
                             return self._result(Parse("locked", 1, ""), "", _locked_reply())
                         result["state"] = _locked_state(result["state"])
+                        result["events"] = _locked_events(result["events"])
                     return result
             text = (text or "").strip()[:500]
+            events = []
             pending = self._pending() if pending_id is not None else None
             if pending_id is not None and (pending or {}).get("action", {}).get("confirmation_id") != pending_id:
                 protected = True
@@ -363,7 +377,8 @@ class Shop:
                             p, used_ai = p2, True
                             p.confidence = round(min(p.confidence, 0.8), 2)
                 protected = self._requires_khata(p)
-                reply = _locked_reply() if protected and not self.khata_unlocked else self._respond(p)
+                reply = (_locked_reply() if protected and not self.khata_unlocked
+                         else self._respond_with_events(p, events))
                 if used_ai and reply.status != "failed":
                     reply.text += "  (AI se samjha)"
             command_id = self.db.run(
@@ -372,18 +387,20 @@ class Shop:
                 (self.shop_id, request_id, text or "—", source, language, p.intent, p.confidence,
                  reply.status, reply.text, iso(now())),
             )
-            result = self._result(p, text, reply)
+            result = self._result(p, text, reply, events)
             if request_id is not None:
                 self.db.run("UPDATE voice_commands SET result_json = ? WHERE shop_id = ? AND id = ?",
                             (json.dumps(dict(result, _requires_khata=protected), ensure_ascii=False),
                              self.shop_id, command_id))
             return result
 
-    def _result(self, p: Parse, text: str, reply: Reply) -> dict:
+    def _result(self, p: Parse, text: str, reply: Reply, events: list[dict] | None = None) -> dict:
+        events = events or []
         return {
             "ok": reply.status != "failed", "intent": p.intent, "confidence": p.confidence, "heard": text,
             "status": reply.status, "reply": {"text": reply.text, "say": reply.say, "tone": reply.tone},
             "actions": reply.actions, "link": reply.link, "highlight": reply.highlight, "card": reply.card,
+            "events": events if self.khata_unlocked else _locked_events(events),
             "state": self.state(),
         }
 
@@ -1014,8 +1031,9 @@ class Shop:
             if (not bill or not bill["lines"] or type(total_paise) is not int
                     or sum(line["line_paise"] for line in self.bill_lines(bill)) != total_paise):
                 return self._changed_bill_reply()
-            self.close_bill(bill_id, payments=[dict(_payment(mode, total_paise), ref=ref)])
-        return self._paid_bill_reply(total_paise)
+            payments = [dict(_payment(mode, total_paise), ref=ref)]
+            closed_id = self.close_bill(bill_id, payments=payments)
+        return self._paid_bill_reply(total_paise, bill_closed_card(closed_id, payments))
 
     def _do_checkout_split(self, p: Parse) -> Reply:
         total = self._bill_total()
@@ -1116,7 +1134,8 @@ class Shop:
         if bill["id"] != action.get("open_bill_id", bill["id"]) or total != sum(part["amount_paise"] for part in payments):
             return self._changed_bill_reply()
         cid = self._with_new_customer(action).get("customer_id")
-        self._close_open_bill(session, bill, lines, cid, payments)
+        bill_id = self._close_open_bill(session, bill, lines, cid, payments)
+        card = bill_closed_card(bill_id, payments)
         if action.get("amount_paise"):
             customer = self.customer(cid)
             balance = self.balance(cid)
@@ -1127,8 +1146,8 @@ class Shop:
                 text, say = f"Bill band. {money(action['amount_paise'])} {customer['name']} ke khaate mein.", "बिल बंद।"
             return Reply(f"{text} Ab kul {money(balance)} baaki.",
                          f"{say} {customer['name_hi']} का अब कुल {money_say(balance)} बाकी है।",
-                         highlight={"type": "customer", "id": cid})
-        return self._paid_bill_reply(total)
+                         highlight={"type": "customer", "id": cid}, card=card)
+        return self._paid_bill_reply(total, card)
 
     def _close_open_bill(self, session: dict, bill: dict, lines: list[tuple[dict, float]],
                          cid: int | None, payments: list[dict]) -> int:
@@ -1153,9 +1172,9 @@ class Shop:
         return Reply("Bill badal gaya. Paise phir se batayein.", "बिल बदल गया। पैसे फिर से बताइए।",
                      "warn", status="failed")
 
-    def _paid_bill_reply(self, total: int) -> Reply:
+    def _paid_bill_reply(self, total: int, card: dict) -> Reply:
         return Reply(f"{money(total)} ka bill band.", f"{money_say(total)} का बिल बंद।",
-                     highlight={"type": "today"})
+                     highlight={"type": "today"}, card=card)
 
     def _do_credit_amount(self, p: Parse) -> Reply:
         amount = _positive_paise(p.amount)
@@ -1363,6 +1382,16 @@ class Shop:
                      "समझ नहीं आया। ऐसे बोलिए: दो किलो आटा, या रमेश का कितना बाकी है।", "error", status="failed")
 
 
+def bill_closed_card(bill_id: int, payments: list[dict]) -> dict:
+    return {"type": "bill.closed", "bill_id": bill_id, "payment": _bill_payment_status(payments)}
+
+
+def _bill_payment_status(payments: list[dict]) -> str:
+    if len(payments) > 1:
+        return "split"
+    return "udhaar" if payments[0]["mode"] == "udhaar" else "paid"
+
+
 def _allows_new_customer(action: dict) -> bool:
     return "feature" in action or action.get("type") in {"udhaar_bill", "split_bill", "credit", "open_customer_bill"}
 
@@ -1379,6 +1408,35 @@ def _protected_pending(pending: dict | None) -> bool:
 
 def _locked_reply() -> Reply:
     return Reply("Khata band hai. Pehle PIN daaliye.", "खाता बंद है। पहले पिन डालिए।", "warn", status="failed")
+
+
+_PUBLIC_EVENT_IDS = ("bill_id", "ledger_id", "movement_id", "product_id", "event_id",
+                     "entry_id", "reverses_id", "inbox_id", "issue_id", "supplier_id")
+_PAYMENT_MODES = {"cash", "upi", "udhaar"}
+
+
+def _public_event(event: str, data: dict) -> dict:
+    if event == "bill_closed":
+        payments = [{"mode": part["mode"], "amount_paise": part["amount_paise"]} for part in data["payments"]]
+        return {"type": event, "bill_id": data["bill_id"], "status": _bill_payment_status(payments),
+                "total_paise": data["total_paise"], "payments": payments}
+    public = {"type": event, **{key: data[key] for key in _PUBLIC_EVENT_IDS if type(data.get(key)) is int}}
+    if event in {"credit_written", "payment_recorded"}:
+        if type(data.get("amount_paise")) is int:
+            public["amount_paise"] = data["amount_paise"]
+        if data.get("pay_mode") in _PAYMENT_MODES:
+            public["pay_mode"] = data["pay_mode"]
+    if event == "stock_changed":
+        if type(data.get("qty")) in (int, float) and math.isfinite(data["qty"]):
+            public["qty"] = data["qty"]
+        if data.get("type") in {"sale", "stock_in", "adjust", "reversal"}:
+            public["movement_type"] = data["type"]
+    return public
+
+
+def _locked_events(events: list[dict]) -> list[dict]:
+    return [event for event in events if event["type"] in {"stock_changed", "bill_voided"}
+            or (event["type"] == "bill_closed" and all(part["mode"] != "udhaar" for part in event["payments"]))]
 
 
 def _locked_state(state: dict) -> dict:

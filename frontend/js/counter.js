@@ -10,7 +10,7 @@ const els = {
 };
 
 export function renderCounter(state, highlight, firstPaint) {
-  renderBill(state.bill, highlight, firstPaint, Boolean(state.pending));
+  renderBill(state.bill, state.shop, highlight, firstPaint, Boolean(state.pending));
   renderToday(state, highlight?.type === 'today', firstPaint);
   renderLowStock(state.low_stock);
   const locked = state.shop?.locked === true;

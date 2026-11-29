@@ -265,6 +265,29 @@ active; `POST /api/bills/{id}/activate` switches. Both return the full state.
 "payments": [{"mode": "upi", "amount_paise": 15000},
 {"mode": "udhaar", "amount_paise": 4100, "customer_id": 1, "customer_name": "Ramesh Kumar"}]}`.
 
+**Closed cash memo** — a successful checkout returns
+`card = {"type": "bill.closed", "bill_id": 42, "payment": "paid"}`. The ID is
+the saved bill ID. `payment` is `paid` for cash or UPI, `udhaar` for a
+credit-only bill, or `split` for multiple payment modes. A read-back uses its
+own card or text until checkout succeeds.
+
+**Command events** — every command result includes an `events` list in the
+order emitted. A command with no events returns `[]`. An idempotent retry
+replays the recorded list with the same saved IDs. Checkout emits:
+
+```json
+{"type":"bill_closed","bill_id":42,"status":"split","total_paise":19100,
+ "payments":[{"mode":"upi","amount_paise":15000},{"mode":"udhaar","amount_paise":4100}]}
+```
+
+`status` uses the same values as the closed cash memo's `payment` field.
+`bill_voided` carries `bill_id`. Ledger events can include `ledger_id`,
+`bill_id`, `amount_paise` and `pay_mode`. Stock events include
+`movement_id`, `product_id`, `qty`, `movement_type` and `bill_id` when
+linked to a bill. Feature events carry their type and allowlisted numeric
+record IDs. The event list omits customer IDs, names, notes, tokens and
+payment references. A PIN-locked command exposes counter events only.
+
 **Sales by day** (Neev) — `GET /api/sales/summary?days=7` →
 `{"days": [{"date": "2026-11-23", "total_paise": 412000, "bills": 31, "cash_paise": 0, "upi_paise": 0, "udhaar_paise": 0}, ...]}`
 oldest first, one entry per day including zero days.

@@ -43,9 +43,10 @@ class DemoFeature(features.Feature):
         return Reply(f"Mila {p.heard}", f"मिला {p.heard}")
 
     def confirmed(self, ctx, action):
-        ctx.db.run("INSERT INTO test_log VALUES (?, 1)", (ctx.shop_id,))
+        entry_id = ctx.db.run("INSERT INTO test_log VALUES (?, 1)", (ctx.shop_id,))
         ctx.shop.push_undo({"feature": self.name, "label": "test"})
-        ctx.shop.emit("test_written")
+        ctx.shop.emit("test_written", entry_id=entry_id, customer_id=999, ref="demo-private-reference",
+                      note="demo private note", amount_paise=50)
         return Reply("Jod diya.", "जोड़ दिया।", card={"type": "test.done"})
 
     def undo(self, ctx, entry):
@@ -79,7 +80,12 @@ def test_confirm_undo_and_reset(shop):
     assert result["intent"] == "test.run"
     assert result["card"] == {"type": "test.confirm"}
     assert result["state"]["features"]["test"]["count"] == 1
-    assert shop.handle("haan")["card"] == {"type": "test.done"}
+    assert result["events"] == []
+    confirmed = shop.handle("haan", request_id="test-confirm")
+    assert confirmed["card"] == {"type": "test.done"}
+    assert confirmed["events"] == [{"type": "test_written", "entry_id": 2}]
+    assert shop.handle("haan", request_id="test-confirm") == confirmed
+    assert shop.handle("help")["events"] == []
     assert shop.state()["features"]["test"]["count"] == 2
     shop.handle("galat ho gaya")
     assert [row["delta"] for row in shop.db.q("SELECT delta FROM test_log")] == [1, 1, -1]

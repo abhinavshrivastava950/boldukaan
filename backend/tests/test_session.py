@@ -43,6 +43,7 @@ def test_split_readback_commits_once_and_voids_all_parts(shop):
     shop.handle("Ramesh wala bill")
     result = shop.handle("dedh sau UPI, baaki Ramesh ke khaate mein")
     assert result["status"] == "asked"
+    assert result["events"] == []
     assert "₹150 UPI" in result["reply"]["text"]
     assert "₹75 Ramesh Kumar" in result["reply"]["text"]
     assert shop.balance(cid) == balance
@@ -53,10 +54,17 @@ def test_split_readback_commits_once_and_voids_all_parts(shop):
     assert shop.balance(cid) == balance + 7500
     assert shop.product(aata["id"])["stock"] == aata["stock"] - 5
     bill_id = shop.db.one("SELECT MAX(id) FROM bills WHERE shop_id = 1")[0]
+    assert confirmed["card"] == {"type": "bill.closed", "bill_id": bill_id, "payment": "split"}
+    assert [event["type"] for event in confirmed["events"]] == ["stock_changed", "credit_written", "bill_closed"]
+    assert confirmed["events"][-1] == {
+        "type": "bill_closed", "bill_id": bill_id, "status": "split", "total_paise": 22500,
+        "payments": [{"mode": "upi", "amount_paise": 15000}, {"mode": "udhaar", "amount_paise": 7500}],
+    }
     payments = shop.db.q("SELECT mode, amount_paise FROM bill_payments WHERE shop_id = 1 AND bill_id = ? ORDER BY id",
                          (bill_id,))
     assert [tuple(payment) for payment in payments] == [("upi", 15000), ("udhaar", 7500)]
     result = shop.handle("galat ho gaya")
+    assert result["events"][-1] == {"type": "bill_voided", "bill_id": bill_id}
     assert result["state"]["active_bill"]["id"] == first
     assert [bill["total_paise"] for bill in result["state"]["open_bills"]] == [22500, 1400]
     assert shop.balance(cid) == balance
