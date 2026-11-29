@@ -44,7 +44,7 @@ NAVIGATION = {
     "requests": "వినియోగదారుల అభ్యర్థనలు|అభ్యర్థనలు|abhyarthanalu",
     "bills": "బిల్లులు|బిల్లుల జాబితా|billulu|billula jaabita",
     "activity": "కార్యకలాపాలు|kaaryakalaapaalu|karyakalapalu",
-    "khata": "ఖాతా|లెక్కల పుస్తకం|khaata|lekkala pustakam",
+    "khata": "ఖాతా|ఖాతె|ఖాతే|లెక్కల పుస్తకం|khaata|lekkala pustakam",
     "stock": "స్టాక్|నిల్వలు|staak|nilvalu",
     "galla": "గల్లా|నగదు పెట్టె|gallaa|nagadu pette",
     "suppliers": "సరఫరాదారు|సప్లయర్|sarapharadaaru|sarafaradaaru|saplayar",

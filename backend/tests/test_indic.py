@@ -4,11 +4,12 @@ import pytest
 
 from app.db import Database
 from app.engine import Shop
-from app.eval import run
+from app.eval import load, run
 from app.lang.indic import romanize
 from app.lang.langs import PACKS, rewrite, rewrite_navigation
 from app.lang.normalize import tokenize
 from app.lang.numbers import read_number
+from app.lang.parse import Matcher
 
 
 @pytest.mark.parametrize(("native", "roman"), [
@@ -121,3 +122,27 @@ def test_regional_navigation_preserves_a_pending_confirmation():
     named = shop.handle("Ramesh ka khata dikhao")
     assert named["intent"] == "balance_query"
     assert "navigate" not in named["reply"]
+
+
+@pytest.mark.parametrize("has_items", (False, True), ids=("empty-bill", "nonempty-bill"))
+def test_regional_khata_navigation_with_open_bill(has_items):
+    shop = Shop(Database(":memory:"))
+    if has_items:
+        shop.handle("ek Maggi")
+    bill = shop.state()["bill"]
+    assert bool(bill["items"]) == has_items
+    matcher = Matcher(shop.products(), shop.customers())
+    cases = load(Path(__file__).with_name("phrases_multilang.tsv"))
+
+    for case in cases:
+        if case["intent"] != "nav.khata":
+            continue
+        phrase = case["phrase"]
+        result = shop.handle(phrase)
+        assert result["intent"] == "nav.khata", phrase
+        assert result["reply"]["navigate"] == "khata", phrase
+        assert result["state"]["bill"] == bill, phrase
+        assert result["state"]["pending"] is None, phrase
+        for qualified in (f"Ramesh {phrase}", f"{phrase} 200"):
+            parsed = shop.parse_command(qualified, matcher)
+            assert not parsed.intent.startswith("nav."), qualified

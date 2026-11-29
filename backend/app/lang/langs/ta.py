@@ -47,7 +47,7 @@ NAVIGATION = {
     "requests": "வாடிக்கையாளர் கோரிக்கைகள்|கோரிக்கைகள்|korikkaigal",
     "bills": "பில்கள்|பில்களின் பட்டியல்|bilgal|pilgal",
     "activity": "செயல்பாடு|செயல்பாடுகள்|seyalpaadu|seyalpaadugal",
-    "khata": "கணக்கு|கணக்குப் புத்தகம்|kanakku|kanakku puthagam",
+    "khata": "கணக்கு|கணக்குப் புத்தகம்|காதா|காதே|காத்தா|காத்தே|kanakku|kanakku puthagam",
     "stock": "இருப்பு|ஸ்டாக்|iruppu|staak",
     "galla": "கல்லா|பணப்பெட்டி|kallaa|panappetti",
     "suppliers": "சப்ளையர்|விநியோகஸ்தர்|saplayar|viniyogasthar",

@@ -501,3 +501,37 @@ abhyarthanakal kaanikkoo	nav.requests					ml
 billukal thurakkoo	nav.bills					ml
 പ്രവർത്തനങ്ങൾ കാണിക്കൂ	nav.activity					ml
 pravarthanangal kaanikkoo	nav.activity					ml
+
+# Khata and khaate spellings in each script and in mixed Roman commands
+ಖಾತಾ ತೋರಿಸಿ	nav.khata					kn
+ಖಾತೆ ತೆರೆಯಿರಿ	nav.khata					kn
+khata torisi	nav.khata					kn
+khate tereyiri	nav.khata					kn
+காதா காட்டுங்க	nav.khata					ta
+காதே திறக்கவும்	nav.khata					ta
+khata kaattunga	nav.khata					ta
+khaate thirakkavum	nav.khata					ta
+ఖాతా తెరవండి	nav.khata					te
+ఖాతే చూపించండి	nav.khata					te
+khata teravandi	nav.khata					te
+khaate choopinchandi	nav.khata					te
+खाता दाखवा	nav.khata					mr
+खाते उघडा	nav.khata					mr
+khata dakhva	nav.khata					mr
+khate ughada	nav.khata					mr
+খাতা খুলুন	nav.khata					bn
+খাতে দেখান	nav.khata					bn
+khata khulun	nav.khata					bn
+khaate dekhan	nav.khata					bn
+ખાતા બતાવો	nav.khata					gu
+ખાતે ખોલો	nav.khata					gu
+khata batavo	nav.khata					gu
+khaate kholo	nav.khata					gu
+ਖਾਤਾ ਖੋਲ੍ਹੋ	nav.khata					pa
+ਖਾਤੇ ਵਿਖਾਓ	nav.khata					pa
+khata kholho	nav.khata					pa
+khate vikhao	nav.khata					pa
+ഖാതാ കാണിക്കൂ	nav.khata					ml
+ഖാതേ തുറക്കൂ	nav.khata					ml
+khata kaanikkoo	nav.khata					ml
+khaate thurakkoo	nav.khata					ml

@@ -40,7 +40,7 @@ NAVIGATION = {
     "requests": "গ্রাহকের অনুরোধ|অনুরোধ|grahoker onurodh|onurodh",
     "bills": "বিলের তালিকা|বিলগুলো|biler talika|billgulo",
     "activity": "কার্যকলাপ|karjokolap|karyakalap",
-    "khata": "খাতা|হিসাবের খাতা|khaata|hisaber khata",
+    "khata": "খাতা|খাতে|হিসাবের খাতা|khaata|hisaber khata",
     "stock": "স্টক|মজুত|mojut|majoot",
     "galla": "ক্যাশবাক্স|নগদের বাক্স|cashbaksho|nogoder baksho",
     "suppliers": "সরবরাহকারী|সাপ্লায়ার|shorborahokari|sorborahokari",

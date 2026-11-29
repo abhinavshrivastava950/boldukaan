@@ -37,7 +37,7 @@ NAVIGATION = {
     "requests": "ગ્રાહકોની વિનંતીઓ|વિનંતીઓ|grahakoni vinantio|vinantio",
     "bills": "બિલો|બિલની યાદી|bilo|biloni yaadi|bilni yaadi",
     "activity": "પ્રવૃત્તિઓ|pravruttio|pravrutio",
-    "khata": "ખાતું|ખાતાવહી|khaatu|khatavahi",
+    "khata": "ખાતું|ખાતા|ખાતે|ખાતાવહી|khaatu|khatavahi",
     "stock": "સ્ટોક|જથ્થો|jaththo",
     "galla": "ગલ્લો|રોકડ પેટી|gallo|rokad peti",
     "suppliers": "સપ્લાયર|પુરવઠાકાર|puravathakar",

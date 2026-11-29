@@ -94,7 +94,7 @@ python -m app.eval tests/phrases_multilang.tsv
 ```
 
 The shared Hindi, Hinglish and English suite passed **134/134**. The regional
-suite passed **488/488**, including **192 navigation phrases** and **61/61
+suite passed **520/520**, including **224 navigation phrases** and **65/65
 per language**. These are [transcript checks](docs/languages.md).
 
 [MIT licence](LICENSE)

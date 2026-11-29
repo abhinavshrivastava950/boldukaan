@@ -39,7 +39,7 @@ NAVIGATION = {
     "requests": "ग्राहकांच्या मागण्या|मागण्या|grahakanchya maaganya|maaganya|magnya",
     "bills": "बिले|बिलांची यादी|bile|bilanchi yaadi",
     "activity": "हालचाली|अलीकडील घडामोडी|haalchaali|halchali",
-    "khata": "खाते|खातं|खातेवही|khaate|khatevahi",
+    "khata": "खाते|खाता|खातं|खातेवही|khaate|khatevahi",
     "stock": "साठा|स्टॉक|saatha|satha",
     "galla": "गल्ला|रोकड पेटी|gallaa|rokad peti",
     "suppliers": "पुरवठादार|सप्लायर|puravathadaar|puravthadar",

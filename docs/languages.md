@@ -22,17 +22,17 @@ recognition and the range of regional accents require separate testing.
 | Transcript set | Understood exactly |
 |---|---:|
 | Hindi, Hinglish and English combined | 134/134 (100%) |
-| Kannada | 61/61 (100%) |
-| Tamil | 61/61 (100%) |
-| Telugu | 61/61 (100%) |
-| Marathi | 61/61 (100%) |
-| Bengali | 61/61 (100%) |
-| Gujarati | 61/61 (100%) |
-| Punjabi | 61/61 (100%) |
-| Malayalam | 61/61 (100%) |
+| Kannada | 65/65 (100%) |
+| Tamil | 65/65 (100%) |
+| Telugu | 65/65 (100%) |
+| Marathi | 65/65 (100%) |
+| Bengali | 65/65 (100%) |
+| Gujarati | 65/65 (100%) |
+| Punjabi | 65/65 (100%) |
+| Malayalam | 65/65 (100%) |
 
 Run these commands from `backend/`. Both suites exercise automatic language
-detection. The 488 regional phrases include 192 navigation cases, with a
+detection. The 520 regional phrases include 224 navigation cases, with a
 native-script and Roman or mixed-script example for each screen in every pack.
 
 ```text

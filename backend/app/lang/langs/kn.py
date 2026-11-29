@@ -43,7 +43,7 @@ NAVIGATION = {
     "requests": "ಗ್ರಾಹಕರ ಬೇಡಿಕೆಗಳು|ಬೇಡಿಕೆಗಳು|graahakara bedikegalu|bedikegalu",
     "bills": "ಬಿಲ್‌ಗಳು|ಬಿಲ್‌ಗಳ ಪಟ್ಟಿ|billgalu|billgala patti",
     "activity": "ಚಟುವಟಿಕೆ|ಚಟುವಟಿಕೆಗಳು|chatuvatike|chatuvatikegalu",
-    "khata": "ಖಾತೆ|ಖಾತಾಪುಸ್ತಕ|khaate|khate",
+    "khata": "ಖಾತೆ|ಖಾತಾ|ಖಾತಾಪುಸ್ತಕ|khaate|khate",
     "stock": "ದಾಸ್ತಾನು|ಸ್ಟಾಕ್|dastaanu|staak",
     "galla": "ಗಲ್ಲಾ|ನಗದು ಪೆಟ್ಟಿಗೆ|gallaa|nagadu pettige",
     "suppliers": "ಪೂರೈಕೆದಾರ|ಸಪ್ಲೈಯರ್|pooraikedara|saplaiyar",

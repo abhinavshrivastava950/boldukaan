@@ -43,7 +43,7 @@ NAVIGATION = {
     "requests": "ഉപഭോക്താക്കളുടെ അഭ്യർത്ഥനകൾ|അഭ്യർത്ഥനകൾ|abhyarthanakal",
     "bills": "ബില്ലുകൾ|ബില്ലുകളുടെ പട്ടിക|billukal|billukalude pattika",
     "activity": "പ്രവർത്തനങ്ങൾ|pravarthanangal",
-    "khata": "കണക്ക്|കണക്കുപുസ്തകം|kanakku|kanakkupusthakam",
+    "khata": "കണക്ക്|കണക്കുപുസ്തകം|ഖാതാ|ഖാതെ|ഖാതേ|kanakku|kanakkupusthakam",
     "stock": "സ്റ്റോക്ക്|ശേഖരം|stokk|shekharam",
     "galla": "പണപ്പെട്ടി|panappetti",
     "suppliers": "സപ്ലയർ|വിതരണക്കാരൻ|saplayar|vitharanakkaran",

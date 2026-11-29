@@ -34,7 +34,7 @@ NAVIGATION = {
     "requests": "ਗਾਹਕਾਂ ਦੀਆਂ ਬੇਨਤੀਆਂ|ਬੇਨਤੀਆਂ|gahakan dian benatian|benatian",
     "bills": "ਬਿੱਲਾਂ ਦੀ ਸੂਚੀ|billan di soochi",
     "activity": "ਸਰਗਰਮੀਆਂ|sargarmian",
-    "khata": "ਖਾਤਾ|ਖਾਤਾ ਬਹੀ|khaata|khata bahi",
+    "khata": "ਖਾਤਾ|ਖਾਤੇ|ਖਾਤਾ ਬਹੀ|khaata|khata bahi",
     "stock": "ਸਟਾਕ|ਭੰਡਾਰ|staak|bhandaar",
     "galla": "ਗੱਲਾ|ਨਕਦੀ ਦਾ ਡੱਬਾ|gallaa|nakdi da dabba",
     "suppliers": "ਸਪਲਾਇਰ|ਸਪਲਾਇਰਾਂ|saplaair",
