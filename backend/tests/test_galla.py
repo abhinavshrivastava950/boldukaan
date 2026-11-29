@@ -215,9 +215,14 @@ def test_unrelated_bill_item_exits_amount_follow_up(shop):
     assert result["state"]["bill"]["total_paise"] == 1400
 
 
+@pytest.mark.parametrize("phrase", ["aaj ka hisaab", "din ka hisaab", "aaj ka poora hisaab"])
+def test_day_summary_uses_its_feature_intent(shop, phrase):
+    reply = shop.handle(phrase)
+    assert reply["intent"] == reply["card"]["type"] == "insights.day"
+    assert shop.handle("aaj kitni sale hui")["intent"] == "sales_today"
+
+
 def test_insights_voice_limit_phone_reminder_and_links(shop):
-    assert shop.handle("aaj ka hisaab")["card"]["type"] == "insights.day"
-    assert shop.handle("din ka hisaab")["card"]["type"] == "insights.day"
     assert shop.handle("kisse paise lene hain")["card"]["type"] == "insights.dues"
     latest = shop.handle("Ramesh ki aakhiri sale dikhao")["card"]
     assert latest["type"] == "insights.bill"

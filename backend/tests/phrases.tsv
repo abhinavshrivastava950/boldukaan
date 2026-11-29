@@ -62,7 +62,7 @@ Ramesh ko reminder bhej do	send_reminder		Ramesh Kumar
 रमेश को याद दिला दो	send_reminder		Ramesh Kumar
 aaj kitni sale hui	sales_today
 आज कितनी बिक्री हुई	sales_today
-aaj ka hisaab	sales_today
+aaj ka hisaab	insights.day
 cheeni kitne ki hai	price_query	1 kg Cheeni
 चीनी कितने की है	price_query	1 kg Cheeni
 Surf ka rate kya hai	price_query	1 packet Surf

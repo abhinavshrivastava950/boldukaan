@@ -1,4 +1,4 @@
-import { registerCard, registerView } from '../registry.js';
+import { registerCard, registerPanel, registerView } from '../registry.js';
 import { formatQty, h } from '../ui.js';
 import { commandButton, dataTable, drawerCard, moneyPaise, timeOf } from './galla.js';
 import { renderExpenses } from './expenses.js';
@@ -91,6 +91,25 @@ registerView({
       ),
       drawerCard(drawer, ctx),
       renderExpenses(state.features?.expenses),
+    );
+  },
+});
+
+registerPanel({
+  id: 'galla-balance',
+  slot: 'home',
+  order: 50,
+  render(state, ctx) {
+    const drawer = state.features?.galla;
+    if (!drawer) return null;
+    return h('section', { class: 'card galla-card', 'aria-labelledby': 'galla-balance-title' },
+      h('header', { class: 'card-head' },
+        h('h2', { class: 'card-title', id: 'galla-balance-title' }, 'Galle mein hona chahiye'),
+        h('strong', { class: 'num' }, moneyPaise(drawer.expected_paise)),
+      ),
+      h('div', { class: 'galla-actions' },
+        h('button', { type: 'button', class: 'btn', onclick: () => ctx.navigate('galla') }, 'Galla dekhein'),
+      ),
     );
   },
 });

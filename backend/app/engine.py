@@ -461,8 +461,8 @@ class Shop:
                     p.confidence = max(p.confidence, 0.85)
                 return answer
             self._set_pending(None)  # the shopkeeper moved on; drop the question
-        if "." in p.intent or p.extra.get("reply_feature"):
-            feature = features.get(p.extra.get("reply_feature") or p.intent.partition(".")[0])
+        if "." in p.intent:
+            feature = features.get(p.intent.partition(".")[0])
             if feature is not None:
                 reply = feature.handle(self.ctx, p)
                 if reply is not None:
