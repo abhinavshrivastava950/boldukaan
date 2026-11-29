@@ -49,7 +49,16 @@ export function renderKhata(khata, focusId, ctx, firstPaint) {
   });
 
   els.khataList.replaceChildren(...items);
-  els.khataEmpty.hidden = locked || customers.length > 0;
+  const customerCount = Number.isInteger(khata?.customer_count) ? khata.customer_count : customers.length;
+  const hasDues = customers.some((customer) => rupees(customer.balance_paise, customer.balance) > 0);
+  if (customerCount === 0 && !ctx.state()?.shop?.is_demo) {
+    els.khataEmpty.textContent = 'Abhi koi khata nahi. Boliye: “Ramesh ko 200 udhaar likho”.';
+  } else if (customerCount > 0 && !hasDues) {
+    els.khataEmpty.textContent = 'Sab hisaab saaf. Kisi ka udhaar baaki nahi.';
+  } else {
+    els.khataEmpty.textContent = '';
+  }
+  els.khataEmpty.hidden = locked || (customerCount > 0 && hasDues);
 }
 
 export function clearCustomerDrawer() {

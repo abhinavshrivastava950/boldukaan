@@ -50,3 +50,20 @@ def test_empty_shop_guides_upi_online_and_score_without_demo_data(monkeypatch):
     assert total == {"received_paise": 23500, "khata_paise": 0, "unassigned_paise": 23500}
     assert not counter.db.q("SELECT id FROM bills WHERE shop_id = ?", (counter.shop_id,))
     assert not counter.db.q("SELECT id FROM ledger WHERE shop_id = ?", (counter.shop_id,))
+
+
+def test_khata_state_distinguishes_new_shop_from_repaid_customers():
+    db = Database(":memory:")
+    Shop(db)
+    counter = Shop(db, create(db, "Khata Count Shop", "Test Owner"))
+    assert counter.state()["khata"]["customer_count"] == 0
+
+    counter.handle("Ramesh ko 200 udhaar likho")
+    created = counter.handle("haan")["state"]["khata"]
+    assert created["customer_count"] == 1
+    assert len(created["customers"]) == 1
+
+    counter.handle("Ramesh ne 200 diye")
+    repaid = counter.handle("haan")["state"]["khata"]
+    assert repaid["customer_count"] == 1
+    assert repaid["customers"] == []

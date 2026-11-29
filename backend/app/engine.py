@@ -185,10 +185,12 @@ class Shop:
             if _protected_pending(pending):
                 state["pending"] = None
             return _locked_state(state)
-        owing = sorted((row for row in self.customer_list() if row["balance_paise"]), key=lambda row: -row["balance_paise"])
+        customers = self.customer_list()
+        owing = sorted((row for row in customers if row["balance_paise"]), key=lambda row: -row["balance_paise"])
         outstanding = sum(row["balance_paise"] for row in owing if row["balance_paise"] > 0)
         state.update(
-            khata={"total_outstanding_paise": outstanding, "total_outstanding": outstanding / 100, "customers": owing},
+            khata={"total_outstanding_paise": outstanding, "total_outstanding": outstanding / 100,
+                   "customer_count": len(customers), "customers": owing},
             activity=analytics.activity(self.ctx),
             features={feature.name: value for feature in features.FEATURES
                       if (value := feature.state(self.ctx)) is not None},

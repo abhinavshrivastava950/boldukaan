@@ -83,7 +83,7 @@ The full command envelope contains the following fields.
 | `bills` | `{active, list}`. `active` is an open bill ID such as `"b3"`. Each entry in `list` has `id`, `label`, `customer_id`, `customer_name`, `count`, and `total_paise`. |
 | `pending` | `null` or `{kind, prompt, options}`. Kinds include `confirm`, `choose`, `name`, `price`, and `feature`. The options use the command action format. |
 | `today` | `sales_total_paise`, `cash_total_paise` (cash and UPI received at checkout), `bills_count`, `udhaar_given_paise`, and `collected_paise`, with legacy rupee aliases for the money fields. |
-| `khata` | `total_outstanding_paise`, legacy `total_outstanding`, and `customers` with nonzero balances. Positive `balance_paise` means the customer owes the shop. |
+| `khata` | `total_outstanding_paise`, legacy `total_outstanding`, `customer_count` (all saved customer accounts, including zero-balance accounts), and `customers` with nonzero balances. Positive `balance_paise` means the customer owes the shop. |
 | `low_stock` | Rows with `id`, `name`, `stock`, `unit`, and `reorder_level`. |
 | `activity` | Up to 15 recent commands, newest first, with `id`, `at`, `heard`, `source`, `language`, `intent`, `confidence`, `status`, and `reply`. |
 | `features` | Map of feature state described [below](#features). Treat each entry as optional. |

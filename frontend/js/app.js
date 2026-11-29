@@ -55,6 +55,9 @@ const TONES = {
 
 const els = {
   shopName: $('#shop-name'),
+  shopMode: $('#shop-mode'),
+  demoShopBanner: $('#demo-shop-banner'),
+  createShopBtn: $('#create-shop-btn'),
   muteBtn: $('#mute-btn'),
   infoBtn: $('#info-btn'),
   infoPop: $('#info-pop'),
@@ -624,7 +627,11 @@ function applyState(state, highlight = null) {
 
 function renderShop(shop) {
   if (!shop?.name) return;
+  const isDemo = Boolean(shop.is_demo);
   els.shopName.textContent = shop.name;
+  els.shopMode.textContent = isDemo ? 'Demo dukaan (namoona data)' : 'Apni dukaan';
+  els.shopMode.hidden = !isDemo;
+  els.demoShopBanner.hidden = !isDemo;
   document.title = `BolDukaan · ${shop.name}`;
   for (const reset of document.querySelectorAll('[data-demo-reset]')) reset.hidden = !canResetDemo(shop);
 }
@@ -693,6 +700,11 @@ function toast(text, tone = 'ok') {
 /* ------------------------------------------------------------------ */
 
 function wire() {
+  els.createShopBtn.addEventListener('click', async () => {
+    screen.navigate('settings');
+    await shopControls.openCreate();
+  });
+
   els.composer.addEventListener('submit', async (event) => {
     event.preventDefault();
     const text = els.input.value.trim();

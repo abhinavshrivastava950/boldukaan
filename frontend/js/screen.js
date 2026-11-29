@@ -7,17 +7,48 @@ const SCREEN_HELP = {
   counter: {
     hint: 'Bikri, udhaar ya jama boliye.',
     examples: ['Ramesh ko 200 udhaar likho', 'Sita ne 150 diye', 'aaj galle mein 4200 hai'],
+    empty: { hint: 'Aaj abhi bikri nahi. Pehla saamaan boliye:', examples: ['2 kilo aloo lijiye', 'Ramesh ko 200 udhaar likho', 'aaj galle mein 4200 hai'] },
   },
-  khata: { hint: 'Baaki poochhein ya jama batayein.', example: 'kiska kitna baaki hai' },
-  stock: { hint: 'Stock, aamad ya kami boliye.', example: 'aata kitna bacha hai' },
-  requests: { hint: 'Grahak ki maang ya aaya saamaan poochhein.', example: 'customers ke liye kya mangwana hai' },
-  suppliers: { hint: 'Supplier ka baaki ya follow-up poochhein.', example: 'Sharma se kya lena baaki hai' },
-  galla: { hint: 'Ginti, kharcha ya aaj ka hisaab boliye.', example: 'din ka hisaab' },
-  upi: { hint: 'UPI message ya aaj ka jama poochhein.', example: 'UPI inbox' },
-  online: { hint: 'Dukaan ka link bolkar maangiye.', example: 'dukaan ka link do' },
-  bills: { hint: 'Bill mein saamaan bolkar jodiye.', example: 'ek Maggi' },
-  activity: { hint: 'Aaj ki bikri ya pichhla bill poochhein.', example: 'aaj ki bikri kitni hui' },
-  settings: { hint: 'Purana khata import karne ko boliye.', example: 'purani khata daalni hai' },
+  khata: {
+    hint: 'Baaki poochhein ya jama batayein.', example: 'kiska kitna baaki hai',
+    empty: { hint: 'Abhi koi khata nahi. Pehla udhaar likhne ke liye yeh boliye:', example: 'Ramesh ko 200 udhaar likho' },
+  },
+  stock: {
+    hint: 'Stock, aamad ya kami boliye.', example: 'aata kitna bacha hai',
+    empty: { hint: 'Stock list khaali hai. Saamaan ka daam boliye:', example: 'aloo 30 rupaye kilo' },
+  },
+  requests: {
+    hint: 'Grahak ki maang ya aaya saamaan poochhein.', example: 'customers ke liye kya mangwana hai',
+    empty: { hint: 'Abhi koi request nahi. Pehli maang likhein:', example: 'Sita ko bread aate hi batana' },
+  },
+  suppliers: {
+    hint: 'Supplier ka baaki ya follow-up poochhein.', example: 'Sharma se kya lena baaki hai',
+    empty: { hint: 'Abhi supplier ka hisaab khaali hai. Poochhein:', example: 'Sharma se kya lena baaki hai' },
+  },
+  galla: {
+    hint: 'Ginti, kharcha ya aaj ka hisaab boliye.', example: 'din ka hisaab',
+    empty: { hint: 'Galla shuru karne ko opening rakam boliye:', example: 'galle mein 500 se shuru' },
+  },
+  upi: {
+    hint: 'UPI message ya aaj ka jama poochhein.', example: 'UPI inbox',
+    empty: { hint: 'Abhi UPI message nahi. SMS ya notification yahan paste karein:', example: 'UPI inbox' },
+  },
+  online: {
+    hint: 'Dukaan ka link bolkar maangiye.', example: 'dukaan ka link do',
+    empty: { hint: 'Abhi grahak ke khata link nahi. Pehla udhaar boliye:', example: 'Ramesh ko 200 udhaar likho' },
+  },
+  bills: {
+    hint: 'Bill mein saamaan bolkar jodiye.', example: 'ek Maggi',
+    empty: { hint: 'Bill khaali hai. Saamaan bolkar jodiye:', example: '2 kilo aloo lijiye' },
+  },
+  activity: {
+    hint: 'Aaj ki bikri ya pichhla bill poochhein.', example: 'aaj ki bikri kitni hui',
+    empty: { hint: 'Abhi koi activity nahi. Pehla udhaar boliye:', example: 'Ramesh ko 200 udhaar likho' },
+  },
+  settings: {
+    hint: 'Purana khata import karne ko boliye.', example: 'purani khata daalni hai',
+    empty: { hint: 'Apni dukaan taiyaar hai. UPI ID ya PIN yahan set karein:', example: 'purani khata daalni hai' },
+  },
 };
 
 export function createScreen(ctx, renderSettings) {
@@ -85,7 +116,7 @@ export function createScreen(ctx, renderSettings) {
     const views = listViews(defaults);
     const view = views.find(({ id }) => id === active);
     const state = ctx.state();
-    renderScreenHelp(active);
+    renderScreenHelp(active, state);
     drawNavigation(views, state);
     main.setAttribute('aria-label', view.label);
     chart.toggleAttribute('data-active', active === 'galla');
@@ -107,16 +138,58 @@ export function createScreen(ctx, renderSettings) {
     if (node === activity) drawPanels(homePanels, 'home', state, ctx);
   }
 
-  function renderScreenHelp(id) {
+  function renderScreenHelp(id, state) {
     const help = SCREEN_HELP[id] ?? { hint: 'Is screen par apna sawaal boliye.', example: 'kya kya bol sakte hain' };
-    hint.textContent = help.hint;
-    const phrases = help.examples ?? [help.example];
+    const empty = help.empty && isEmptyScreen(id, state);
+    hint.textContent = empty ? help.empty.hint : help.hint;
+    const phrases = empty
+      ? help.empty.examples ?? [help.empty.example]
+      : help.examples ?? [help.example];
     examples.replaceChildren(...phrases.map((phrase) => h('li', {},
       h('button', {
         type: 'button', class: 'chip', lang: 'hi-Latn',
         onclick: () => ctx.send(phrase, { source: 'chip' }),
       }, phrase),
     )));
+  }
+
+  function isEmptyScreen(id, state) {
+    if (!state?.shop || Boolean(state.shop.is_demo)) return false;
+    const features = state.features ?? {};
+    const emptyList = (value) => !Array.isArray(value) || value.length === 0;
+    switch (id) {
+      case 'counter':
+      case 'bills':
+        return !state.bill?.count && !state.today?.bills_count && !state.today?.sales_total_paise;
+      case 'khata':
+        return typeof state.khata?.customer_count === 'number'
+          ? state.khata.customer_count === 0
+          : emptyList(state.khata?.customers);
+      case 'stock':
+        return emptyList(features.stock?.products);
+      case 'requests':
+        return emptyList(features.requests?.open) && emptyList(features.requests?.ready);
+      case 'suppliers':
+        return emptyList(features.supplier?.issues);
+      case 'galla': {
+        const lines = features.galla?.lines ?? {};
+        const hasEntries = Object.values(lines).some((line) => line.entries?.length);
+        return !hasEntries && !features.galla?.latest_count && !state.today?.bills_count
+          && !features.upi?.today?.received_paise;
+      }
+      case 'upi':
+        return emptyList(features.upi?.inbox);
+      case 'online':
+        return emptyList(features.online?.customers);
+      case 'activity':
+        return emptyList(state.activity);
+      case 'settings':
+        return !state.today?.bills_count && !state.activity?.length
+          && emptyList(features.stock?.products) && !state.khata?.customer_count
+          && emptyList(state.khata?.customers);
+      default:
+        return false;
+    }
   }
 
   function placeView(node) {
