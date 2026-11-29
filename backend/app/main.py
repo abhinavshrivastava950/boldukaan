@@ -22,6 +22,7 @@ FRONTEND = Path(os.environ.get("BOLDUKAAN_FRONTEND", Path(__file__).resolve().pa
 
 app = FastAPI(title="BolDukaan", version="0.1.0", docs_url="/api/docs", redoc_url=None)
 shop = Shop(Database())
+app.state.shop = shop
 
 
 class Command(BaseModel):

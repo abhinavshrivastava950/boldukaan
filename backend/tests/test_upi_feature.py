@@ -1,0 +1,90 @@
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+from fastapi import HTTPException, Request
+
+from app.db import Database
+from app.engine import Shop
+from app.features.upi import _InboxBody, _StatementBody, _post_inbox, _post_statement, _webhook
+from app.main import app
+
+
+@pytest.fixture
+def counter(monkeypatch):
+    shop = Shop(Database(":memory:"))
+    monkeypatch.setattr(app.state, "shop", shop)
+    return shop
+
+
+def test_configure_vpa_read_back_qr_pay_and_undo(counter):
+    assert counter.handle("mera UPI id invalid hai")["status"] == "failed"
+    assert counter.handle("mera UPI id demo-store at upi hai")["status"] == "asked"
+    assert counter.handle("haan")["status"] == "done"
+    assert counter.handle("ek maggi")["status"] == "done"
+    result = counter.handle("QR dikhao")
+    card = result["card"]
+    assert card["type"] == "upi.qr" and card["qr"].startswith("data:image/svg+xml")
+    total = counter._bill_total()
+    assert parse_qs(urlsplit(card["url"]).query) == {
+        "pa": ["demo-store@upi"], "pn": ["Gupta General Store"],
+        "am": [f"{total // 100}.{total % 100:02d}"], "cu": ["INR"], "tn": ["Bill"],
+    }
+    assert counter.handle("UPI se aa gaye")["status"] == "asked"
+    assert counter._bill_total() == total
+    assert counter.handle("haan")["status"] == "done"
+    assert counter._bill_total() == 0
+    assert counter.db.one("SELECT amount_paise FROM bill_payments WHERE mode = 'upi'")["amount_paise"] == total
+    assert counter.handle("galat ho gaya")["status"] == "done"
+    assert counter._bill_total() == total
+
+
+def test_inbox_choices_confirm_duplicate_reference_and_undo(counter):
+    sunils = [customer for customer in counter.customers() if customer["name"].startswith("Sunil")]
+    first = sunils[0]["id"]
+    before = counter.balance(first)
+    text = "You received ₹150.01 from Sunil. UPI Ref: DEMO0001"
+    request = Request({"type": "http", "app": app})
+    body = _InboxBody(text=text)
+    received = _post_inbox(request, body, "receipt-1")
+    assert received["status"] == "asked"
+    assert len(received["actions"]) == 2
+    assert _post_inbox(request, body, "receipt-1") == received
+    assert counter.handle(received["actions"][0]["send"])["status"] == "asked"
+    assert counter.balance(first) == before
+    assert counter.handle("haan")["status"] == "done"
+    assert counter.balance(first) == before - 15001
+    assert _post_inbox(request, body, None)["status"] == "done"
+    assert len(counter.state()["features"]["upi"]["inbox"]) == 1
+    assert counter.handle("galat ho gaya")["status"] == "done"
+    assert counter.balance(first) == before
+    assert counter.state()["features"]["upi"]["inbox"][0]["matched"] is False
+
+
+def test_inbox_bill_payment_joins_book_reconciliation_and_void(counter):
+    counter.handle("ek maggi")
+    amount = counter._bill_total()
+    decimal = f"{amount // 100}.{amount % 100:02d}"
+    text = f"You received ₹{decimal} from Demo Payer. UPI Ref: DEMO0005"
+    assert counter.handle(text)["status"] == "asked"
+    assert counter.handle("haan")["status"] == "done"
+    csv = f"timestamp,amount,reference\n{counter.ctx.now().isoformat()},{decimal},DEMO0005"
+    request = Request({"type": "http", "app": app})
+    posted = _post_statement(request, _StatementBody(csv=csv))
+    assert len(posted["matched"]) == 1
+    assert counter.handle("galat ho gaya")["status"] == "done"
+    assert counter.handle("UPI milao")["card"]["statement_only"][0]["reference"] == "DEMO0005"
+    assert len(counter.db.q("SELECT id FROM upi_statements")) == 1
+
+
+def test_webhook_without_key(monkeypatch):
+    monkeypatch.delenv("UPI_WEBHOOK_SECRET", raising=False)
+    with pytest.raises(HTTPException, match="key not set") as missing:
+        _webhook("")
+    assert missing.value.status_code == 503
+    monkeypatch.setenv("UPI_WEBHOOK_SECRET", "demo-only")
+    with pytest.raises(HTTPException) as untrusted:
+        _webhook("")
+    assert untrusted.value.status_code == 401
+    with pytest.raises(HTTPException) as configured:
+        _webhook("demo-only")
+    assert configured.value.status_code == 501
