@@ -139,3 +139,11 @@ activity dikhao	nav.activity
 यूपीआई दिखाओ	nav.upi
 open stock	nav.stock
 Ramesh ka khata dikhao	balance_query		Ramesh Kumar
+# Spoken yes/no and total dues, found in live voice testing (30 Nov)
+हाँ, लिख दो।	confirm
+haan kar do	confirm
+ji haan daal do	confirm
+likh do	confirm
+हाँ भैया जल्दी लिखो	confirm
+टोटल कितना उधार बचा है?	all_dues
+kitna udhaar baaki hai	all_dues

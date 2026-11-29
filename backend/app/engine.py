@@ -97,11 +97,17 @@ class Shop:
                 else:
                     credit.record(self.ctx, cid, "payment", to_paise(what), "Cash diya", at=at, notify=False)
             if mode == "default":
-                for hour, what in seed.TODAY_CASH:
-                    at = t0.replace(hour=hour, minute=12, second=0)
-                    if at < t0:
-                        lines = [(by_name[name], qty) for name, qty in what]
-                        sales.close(self.ctx, lines, None, [_payment("cash", sales.total_for(lines))], at, adjust_stock=False)
+                from datetime import timedelta
+                midnight = t0.replace(hour=0, minute=0, second=0, microsecond=0)
+                count = len(seed.TODAY_CASH)
+                for index, (hour, what) in enumerate(seed.TODAY_CASH):
+                    at = t0.replace(hour=hour, minute=12, second=0, microsecond=0)
+                    if at >= t0:
+                        # Early in the day (or a demo run at night): keep the sample
+                        # sales, placed just before now so "today" is never empty.
+                        at = max(midnight + timedelta(seconds=index), t0 - timedelta(minutes=5 * (count - index)))
+                    lines = [(by_name[name], qty) for name, qty in what]
+                    sales.close(self.ctx, lines, None, [_payment("cash", sales.total_for(lines))], at, adjust_stock=False)
             for feature in features.FEATURES:
                 feature.seed(self.ctx, t0)
 
@@ -430,6 +436,15 @@ class Shop:
             return Reply(f"{label} khol diya.", f"{spoken} खोल दिया।", navigate=view)
         pending = self._pending()
         if pending:
+            if (pending["kind"] == "confirm" and p.intent == "unknown"
+                    and "CONFIRM" in p.tags and "DENY" not in p.tags
+                    and not p.items and p.customer is None and p.amount is None):
+                p.intent, p.confidence = "confirm", 0.8  # "haan bhaiya jaldi likho" is still a yes
+            if pending["kind"] == "confirm" and p.intent in ("unknown", "empty"):
+                # Not understood: keep the yes/no question open instead of silently dropping it.
+                options = pending.get("options") or []
+                return Reply(f"Samajh nahi aaya. {pending.get('prompt', '')} 'Haan' ya 'nahi' boliye.".replace("  ", " "),
+                             "समझ नहीं आया। हाँ या नहीं बोलिए।", "ask", actions=options, status="asked")
             answer = self._answer_pending(p, pending)
             if answer is not None:
                 if p.intent in ("unknown", "add_items", "empty") and pending["kind"] != "confirm":

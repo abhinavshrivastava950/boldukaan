@@ -9,8 +9,13 @@ from app.db import Database, IST, iso
 from app.engine import Shop
 
 
+def _today_evening() -> datetime:
+    """7 pm today: the "today" totals use the real date, so the frozen clock must match it."""
+    return datetime.now(IST).replace(hour=19, minute=0, second=0, microsecond=0)
+
+
 def test_tour_demo_reset_preserves_examples_and_starts_without_todays_bills(monkeypatch):
-    evening = datetime(2026, 11, 29, 19, tzinfo=IST)
+    evening = _today_evening()
     monkeypatch.setattr(engine, "now", lambda: evening)
     db = Database(":memory:")
     try:
@@ -43,7 +48,7 @@ def test_tour_demo_reset_preserves_examples_and_starts_without_todays_bills(monk
 
 
 def test_default_reset_reseeds_the_same_demo_sales(monkeypatch):
-    evening = datetime(2026, 11, 29, 19, tzinfo=IST)
+    evening = _today_evening()
     monkeypatch.setattr(engine, "now", lambda: evening)
     db = Database(":memory:")
     try:
