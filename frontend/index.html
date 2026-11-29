@@ -60,7 +60,10 @@
   </div>
 
   <div class="app-shell">
-  <nav class="view-nav" id="view-nav" aria-label="Shop screens"></nav>
+  <nav class="view-nav" id="view-nav" aria-label="Shop screens">
+    <button type="button" class="view-tab view-more-button" id="view-more-btn" aria-haspopup="dialog"
+      aria-controls="view-more" aria-expanded="false" hidden>More</button>
+  </nav>
   <div id="voice-root"></div>
   <main id="view-root" tabindex="-1" aria-label="Counter">
   <div class="layout" id="counter-view">
@@ -111,14 +114,19 @@
       </div>
 
       <section class="card bill" id="bill" aria-labelledby="bill-title">
-        <header class="card-head">
+        <header class="card-head cash-memo-head">
           <div>
-            <h2 class="card-title" id="bill-title">Bill</h2>
-            <p class="card-sub">Counter par abhi</p>
+            <p class="cash-memo-shop" id="bill-shop" hidden></p>
+            <h2 class="card-title cash-memo-label" id="bill-title">Bill</h2>
+            <time class="card-sub cash-memo-date" id="bill-date" hidden></time>
           </div>
           <span class="pill" id="bill-count">0 items</span>
         </header>
 
+        <p class="cash-memo-closed" id="bill-closed" hidden>
+          <span class="cash-memo-closed-label" id="bill-closed-label"></span>
+          <strong class="cash-memo-stamp bill-stamp" id="bill-stamp"></strong>
+        </p>
         <div class="open-bills" id="open-bills" role="group" aria-label="Open bills" hidden></div>
         <p class="bill-feedback" id="bill-feedback" role="status"></p>
         <ol class="bill-items" id="bill-items"></ol>
@@ -205,6 +213,20 @@
 
   <div id="voice-bubble-root"></div>
   <div class="shell-toast" id="shell-toast" role="status"></div>
+
+  <dialog class="drawer view-more" id="view-more" aria-labelledby="view-more-title">
+    <div class="drawer-inner">
+      <header class="drawer-head">
+        <h2 class="drawer-title" id="view-more-title">More</h2>
+        <form method="dialog">
+          <button type="submit" class="icon-btn" aria-label="Close More">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+          </button>
+        </form>
+      </header>
+      <nav class="drawer-body view-more-list" id="view-more-list" aria-label="More shop screens"></nav>
+    </div>
+  </dialog>
 
   <!-- One customer's khata, opened from the Khata list -->
   <dialog class="drawer" id="drawer" aria-labelledby="drawer-title">

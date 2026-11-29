@@ -1,9 +1,14 @@
 import { listPanels, listViews } from './registry.js';
-import { $, h, icon } from './ui.js';
+import { $, desktop, h, icon } from './ui.js';
+
+const PHONE_TABS = new Set(['counter', 'khata', 'stock', 'galla']);
 
 export function createScreen(ctx, renderSettings) {
   const main = $('#view-root');
   const nav = $('#view-nav');
+  const moreButton = $('#view-more-btn');
+  const more = $('#view-more');
+  const moreList = $('#view-more-list');
   const counter = $('#counter-view');
   const counterColumn = $('.counter');
   const secondary = $('#secondary-view');
@@ -26,12 +31,37 @@ export function createScreen(ctx, renderSettings) {
   const counterPanels = $('#counter-panels');
   let active = 'counter';
   let loadFailed = false;
+  moreButton.prepend(icon('more'));
+  moreButton.addEventListener('click', () => {
+    more.showModal();
+    moreButton.setAttribute('aria-expanded', 'true');
+  });
+  more.addEventListener('click', (event) => {
+    if (event.target === more) more.close();
+  });
+  more.addEventListener('close', () => moreButton.setAttribute('aria-expanded', 'false'));
+  desktop.addEventListener('change', () => {
+    const restoreFocus = desktop.matches && more.open;
+    if (restoreFocus) more.close();
+    drawNavigation(listViews(defaults), ctx.state());
+    if (restoreFocus) nav.querySelector('[aria-current="page"]')?.focus();
+  });
+
+  function drawNavigation(views, state) {
+    const secondaryActive = !PHONE_TABS.has(active);
+    moreButton.hidden = desktop.matches;
+    moreButton.toggleAttribute('data-current', secondaryActive);
+    moreButton.setAttribute('aria-label', secondaryActive
+      ? `More, current page ${views.find(({ id }) => id === active).label}` : 'More');
+    drawNav(nav, desktop.matches ? views : views.filter(({ id }) => PHONE_TABS.has(id)), state, ctx, active);
+    drawNav(moreList, views.filter(({ id }) => !PHONE_TABS.has(id)), state, ctx, active);
+  }
 
   function render() {
     const views = listViews(defaults);
     const view = views.find(({ id }) => id === active);
     const state = ctx.state();
-    drawNav(nav, views, state, ctx, active);
+    drawNavigation(views, state);
     main.setAttribute('aria-label', view.label);
 
     if (active === 'counter' && view.render === defaults[0].render) {
@@ -54,6 +84,7 @@ export function createScreen(ctx, renderSettings) {
   }
 
   function navigate(id) {
+    if (more.open) more.close();
     if (id === active || !listViews(defaults).some((view) => view.id === id)) return;
     active = id;
     render();
@@ -71,7 +102,7 @@ export function createScreen(ctx, renderSettings) {
 }
 
 function drawNav(nav, views, state, ctx, active) {
-  const buttons = new Map([...nav.children].map((button) => [button.dataset.view, button]));
+  const buttons = new Map([...nav.querySelectorAll('button[data-view]')].map((button) => [button.dataset.view, button]));
   for (const [index, view] of views.entries()) {
     const { id, label } = view;
     const button = buttons.get(id) ?? h('button', {

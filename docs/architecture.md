@@ -265,6 +265,12 @@ active; `POST /api/bills/{id}/activate` switches. Both return the full state.
 "payments": [{"mode": "upi", "amount_paise": 15000},
 {"mode": "udhaar", "amount_paise": 4100, "customer_id": 1, "customer_name": "Ramesh Kumar"}]}`.
 
+**Closed cash memo** — a successful checkout returns
+`card = {"type": "bill.closed", "bill_id": 42, "payment": "paid"}`. The ID is
+the saved bill ID. `payment` is `paid` for cash or UPI, `udhaar` for a
+credit-only bill, or `split` for multiple payment modes. A read-back uses its
+own card or text until checkout succeeds.
+
 **Sales by day** (Neev) — `GET /api/sales/summary?days=7` →
 `{"days": [{"date": "2026-11-23", "total_paise": 412000, "bills": 31, "cash_paise": 0, "upi_paise": 0, "udhaar_paise": 0}, ...]}`
 oldest first, one entry per day including zero days.

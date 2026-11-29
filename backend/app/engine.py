@@ -1014,8 +1014,9 @@ class Shop:
             if (not bill or not bill["lines"] or type(total_paise) is not int
                     or sum(line["line_paise"] for line in self.bill_lines(bill)) != total_paise):
                 return self._changed_bill_reply()
-            self.close_bill(bill_id, payments=[dict(_payment(mode, total_paise), ref=ref)])
-        return self._paid_bill_reply(total_paise)
+            payments = [dict(_payment(mode, total_paise), ref=ref)]
+            closed_id = self.close_bill(bill_id, payments=payments)
+        return self._paid_bill_reply(total_paise, bill_closed_card(closed_id, payments))
 
     def _do_checkout_split(self, p: Parse) -> Reply:
         total = self._bill_total()
@@ -1116,7 +1117,8 @@ class Shop:
         if bill["id"] != action.get("open_bill_id", bill["id"]) or total != sum(part["amount_paise"] for part in payments):
             return self._changed_bill_reply()
         cid = self._with_new_customer(action).get("customer_id")
-        self._close_open_bill(session, bill, lines, cid, payments)
+        bill_id = self._close_open_bill(session, bill, lines, cid, payments)
+        card = bill_closed_card(bill_id, payments)
         if action.get("amount_paise"):
             customer = self.customer(cid)
             balance = self.balance(cid)
@@ -1127,8 +1129,8 @@ class Shop:
                 text, say = f"Bill band. {money(action['amount_paise'])} {customer['name']} ke khaate mein.", "बिल बंद।"
             return Reply(f"{text} Ab kul {money(balance)} baaki.",
                          f"{say} {customer['name_hi']} का अब कुल {money_say(balance)} बाकी है।",
-                         highlight={"type": "customer", "id": cid})
-        return self._paid_bill_reply(total)
+                         highlight={"type": "customer", "id": cid}, card=card)
+        return self._paid_bill_reply(total, card)
 
     def _close_open_bill(self, session: dict, bill: dict, lines: list[tuple[dict, float]],
                          cid: int | None, payments: list[dict]) -> int:
@@ -1153,9 +1155,9 @@ class Shop:
         return Reply("Bill badal gaya. Paise phir se batayein.", "बिल बदल गया। पैसे फिर से बताइए।",
                      "warn", status="failed")
 
-    def _paid_bill_reply(self, total: int) -> Reply:
+    def _paid_bill_reply(self, total: int, card: dict) -> Reply:
         return Reply(f"{money(total)} ka bill band.", f"{money_say(total)} का बिल बंद।",
-                     highlight={"type": "today"})
+                     highlight={"type": "today"}, card=card)
 
     def _do_credit_amount(self, p: Parse) -> Reply:
         amount = _positive_paise(p.amount)
@@ -1361,6 +1363,11 @@ class Shop:
     def _do_unknown(self, p: Parse) -> Reply:
         return Reply("Samajh nahi aaya. Aise boliye: 'do kilo aata' ya 'Ramesh ka kitna baaki hai'.",
                      "समझ नहीं आया। ऐसे बोलिए: दो किलो आटा, या रमेश का कितना बाकी है।", "error", status="failed")
+
+
+def bill_closed_card(bill_id: int, payments: list[dict]) -> dict:
+    payment = "split" if len(payments) > 1 else "udhaar" if payments[0]["mode"] == "udhaar" else "paid"
+    return {"type": "bill.closed", "bill_id": bill_id, "payment": payment}
 
 
 def _allows_new_customer(action: dict) -> bool:

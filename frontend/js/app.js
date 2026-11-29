@@ -1,5 +1,5 @@
 import { api, endpoints, post } from './api.js';
-import { renderOpenBills } from './bill.js';
+import { renderOpenBills, showClosedMemo } from './bill.js';
 import './bill-cards.js';
 import { renderCounter } from './counter.js';
 import { clearCustomerDrawer, renderKhata, wireKhata } from './khata.js';
@@ -94,7 +94,6 @@ const els = {
   input: $('#cmd-input'),
   sendBtn: $('#send-btn'),
   chips: $('#chips'),
-  drawer: $('#drawer'),
   toast: $('#shell-toast'),
 };
 
@@ -121,7 +120,7 @@ const shopControls = createShopControls(changeShop, toast);
 const voice = mountVoice({ ...ctx, busy: () => ui.busy, commandField: () => els.input }, {
   speaker,
   language: prefs.get('voice.language', ui.lang),
-  canUseSpace: () => !els.drawer.open && !isPopoverOpen(),
+  canUseSpace: () => !document.querySelector('dialog[open]') && !isPopoverOpen(),
   onListening(listening) {
     els.mic.setAttribute('aria-pressed', String(listening));
     document.body.toggleAttribute('data-listening', listening);
@@ -197,6 +196,8 @@ async function sendCommand(text, { source = 'text', language = voice.language, i
 
 function showCommandResult(result, source, language = voice.language) {
   applyState(result.state, result.reply?.highlight ?? result.highlight);
+  const card = result.reply?.card ?? result.card;
+  if (result.ok && result.status === 'done' && card?.type === 'bill.closed') showClosedMemo(card);
   paintResult(result, source);
   const reply = result.reply;
   const english = speaker.voice?.lang.startsWith('en') || (!speaker.voice && language.startsWith('en'));
@@ -565,6 +566,7 @@ function applyState(state, highlight = null) {
 
   if (shopChanged || newlyLocked) {
     clearCustomerDrawer();
+    showClosedMemo();
     speaker.cancel();
     voice.abort();
     showTranscript('');

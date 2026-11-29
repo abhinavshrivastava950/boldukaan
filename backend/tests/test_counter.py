@@ -31,8 +31,10 @@ def test_bill_by_voice_then_udhaar_after_read_back(shop):
     assert r["state"]["bill"]["total"] == 90 + 65 + 22
     r = say(shop, "Ramesh ke khaate mein daal do")
     assert r["reply"]["tone"] == "ask" and r["state"]["pending"]["kind"] == "confirm"
+    assert r["card"] is None
     assert balance(shop, "Ramesh Kumar") == before  # nothing written before "haan"
     r = say(shop, "haan")
+    assert r["card"]["payment"] == "udhaar"
     assert balance(shop, "Ramesh Kumar") == before + 17700
     assert r["state"]["bill"]["items"] == []
     assert stock(shop, "Aata") == aata_before - 2
@@ -76,7 +78,9 @@ def test_undo_paid_bill_puts_goods_back_on_counter(shop):
     say(shop, "do kilo cheeni aur ek Maggi")
     assert say(shop, "paise mil gaye")["status"] == "asked"
     assert shop.today()["sales_total_paise"] == sales_before
-    say(shop, "haan")
+    paid = say(shop, "haan")
+    bill_id = shop.db.one("SELECT MAX(id) FROM bills WHERE shop_id = 1")[0]
+    assert paid["card"] == {"type": "bill.closed", "bill_id": bill_id, "payment": "paid"}
     assert shop.today()["sales_total_paise"] == sales_before + 10200
     r = say(shop, "galat ho gaya")
     assert shop.today()["sales_total_paise"] == sales_before
