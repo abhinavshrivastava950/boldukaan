@@ -61,10 +61,11 @@ export function mountTour(root, { send, reset, state, reply, dismissReply }) {
   const home = document.createComment('Judge tour position');
   root.before(home);
   const replySheet = reply.parentElement;
+  const replyBody = reply.querySelector('.reply-sheet-body');
 
   function positionTour() {
     const inReply = visible && (view === 'step' || view === 'done') && !replySheet.hidden;
-    if (inReply && root.nextElementSibling !== reply) reply.before(root);
+    if (inReply && root.parentElement !== replyBody) replyBody.prepend(root);
     if (!inReply && root.previousSibling !== home) home.after(root);
   }
 
