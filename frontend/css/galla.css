@@ -1,0 +1,62 @@
+.galla-view,
+.galla-card {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.galla-card {
+  padding: 16px;
+}
+
+.galla-card .card-head {
+  flex-wrap: wrap;
+  margin: 0;
+}
+
+.galla-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.galla-detail {
+  border-top: 1px solid var(--line);
+}
+
+.galla-detail > summary {
+  cursor: pointer;
+  padding: 8px 0;
+  font-weight: 600;
+}
+
+.galla-detail > summary > .num {
+  float: inline-end;
+  margin-inline-start: 8px;
+}
+
+.galla-table-wrap {
+  overflow-x: auto;
+}
+
+.galla-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: start;
+  font-variant-numeric: tabular-nums;
+}
+
+.galla-table :is(th, td) {
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.galla-table th {
+  color: var(--ink-2);
+  font-size: 0.875rem;
+}
+
+.galla-table :is(th, td):last-child {
+  text-align: end;
+  white-space: nowrap;
+}

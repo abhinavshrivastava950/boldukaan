@@ -1,11 +1,17 @@
-import { api, endpoints } from './api.js';
+import { api, endpoints, post } from './api.js';
+import { renderOpenBills } from './bill.js';
+import './bill-cards.js';
 import { renderCounter } from './counter.js';
-import { renderKhata, wireKhata } from './khata.js';
+import { clearCustomerDrawer, renderKhata, wireKhata } from './khata.js';
 import { renderCard } from './registry.js';
 import { createScreen } from './screen.js';
+import { updateSalesChart } from './sales-chart.js';
+import { createShopControls } from './shops.js';
 import { prefs, ui } from './state.js';
 import { $, desktop, errorText, finePointer, h, icon, langOf, replay, safeUrl, scrollBehavior, setLang } from './ui.js';
-import { VoiceInput, Speaker } from '../speech.js';
+import { mountVoice, Speaker } from './voice/index.js';
+import { createOfflineCommands, newRequestId, registerOfflineShell } from './voice/offline.js';
+import { mountSharedCommand } from './voice/share.js';
 import './features/index.js';
 
 // Example phrases, sent exactly as a shopkeeper would say them.
@@ -64,7 +70,6 @@ const TONES = {
 const els = {
   topbar: $('.topbar'),
   shopName: $('#shop-name'),
-  langButtons: [...document.querySelectorAll('[data-lang]')],
   muteBtn: $('#mute-btn'),
   infoBtn: $('#info-btn'),
   infoPop: $('#info-pop'),
@@ -102,25 +107,6 @@ const speaker = new Speaker();
 speaker.muted = prefs.get('muted', '0') === '1';
 speaker.onSpeakingChange = (speaking) => els.reply.toggleAttribute('data-speaking', speaking);
 
-const voice = new VoiceInput({
-  onListening(listening) {
-    els.mic.setAttribute('aria-pressed', String(listening));
-    document.body.toggleAttribute('data-listening', listening);
-    if (listening) clearVoiceNotice();
-    else if (!ui.busy) showTranscript('');
-    updateVoiceStatus();
-  },
-  onTranscript: (text) => showTranscript(text, 'interim'),
-  onFinal(text) {
-    showTranscript(text, 'final');
-    ctx.send(text, { source: 'voice' });
-  },
-  onError: (code) => showVoiceNotice(VOICE_ERRORS[code] ?? VOICE_ERRORS.default),
-});
-voice.lang = ui.lang;
-
-const canListen = () => voice.supported && window.isSecureContext;
-
 export const ctx = {
   send: sendCommand,
   api,
@@ -130,14 +116,44 @@ export const ctx = {
   state: () => ui.state,
 };
 const screen = createScreen(ctx, renderSettings);
+const shopControls = createShopControls(changeShop, toast);
+const voice = mountVoice({ ...ctx, busy: () => ui.busy, commandField: () => els.input }, {
+  speaker,
+  language: prefs.get('voice.language', ui.lang),
+  canUseSpace: () => !els.drawer.open && !isPopoverOpen(),
+  onListening(listening) {
+    els.mic.setAttribute('aria-pressed', String(listening));
+    document.body.toggleAttribute('data-listening', listening);
+    if (listening) clearVoiceNotice();
+    else if (!ui.busy) showTranscript('');
+    updateVoiceStatus();
+  },
+  onTranscript: showTranscript,
+  onError: (code) => showVoiceNotice(VOICE_ERRORS[code] ?? VOICE_ERRORS.default),
+});
+const voiceRoot = $('#voice-root');
+const offline = createOfflineCommands({
+  root: voiceRoot,
+  prefs,
+  busy: () => ui.busy,
+  async refreshState() {
+    const state = await endpoints.state();
+    if (!ui.busy) {
+      applyState(state);
+      if (state.pending) paintWelcome();
+    }
+    return state;
+  },
+  replay: ({ text, ...options }) => sendCommand(text, { ...options, replay: true }),
+});
 
 /** Send one command and redraw from the reply. Resolves true on success. */
-async function sendCommand(text, { source = 'text', language = ui.lang, id } = {}) {
+async function sendCommand(text, { source = 'text', language = voice.language, id, replay = false } = {}) {
   const phrase = text.trim();
   if (!phrase || ui.busy) return false;
 
   speaker.cancel();
-  if (source !== 'voice') voice.abort();
+  if (source !== 'voice') voice.pause();
   if (phrase.length > MAX_COMMAND_CHARS) {
     paintTooLong(phrase);
     return false;
@@ -145,24 +161,55 @@ async function sendCommand(text, { source = 'text', language = ui.lang, id } = {
   setBusy(true);
   // Show "thinking" only if the server takes a moment, so quick replies don't flicker.
   thinkingTimer = setTimeout(() => paintThinking(phrase), 180);
+  const command = { text: phrase, source, language, id: id ?? newRequestId() };
+  const transmit = () => endpoints.command(phrase, command);
 
   try {
-    const result = await endpoints.command(phrase, { source, language, id });
+    if (!replay && offline.canQueue(source) && !navigator.onLine) return await saveOffline(command);
+    let result;
+    try {
+      result = replay ? await transmit() : await offline.send(transmit);
+    } catch (error) {
+      if (!replay && offline.canQueue(source) && error instanceof TypeError && !error.status) {
+        return await saveOffline(command);
+      }
+      throw error;
+    }
     clearTimeout(thinkingTimer);
     applyState(result.state, result.reply?.highlight ?? result.highlight);
-    paintResult(result);
-    speaker.speak(result.reply?.say || result.reply?.text);
-    return true;
+    paintResult(result, source);
+    const reply = result.reply;
+    const english = speaker.voice?.lang.startsWith('en') || (!speaker.voice && language.startsWith('en'));
+    speaker.speak(english ? reply?.text : (reply?.say || reply?.text));
+    return replay ? result : true;
   } catch (error) {
     clearTimeout(thinkingTimer);
+    if (replay) throw error;
     // 422 means the server could not take this text as a command (in practice: too long).
     if (error.status === 422) paintTooLong(phrase);
     else paintReply({ tone: 'error', heard: phrase, text: `Server se jawab nahi aaya. ${errorText(error)}` });
     return false;
   } finally {
     setBusy(false);
+    voice.onIdle();
+    if (!replay) void offline.run();
     showTranscript('');
     revealReply();
+  }
+}
+
+async function saveOffline(command) {
+  clearTimeout(thinkingTimer);
+  try {
+    await offline.add(command);
+    paintReply({
+      tone: 'warn', heard: command.text, source: command.source,
+      text: 'Saved on this device. BolDukaan will send it when the shop reconnects.',
+    });
+    return true;
+  } catch (error) {
+    paintReply({ tone: 'error', heard: command.text, text: `Could not save this command. ${errorText(error)}` });
+    return false;
   }
 }
 
@@ -177,17 +224,88 @@ function setBusy(busy) {
   document.body.toggleAttribute('data-busy', busy);
   els.reply.setAttribute('aria-busy', String(busy));
   els.sendBtn.setAttribute('aria-disabled', String(busy));
+  $('#open-bills').setAttribute('aria-busy', String(busy));
   updateVoiceStatus();
+}
+
+async function changeBill(path) {
+  if (ui.busy) return;
+  speaker.cancel();
+  voice.abort();
+  setBusy(true);
+  try {
+    applyState(await post(path));
+    paintWelcome();
+  } catch (error) {
+    toast(`Bill nahi badla. ${errorText(error)}`, 'error');
+  } finally {
+    setBusy(false);
+  }
+}
+
+function selectBill(id) {
+  changeBill(`/api/bills/${encodeURIComponent(id)}/activate`);
+}
+
+function createBill() {
+  changeBill('/api/bills');
+}
+
+async function changeShop(path, body, failureMessage) {
+  if (ui.busy) return false;
+  speaker.cancel();
+  voice.abort();
+  setBusy(true);
+  let reload = false;
+  try {
+    let saved = false;
+    try {
+      const result = await post(path, body);
+      saved = result?.ok !== false;
+    } catch (error) {
+      if (error.status && error.status < 500) {
+        toast(failureMessage, 'error');
+        return false;
+      }
+      // A lost response can still have changed the current shop or lock.
+    }
+
+    try {
+      const state = await endpoints.state();
+      if (!state?.shop) throw new Error('Missing shop state');
+      applyState(state);
+      paintWelcome();
+    } catch {
+      reload = true;
+      window.location.reload();
+      return false;
+    }
+
+    if (path === '/api/shops' || path.endsWith('/select')) {
+      shopControls.refresh();
+      screen.navigate('counter');
+    }
+    if (!saved) toast(failureMessage, 'error');
+    return saved;
+  } finally {
+    if (!reload) setBusy(false);
+  }
 }
 
 async function loadEverything() {
   const [state, config] = await Promise.allSettled([endpoints.state(), endpoints.config()]);
-  if (config.status === 'fulfilled') ui.config = config.value;
+  if (config.status === 'fulfilled') {
+    ui.config = config.value;
+    voice.setLanguages(ui.config.languages);
+  }
 
   if (state.status === 'fulfilled') {
     ui.state = null; // a first paint: nothing flashes as "new"
     applyState(state.value);
     paintWelcome();
+    shopControls.refresh();
+  } else if (!navigator.onLine) {
+    paintReply({ tone: 'warn', text: 'Offline. Type or dictate into the command field to save a command for later.' });
   } else {
     paintReply({
       tone: 'error',
@@ -199,7 +317,7 @@ async function loadEverything() {
 }
 
 async function resetDemo() {
-  if (ui.busy) return;
+  if (ui.busy || !canResetDemo(ui.state?.shop)) return;
   const ok = window.confirm('Reset the demo? Bills, udhaar and activity go back to the starting data.');
   if (!ok) return;
 
@@ -224,7 +342,7 @@ async function resetDemo() {
 /* ------------------------------------------------------------------ */
 
 /** Draw the reply area: what was heard, the answer, and any buttons. */
-function paintReply({ tone = 'idle', heard = '', text = '', intent = '', confidence = null, buttons = [], choose = false, link = null, card = null }) {
+function paintReply({ tone = 'idle', heard = '', text = '', intent = '', confidence = null, buttons = [], choose = false, link = null, card = null, source }) {
   const { reply } = els;
   reply.dataset.tone = TONES[tone] ? tone : 'ok';
 
@@ -249,6 +367,7 @@ function paintReply({ tone = 'idle', heard = '', text = '', intent = '', confide
   els.replyCard.hidden = !hasCard;
 
   const meta = [];
+  if (source === 'flow') meta.push(h('span', { class: 'pill voice-flow-chip' }, 'Wispr Flow dictation'));
   if (intent) meta.push(h('code', { class: 'intent', title: 'What BolDukaan understood' }, intent));
   if (intent && typeof confidence === 'number') meta.push(confidenceMeter(confidence));
   els.replyMeta.replaceChildren(...meta);
@@ -267,9 +386,10 @@ function paintReply({ tone = 'idle', heard = '', text = '', intent = '', confide
   replay(reply, 'is-fresh');
 }
 
-function paintResult(result) {
+function paintResult(result, source) {
   const pending = ui.state?.pending;
   paintReply({
+    source,
     tone: result.reply?.tone ?? (result.ok ? 'ok' : 'error'),
     heard: result.heard,
     text: result.reply?.text ?? '',
@@ -279,7 +399,7 @@ function paintResult(result) {
     buttons: mergeButtons(result.reply?.actions ?? result.actions, pending?.options),
     choose: pending?.kind === 'choose',
     link: result.reply?.link ?? result.link,
-    card: result.reply?.card,
+    card: result.reply?.card ?? result.card,
   });
 }
 
@@ -289,7 +409,7 @@ function paintThinking(phrase) {
 }
 
 function paintWelcome() {
-  const pending = ui.state?.pending;
+  const pending = ui.state?.shop?.locked ? null : ui.state?.pending;
   if (pending) {
     paintReply({
       tone: 'ask',
@@ -354,24 +474,6 @@ function revealReply() {
   if (away) els.console.scrollIntoView({ block: 'start', behavior: scrollBehavior() });
 }
 
-function startListening() {
-  if (!canListen()) {
-    showVoiceNotice(voice.supported ? STATUS.insecure : STATUS.noVoice);
-    els.input.focus();
-    return;
-  }
-  if (ui.busy || voice.active) return;
-  speaker.cancel(); // never listen to our own voice
-  showTranscript('');
-  voice.lang = ui.lang;
-  voice.start();
-}
-
-function toggleListening() {
-  if (voice.active) voice.stop();
-  else startListening();
-}
-
 function showTranscript(text, state = 'final') {
   els.transcript.textContent = text;
   els.transcript.dataset.state = state;
@@ -408,15 +510,6 @@ function clearVoiceNotice() {
   noticeTimer = 0;
 }
 
-function setLanguage(lang) {
-  ui.lang = lang;
-  prefs.set('lang', lang);
-  for (const button of els.langButtons) {
-    button.setAttribute('aria-pressed', String(button.dataset.lang === lang));
-  }
-  voice.abort(); // the next tap listens in the new language
-}
-
 function setMuted(muted) {
   speaker.muted = muted;
   if (muted) speaker.cancel();
@@ -429,13 +522,28 @@ function setMuted(muted) {
 
 function applyState(state, highlight = null) {
   if (!state) return;
-  const firstPaint = !ui.state;
+  const previous = ui.state;
+  const shopChanged = Boolean(previous) && state.shop?.id !== previous.shop?.id;
+  const newlyLocked = state.shop?.locked && !previous?.shop?.locked;
+  const firstPaint = !previous || shopChanged;
   ui.state = state;
+  offline.rememberShop(state);
 
+  if (shopChanged || newlyLocked) {
+    clearCustomerDrawer();
+    speaker.cancel();
+    voice.abort();
+    showTranscript('');
+    paintWelcome();
+  }
+  if (shopChanged) els.input.value = '';
   renderShop(state.shop);
+  shopControls.sync(state.shop);
+  renderOpenBills(state.bills, selectBill, createBill);
   renderCounter(state, highlight, firstPaint);
-  renderKhata(state.khata, highlight?.type === 'customer' ? highlight.id : null, ctx);
+  renderKhata(state.khata, highlight?.type === 'customer' ? highlight.id : null, ctx, firstPaint);
   screen.render();
+  updateSalesChart(state.shop?.id);
   updateVoiceStatus();
 }
 
@@ -443,6 +551,11 @@ function renderShop(shop) {
   if (!shop?.name) return;
   els.shopName.textContent = shop.name;
   document.title = `BolDukaan · ${shop.name}`;
+  for (const reset of document.querySelectorAll('[data-demo-reset]')) reset.hidden = !canResetDemo(shop);
+}
+
+function canResetDemo(shop) {
+  return !shop?.locked && (shop?.is_demo ?? (shop?.id == null || String(shop.id) === '1'));
 }
 
 const popoverSupported = Object.prototype.hasOwnProperty.call(HTMLElement.prototype, 'popover');
@@ -460,14 +573,14 @@ function renderConfig(target = els.configList) {
   const config = ui.config;
   const rows = [];
   if (config) {
-    rows.push(['Shop', config.shop_name]);
+    rows.push(['Shop', ui.state?.shop?.name ?? config.shop_name]);
     rows.push(['Speech', config.speech?.browser ? 'browser (free)' : 'off']);
     rows.push(['AI fallback', config.ai_fallback_key_set ? 'on' : 'not set — built-in parser']);
   } else {
     rows.push(['Server', 'not reachable']);
   }
   rows.push(['Mic here', !voice.supported ? 'not in this browser' : window.isSecureContext ? 'ready' : 'needs localhost or https']);
-  rows.push(['Hindi voice', speaker.supported ? speaker.voiceName ?? 'browser default' : 'not available']);
+  rows.push(['Speech voice', speaker.supported ? speaker.voiceName ?? 'browser default' : 'not available']);
   if (config?.version) rows.push(['Version', config.version]);
 
   target.replaceChildren(...rows.flatMap(([term, value]) => [h('dt', {}, term), h('dd', {}, value)]));
@@ -479,10 +592,12 @@ function renderSettings() {
       h('header', { class: 'card-head' }, h('h1', { class: 'card-title', id: 'settings-title' }, 'Settings')),
       h('dl', { class: 'config' }),
       h('p', { class: 'pop-note' }, 'Hold ', h('kbd', {}, 'Space'), ' to talk whenever you are not typing.'),
-      h('button', { type: 'button', class: 'btn btn--danger', onclick: resetDemo }, 'Reset demo'),
+      h('button', { type: 'button', class: 'btn btn--danger', 'data-demo-reset': true, onclick: resetDemo }, 'Reset demo'),
+      shopControls.settings,
     );
   }
   renderConfig(settingsCard.querySelector('.config'));
+  settingsCard.querySelector('[data-demo-reset]').hidden = !canResetDemo(ui.state?.shop);
   return settingsCard;
 }
 
@@ -497,16 +612,6 @@ function toast(text, tone = 'ok') {
 /* Wiring                                                             */
 /* ------------------------------------------------------------------ */
 
-const HOLD_MS = 350; // holding Space longer than this means push-to-talk
-let spaceDownAt = 0;
-
-/** Space talks unless the user is typing or a panel is open. */
-function isSpaceToTalk(event) {
-  if (event.code !== 'Space' || event.ctrlKey || event.metaKey || event.altKey) return false;
-  if (event.target.closest?.('input, textarea, select, button, a, [contenteditable], [role="button"]')) return false;
-  return !els.drawer.open && !isPopoverOpen();
-}
-
 function wire() {
   els.chips.replaceChildren(
     ...EXAMPLES.map((phrase) =>
@@ -518,43 +623,14 @@ function wire() {
     event.preventDefault();
     const text = els.input.value.trim();
     if (!text || ui.busy) return;
-    els.input.value = '';
-    const sent = await ctx.send(text, { source: 'text' });
-    if (!sent && !els.input.value) els.input.value = text; // keep it for a retry
-  });
-
-  if (!canListen()) els.mic.setAttribute('aria-disabled', 'true');
-  els.mic.addEventListener('click', toggleListening);
-
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && voice.active) {
-      voice.abort();
-      return;
+    const sent = await ctx.send(text, { source: voice.sourceFor(els.input) });
+    if (sent && els.input.value.trim() === text) {
+      els.input.value = '';
+      voice.clearDraft(els.input);
     }
-    if (!isSpaceToTalk(event)) return;
-    event.preventDefault(); // Keep the page from scrolling during push-to-talk.
-    if (event.repeat) return;
-    if (voice.active) {
-      voice.stop(); // a second press ends the phrase
-      spaceDownAt = 0;
-      return;
-    }
-    spaceDownAt = performance.now();
-    startListening();
   });
 
-  document.addEventListener('keyup', (event) => {
-    if (!isSpaceToTalk(event)) return;
-    event.preventDefault();
-    // Held down: letting go ends the phrase. A quick tap keeps listening until a pause.
-    if (spaceDownAt && performance.now() - spaceDownAt >= HOLD_MS) voice.stop();
-    spaceDownAt = 0;
-  });
-
-  for (const button of els.langButtons) {
-    button.addEventListener('click', () => setLanguage(button.dataset.lang));
-  }
-  setLanguage(ui.lang);
+  els.mic.addEventListener('click', voice.toggle);
 
   els.muteBtn.addEventListener('click', () => setMuted(!speaker.muted));
   setMuted(speaker.muted);
@@ -586,7 +662,10 @@ function wire() {
     try {
       const previous = ui.state;
       const state = await endpoints.state();
-      if (!ui.busy && ui.state === previous) applyState(state);
+      if (!ui.busy && ui.state === previous) {
+        applyState(state);
+        shopControls.refresh();
+      }
     } catch {
       /* keep what is on screen */
     }
@@ -599,4 +678,6 @@ wire();
 screen.render();
 paintWelcome();
 updateVoiceStatus();
-loadEverything();
+mountSharedCommand(voiceRoot, ctx.send);
+loadEverything().then(offline.run);
+void registerOfflineShell();

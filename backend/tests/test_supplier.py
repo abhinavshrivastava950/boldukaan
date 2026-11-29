@@ -89,6 +89,26 @@ def test_retry_and_double_resolution(ctx):
         supplier.save_resolution(ctx, "again", issue_id, "refund", qty=1, amount_paise=9600)
 
 
+@pytest.mark.parametrize("contact, recipient", [
+    ("+1 (202) 555-0142", "/12025550142"),
+    ("Office: +1 (202) 555-0142", "/"),
+    ("+1 (202) 555-0142 ext 9", "/"),
+    ("+1 (202) 555-0142 / alternate", "/"),
+    (None, "/"),
+])
+def test_whatsapp_draft_formats_only_unambiguous_contacts_and_encodes_text(ctx, contact, recipient):
+    event, _ = report(ctx, reference='DEMO & Sons "432"')
+    issue = supplier.get_issue(ctx, event["issue_id"])
+    ctx.db.run("UPDATE suppliers SET phone = ? WHERE shop_id = ? AND id = ?",
+               (contact, ctx.shop_id, issue["supplier_id"]))
+
+    url = urlsplit(supplier.follow_up(ctx, [issue])["url"])
+    assert (url.scheme, url.netloc, url.path) == ("https", "wa.me", recipient)
+    query = parse_qs(url.query)
+    assert set(query) == {"text"}
+    assert 'DEMO & Sons "432"' in query["text"][0]
+
+
 def test_ambiguous_name_and_shop_scope(ctx):
     event, _ = report(ctx)
     report(ctx, "second", supplier_name="Sharma Wholesale")
@@ -209,6 +229,13 @@ def test_empty_shop_read_back_before_write_then_replace_close_and_undo(ctx, monk
     draft = shop.handle("Sharma ko message bhejo")
     message = parse_qs(urlsplit(draft["link"]["url"]).query)["text"][0]
     assert f"2 packet baaki (ref: 432), {issue['promised_by']} tak" in message
+    assert events[-1] == ("supplier_followed_up", {
+        "issue_id": issue["id"], "supplier_id": issue["supplier_id"], "channel": "whatsapp",
+    })
+    button = f"supplier follow up {issue['supplier_id']}"
+    assert shop.handle(button, source="button")["link"] == draft["link"]
+    other = Shop(ctx.db)
+    assert other.handle(button, source="button")["status"] == "failed"
 
     shop.handle("Sharma ne ek packet de diya")
     assert shop.handle("haan")["card"]["issue"]["pending_qty"] == 1
@@ -234,6 +261,23 @@ def test_empty_product_catalog_asks_for_unit_and_accepts_free_text(ctx):
     assert preview["item"] == "Surf"
     assert preview["product_id"] is None
     assert shop.handle("haan")["card"]["issue"]["pending_qty"] == 2
+
+
+def test_whatsapp_draft_records_score_only_for_open_issues_and_replays_once(ctx):
+    shop = Shop(ctx.db)
+    first, _ = report(ctx)
+    second, _ = report(ctx, "second", reference="433")
+    closed, _ = report(ctx, "closed", reference="434")
+    supplier.save_resolution(ctx, "close", closed["issue_id"], "close")
+
+    assert shop.handle("Sharma se kya lena baaki hai?")["link"] is None
+    assert shop.state()["features"]["score"]["today_points"] == 0
+    draft = shop.handle("Sharma ko message bhejo", request_id="draft")
+    assert {issue["id"] for issue in draft["card"]["issues"]} == {first["issue_id"], second["issue_id"]}
+    assert draft["state"]["features"]["score"]["today_points"] == 20
+    assert shop.handle("Sharma ko message bhejo", request_id="draft") == draft
+    rows = ctx.db.q("SELECT kind FROM score_events WHERE shop_id = ?", (ctx.shop_id,))
+    assert [row["kind"] for row in rows] == ["supplier_followed_up"] * 2
 
 
 def test_confirm_rolls_back_report_and_supplier_if_an_event_receiver_fails(ctx, monkeypatch):

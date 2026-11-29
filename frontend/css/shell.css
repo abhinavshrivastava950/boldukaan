@@ -116,6 +116,184 @@
   min-width: 0;
 }
 
+.open-bills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block: 0 14px;
+}
+
+.bill-tab {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+  min-height: 44px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.bill-tab[aria-pressed="true"] {
+  border-color: var(--red);
+  background: var(--red-soft);
+  color: var(--red-deep);
+}
+
+.bill-tab span,
+.bill-feedback {
+  font-size: 0.82rem;
+}
+
+.bill-feedback:not(:empty) {
+  margin-block-end: 8px;
+  color: var(--ink-2);
+}
+
+.bill-row.is-corrected {
+  outline: 1px solid var(--line-2);
+  outline-offset: -1px;
+}
+
+#bill-total {
+  font-size: clamp(2rem, 6vw, 3.5rem);
+}
+
+.customer-display-link {
+  margin-block-start: 10px;
+}
+
+.payment-card {
+  display: grid;
+  gap: 8px;
+}
+
+.payment-breakdown > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding-block: 6px;
+}
+
+.payment-breakdown dt span {
+  display: block;
+}
+
+.payment-total {
+  border-top: 1px solid var(--line-2);
+  font-weight: 700;
+}
+
+.sales-chart {
+  margin-block-start: 16px;
+}
+
+.sales-chart h3 {
+  margin-block-end: 8px;
+  font-size: 0.9rem;
+}
+
+.sales-chart-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  text-align: center;
+  font-size: 0.7rem;
+}
+
+.sales-chart-day {
+  display: grid;
+  grid-template-rows: 1fr auto auto;
+  align-items: end;
+  gap: 4px;
+}
+
+.sales-chart-amount {
+  overflow-wrap: anywhere;
+}
+
+.sales-chart-track {
+  display: flex;
+  align-items: end;
+  justify-content: center;
+  height: 64px;
+  border-bottom: 1px solid var(--line-2);
+}
+
+.sales-chart-track > span {
+  border-radius: 4px 4px 0 0;
+  width: min(70%, 30px);
+  height: var(--bar-height);
+  background: var(--red);
+}
+
+.customer-display {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+  align-items: start;
+  gap: 16px;
+  max-width: 980px;
+  margin-inline: auto;
+  padding: 16px;
+}
+
+.customer-payment {
+  text-align: center;
+}
+
+.upi-qr img {
+  display: block;
+  width: min(100%, 240px);
+  height: auto;
+  margin: 10px auto;
+}
+
+.shop-picker {
+  width: fit-content;
+  max-width: 100%;
+  min-height: 26px;
+  padding: 2px 4px;
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+  background: var(--card);
+  color: var(--ink);
+}
+
+.shop-settings {
+  margin-block-start: 18px;
+  padding-block-start: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.shop-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+  margin-block: 8px;
+}
+
+.shop-form label {
+  display: grid;
+  gap: 4px;
+  max-width: 100%;
+  font-size: 0.88rem;
+}
+
+.shop-form input {
+  width: 13rem;
+  max-width: 100%;
+  min-height: 42px;
+  padding-inline: 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 5px;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.shop-form-status:not(:empty) {
+  color: var(--red-deep);
+}
+
 #voice-root:empty {
   display: none;
 }

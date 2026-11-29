@@ -1,4 +1,4 @@
-"""Parse incoming UPI reports without recording a payment."""
+"""Parse, confirm and reconcile shop UPI payments."""
 
 from __future__ import annotations
 
@@ -8,16 +8,17 @@ import csv
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 from difflib import SequenceMatcher
-from io import StringIO
+from io import BytesIO, StringIO
 import hashlib
 import os
 import re
 from secrets import compare_digest
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 from unicodedata import category
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi import APIRouter, Header, HTTPException, Query, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 import segno
 
@@ -33,6 +34,7 @@ if TYPE_CHECKING:
 
 
 _VPA = r"[a-z0-9][a-z0-9._-]{1,127}@[a-z0-9][a-z0-9.-]{0,62}[a-z0-9]"
+_DEMO_VPA = "guptastore@upi"
 _AMOUNT = r"(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,2}(?:,[0-9]{2})+,[0-9]{3})(?:\.[0-9]{1,2})?"
 _CURRENCY = r"(?:₹|\b(?:rs\.?|inr)\s*:?\s*)"
 _MONEY = re.compile(rf"{_CURRENCY}\s*({_AMOUNT})(?![\d,]|\.\d)", re.I)
@@ -334,7 +336,7 @@ def reconcile_statement(
 
 def shop_payment_details(ctx: Ctx) -> dict:
     return dict(ctx.db.one(
-        "SELECT name, slug, upi_id, upi_name FROM shops WHERE id = ?", (ctx.shop_id,),
+        "SELECT name, slug, upi_id, upi_name, is_demo FROM shops WHERE id = ?", (ctx.shop_id,),
     ))
 
 
@@ -342,10 +344,22 @@ def qr_image(value: str) -> str:
     return segno.make_qr(value, error="M").svg_data_uri(scale=4, light="white", dark="black")
 
 
-def _bill_snapshot(ctx: Ctx) -> dict:
-    bill = ctx.shop._bill()
-    return {"id": bill.get("id", "active"), "customer_id": bill.get("customer_id"),
-            "lines": ctx.shop.bill_lines(), "total_paise": ctx.shop._bill_total()}
+def qr_svg(value: str) -> Response:
+    svg = BytesIO()
+    segno.make_qr(value, error="M").save(svg, kind="svg", scale=4, light="white", dark="black")
+    return Response(svg.getvalue(), media_type="image/svg+xml", headers={"Cache-Control": "no-store"})
+
+
+def _bill_snapshot(ctx: Ctx, bill_id: str | None = None) -> dict | None:
+    session = ctx.shop._session()
+    bill = session["bills"].get(bill_id or session["active"])
+    return _snapshot(ctx, bill) if bill is not None else None
+
+
+def _snapshot(ctx: Ctx, bill: dict) -> dict:
+    lines = ctx.shop.bill_lines(bill)
+    return {"id": bill["id"], "label": bill["label"], "customer_id": bill["customer_id"],
+            "lines": lines, "total_paise": sum(line["line_paise"] for line in lines)}
 
 
 def _inbox_entry(ctx: Ctx, inbox_id: int) -> dict | None:
@@ -373,7 +387,7 @@ def _book_entries(ctx: Ctx) -> list[StatementEntry]:
         " WHERE p.shop_id = ? AND p.mode = 'upi' AND b.status = 'closed' ORDER BY p.id", args,
     )
     ledger_rows = ctx.db.q(
-        "SELECT l.id, l.amount_paise, l.created_at, i.reference FROM ledger l"
+        "SELECT l.id, l.amount_paise, l.created_at, COALESCE(l.ref, i.reference) AS reference FROM ledger l"
         " LEFT JOIN upi_inbox_matches m ON m.shop_id = l.shop_id AND m.ledger_id = l.id"
         " LEFT JOIN upi_inbox i ON i.shop_id = m.shop_id AND i.id = m.inbox_id"
         " WHERE l.shop_id = ? AND l.type = 'payment' AND l.reversed = 0 AND l.pay_mode = 'upi' ORDER BY l.id", args,
@@ -407,6 +421,18 @@ class _StatementBody(BaseModel):
 _router = APIRouter()
 
 
+@_router.get("/qr.svg", response_class=Response)
+def _qr_svg(request: Request, amount_paise: int = Query(gt=0, le=2**63 - 1), note: str = Query("Bill", max_length=100)):
+    ctx = request.app.state.shop.ctx
+    with ctx.db.lock:
+        settings = shop_payment_details(ctx)
+    vpa = normalize_vpa(settings["upi_id"] or "")
+    if not vpa:
+        return JSONResponse({"error": "upi id not set"}, status_code=404)
+    uri = upi_pay_url(vpa, settings["upi_name"] or settings["name"], amount_paise, note)
+    return qr_svg(uri)
+
+
 @_router.post("/inbox")
 def _post_inbox(request: Request, body: _InboxBody, idempotency_key: str | None = Header(None, max_length=64)):
     shop = request.app.state.shop
@@ -417,16 +443,28 @@ def _post_inbox(request: Request, body: _InboxBody, idempotency_key: str | None 
 
 
 @_router.post("/statement")
-def _post_statement(request: Request, body: _StatementBody):
-    try:
-        entries = parse_statement_csv(body.csv)
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
+def _post_statement(request: Request, body: _StatementBody,
+                    idempotency_key: Annotated[str | None, Header(max_length=64)] = None):
     ctx = request.app.state.shop.ctx
-    digest = hashlib.sha256(body.csv.encode("utf-8")).hexdigest()
     with ctx.db.lock, ctx.db.transaction():
+        if idempotency_key is not None:
+            prior = ctx.db.one(
+                "SELECT s.csv FROM upi_statement_requests r"
+                " JOIN upi_statements s ON s.shop_id = r.shop_id AND s.digest = r.digest"
+                " WHERE r.shop_id = ? AND r.request_key = ?", (ctx.shop_id, idempotency_key),
+            )
+            if prior is not None:
+                return _reconciliation_card(ctx, parse_statement_csv(prior["csv"]))
+        try:
+            entries = parse_statement_csv(body.csv)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        digest = hashlib.sha256(body.csv.encode("utf-8")).hexdigest()
         ctx.db.run("INSERT INTO upi_statements (shop_id, digest, csv, created_at) VALUES (?, ?, ?, ?)"
                    " ON CONFLICT (shop_id, digest) DO NOTHING", (ctx.shop_id, digest, body.csv, iso(ctx.now())))
+        if idempotency_key is not None:
+            ctx.db.run("INSERT INTO upi_statement_requests (shop_id, request_key, digest) VALUES (?, ?, ?)",
+                       (ctx.shop_id, idempotency_key, digest))
         return _reconciliation_card(ctx, entries)
 
 
@@ -477,6 +515,13 @@ class UpiFeature(Feature):
         created_at TEXT NOT NULL,
         UNIQUE (shop_id, digest)
     );
+    CREATE TABLE IF NOT EXISTS upi_statement_requests (
+        shop_id INTEGER NOT NULL REFERENCES shops(id),
+        request_key TEXT NOT NULL,
+        digest TEXT NOT NULL,
+        PRIMARY KEY (shop_id, request_key),
+        FOREIGN KEY (shop_id, digest) REFERENCES upi_statements(shop_id, digest)
+    );
     """
 
     def detect(self, u: Utterance) -> Parse | None:
@@ -496,6 +541,11 @@ class UpiFeature(Feature):
             op = "inbox"
             if match[1]:
                 extra["inbox_id"] = int(match[1])
+        elif message := re.match(r"upi message\s+", u.text, re.I):
+            payment = parse_incoming_payment(u.text[message.end():])
+            op = "incoming" if payment else "unreadable"
+            if payment:
+                extra["payment"] = asdict(payment)
         elif payment := parse_incoming_payment(u.text):
             op, extra["payment"] = "incoming", asdict(payment)
         return Parse(f"upi.{op}", 1, u.text, extra=extra) if op else None
@@ -514,19 +564,25 @@ class UpiFeature(Feature):
         if op == "qr":
             bill = _bill_snapshot(ctx)
             settings = shop_payment_details(ctx)
-            if not bill["total_paise"]:
+            if not bill or not bill["total_paise"]:
                 return self._empty_bill()
-            if not settings["upi_id"]:
+            vpa = normalize_vpa(settings["upi_id"] or "")
+            if not vpa:
                 return Reply("Pehle apni UPI ID batayiye.", "पहले अपनी यूपीआई आईडी बताइए।", "warn", status="failed")
             total = bill["total_paise"]
-            uri = upi_pay_url(settings["upi_id"], settings["upi_name"] or settings["name"], total, "Bill")
+            note = f"Bill {bill['id']}"
+            uri = upi_pay_url(vpa, settings["upi_name"] or settings["name"], total, note)
+            params = urlencode({"amount_paise": total, "note": note})
             return Reply(f"{money(total)} ka UPI QR.", f"{money_say(total)} का यूपीआई क्यूआर।",
-                         card={"type": "upi.qr", "url": uri, "qr": qr_image(uri), "amount_paise": total},
+                         card={"type": "upi.qr", "upi_url": uri, "svg_url": f"/api/upi/qr.svg?{params}",
+                               "amount_paise": total, "demo": bool(settings["is_demo"] and vpa == _DEMO_VPA)},
                          actions=[{"label": "UPI se aa gaye", "send": "UPI se aa gaye"}])
         if op == "paid":
             return self._confirm_bill(ctx)
         if op == "incoming":
             return self._receive(ctx, p.extra["payment"])
+        if op == "unreadable":
+            return Reply("UPI mein aaye paise ka message daliye.", "यूपीआई में आए पैसे का मैसेज डालिए।", "warn", status="failed")
         if op == "inbox":
             if "inbox_id" in p.extra:
                 entry = _inbox_entry(ctx, p.extra["inbox_id"])
@@ -550,22 +606,29 @@ class UpiFeature(Feature):
 
         return Reply("Bill khali hai. Pehle saamaan boliye.", "बिल खाली है। पहले सामान बोलिए।", "warn", status="failed")
 
-    def _confirm_bill(self, ctx: Ctx, inbox_id: int | None = None) -> Reply:
-        bill = _bill_snapshot(ctx)
-        total = bill["total_paise"]
-        if not total:
+    def _confirm_bill(self, ctx: Ctx, inbox_id: int | None = None, bill_id: str | None = None) -> Reply:
+        bill = _bill_snapshot(ctx, bill_id)
+        if not bill or not bill["total_paise"]:
             return self._empty_bill()
+        total, label = bill["total_paise"], bill["label"]
+        label_hi = ctx.shop.customer(bill["customer_id"])["name_hi"] if bill["customer_id"] else f"बिल {bill['id'][1:]}"
         return ctx.shop.confirm({"feature": self.name, "op": "bill", "bill": bill, "inbox_id": inbox_id},
-                                f"{money(total)} UPI se aaye. Bill band karun?",
-                                f"{money_say(total)} यूपीआई से आए। बिल बंद करूँ?")
+                                f"{money(total)} UPI se aaye. {label} band karun?",
+                                f"{money_say(total)} यूपीआई से आए। {label_hi} बंद करूँ?")
 
     def _receive(self, ctx: Ctx, payment: dict) -> Reply:
         from ..engine import Reply
 
         args = (ctx.shop_id, payment["reference"])
-        if payment["reference"] and (ctx.db.one("SELECT id FROM upi_inbox WHERE shop_id = ? AND reference = ?", args)
-                                     or ctx.db.one("SELECT id FROM bill_payments WHERE shop_id = ? AND UPPER(ref) = ?", args)):
-            return Reply("Yeh UPI message pehle aa chuka hai.", "यह यूपीआई मैसेज पहले आ चुका है।")
+        if payment["reference"]:
+            prior = ctx.db.one("SELECT * FROM upi_inbox WHERE shop_id = ? AND reference = ?", args)
+            if prior is not None:
+                if prior["amount_paise"] != payment["amount_paise"]:
+                    return Reply("Ek hi UPI reference ki do rakam mili. Message phir dekhiye.",
+                                 "एक ही यूपीआई रेफरेंस की दो रकम मिलीं। मैसेज फिर देखिए।", "warn", status="failed")
+                return self._offer_match(ctx, dict(prior))
+            if ctx.db.one("SELECT id FROM bill_payments WHERE shop_id = ? AND UPPER(ref) = ?", args):
+                return Reply("Yeh UPI message pehle aa chuka hai.", "यह यूपीआई मैसेज पहले आ चुका है।")
         inbox_id = ctx.db.run("INSERT INTO upi_inbox (shop_id, amount_paise, payer, vpa, reference, created_at)"
                               " VALUES (?, ?, ?, ?, ?, ?)",
                               (ctx.shop_id, payment["amount_paise"], payment["payer"], payment["vpa"],
@@ -578,18 +641,22 @@ class UpiFeature(Feature):
         inbox_id, amount = entry["id"], entry["amount_paise"]
         if _completed_inbox(ctx, inbox_id):
             return Reply("Yeh UPI payment pehle likh diya hai.", "यह यूपीआई भुगतान पहले लिख दिया है।")
-        bill = _bill_snapshot(ctx)
+        session = ctx.shop._session()
+        bills = {bid: _snapshot(ctx, session["bills"][bid]) for bid in session["order"]}
         targets = find_payment_targets(
             IncomingPayment(amount, entry["payer"], entry["vpa"], entry["reference"]), ctx.shop.customers(),
-            [OpenBill(bill["id"], bill["total_paise"], bill["customer_id"])],
+            [OpenBill(bill["id"], bill["total_paise"], bill["customer_id"]) for bill in bills.values()],
         )
         name = entry["payer"] or entry["vpa"]
         from_name = f" {name} se." if name else "."
-        from_name_hi = f" {name} से।" if name else "।"
+        from_name_hi = f" {ctx.shop.customer(targets.customer_ids[0])['name_hi']} से।" if len(targets.customer_ids) == 1 else "।"
         text = f"{money(amount)} UPI se aaye{from_name}"
         say = f"{money_say(amount)} यूपीआई से आए{from_name_hi}"
-        options = [("customer", cid, ctx.shop.customer(cid)["name"]) for cid in targets.customer_ids]
-        options.extend(("bill", bid, "Khula bill") for bid in targets.bill_ids)
+        options = [("customer", cid, f"{ctx.shop.customer(cid)['name']} ka khata") for cid in targets.customer_ids]
+        for bid in targets.bill_ids:
+            bill = bills[bid]
+            label = f"{bill['label']} ka bill" if bill["customer_id"] else bill["label"]
+            options.append(("bill", bid, label))
         if not options:
             return Reply(f"{text} Inbox mein rakh diya.", f"{say} इनबॉक्स में रख दिया।",
                          card={"type": "upi.inbox", **self.state(ctx)})
@@ -597,33 +664,51 @@ class UpiFeature(Feature):
             return self._select(ctx, entry, options[0])
         actions = [{"label": label, "send": f"UPI chun {i}"} for i, (_, _, label) in enumerate(options, 1)]
         return ctx.shop.ask(self.name, "target", f"{text} Kahan jama karun?", f"{say} कहाँ जमा करूँ?",
-                            {"inbox_id": inbox_id, "options": options, "bill": bill}, actions)
+                            {"inbox_id": inbox_id, "options": options}, actions)
 
     def _select(self, ctx: Ctx, entry: dict, option) -> Reply:
         kind, target, _ = option
         if kind == "bill":
-            return self._confirm_bill(ctx, entry["id"])
+            bill = _bill_snapshot(ctx, target)
+            if bill is None or bill["total_paise"] != entry["amount_paise"]:
+                return self._offer_match(ctx, entry)
+            return self._confirm_bill(ctx, entry["id"], target)
         customer = ctx.shop.customer(target)
         amount = entry["amount_paise"]
+        advance = amount - max(0, ctx.shop.balance(target))
+        tail = f" {money(advance)} advance jama hoga." if advance > 0 else ""
+        tail_hi = f" {money_say(advance)} एडवांस जमा होगा।" if advance > 0 else ""
         return ctx.shop.confirm({"feature": self.name, "op": "payment", "inbox_id": entry["id"],
                                  "customer_id": target, "amount_paise": amount},
-                                f"{money(amount)} UPI se aaye, {customer['name']} ke khaate mein jama karun?",
-                                f"{money_say(amount)} यूपीआई से आए, {customer['name_hi']} के खाते में जमा करूँ?")
+                                f"{money(amount)} UPI se aaye, {customer['name']} ke khaate mein jama karun?{tail}",
+                                f"{money_say(amount)} यूपीआई से आए, {customer['name_hi']} के खाते में जमा करूँ?{tail_hi}")
 
     def answer(self, ctx: Ctx, pending: dict, p: Parse) -> Reply | None:
         data = pending["data"]
         entry = _inbox_entry(ctx, data["inbox_id"])
         if not entry:
             return None
-        if data["bill"] != _bill_snapshot(ctx):
-            return self._offer_match(ctx, entry)
         choice = re.fullmatch(r"(?:upi chun )?(\d+)", canonical(p.heard))
         if choice and 1 <= int(choice[1]) <= len(data["options"]):
             return self._select(ctx, entry, data["options"][int(choice[1]) - 1])
         if p.customer and len(p.customer.ids) == 1:
+            cid = p.customer.ids[0]
+            words = set(canonical(p.heard).split())
+            matches = []
             for option in data["options"]:
-                if option[:2] == ["customer", p.customer.ids[0]]:
-                    return self._select(ctx, entry, option)
+                kind, target, _ = option
+                if kind == "customer" and target == cid and not words.intersection({"bill", "bil"}):
+                    matches.append(option)
+                if kind == "bill" and not words.intersection({"khata", "khaate", "khate"}):
+                    bill = _bill_snapshot(ctx, target)
+                    if bill and bill["customer_id"] == cid:
+                        matches.append(option)
+            if len(matches) == 1:
+                return self._select(ctx, entry, matches[0])
+            if matches:
+                return self._offer_match(ctx, entry)
+        if choice or p.intent == "confirm":
+            return self._offer_match(ctx, entry)
         return None
 
     def confirmed(self, ctx: Ctx, action: dict) -> Reply:
@@ -642,23 +727,23 @@ class UpiFeature(Feature):
         if inbox_id is not None and (entry is None or _completed_inbox(ctx, inbox_id)):
             return Reply("Yeh UPI payment dobara nahi likha.", "यह यूपीआई भुगतान दोबारा नहीं लिखा।", "warn", status="failed")
         if op == "bill":
-            if _bill_snapshot(ctx) != action["bill"] or (entry and entry["amount_paise"] != action["bill"]["total_paise"]):
+            bill = action["bill"]
+            if _bill_snapshot(ctx, bill["id"]) != bill or (entry and entry["amount_paise"] != bill["total_paise"]):
                 return Reply("Bill badal gaya. UPI rakam phir dekhiye.", "बिल बदल गया। यूपीआई रकम फिर देखिए।",
                              "warn", status="failed")
-            reply = ctx.shop._do_checkout_paid(Parse("checkout_paid", 1, "UPI", pay_mode="upi"))
-            if inbox_id is not None and reply.status == "done":
-                bill = ctx.db.one("SELECT id FROM bills WHERE shop_id = ? ORDER BY id DESC LIMIT 1", (ctx.shop_id,))
-                self._link_match(ctx, inbox_id, bill_id=bill["id"])
-            return reply
+            payment = {"mode": "upi", "amount_paise": bill["total_paise"], "ref": entry["reference"] if entry else None}
+            bill_id = ctx.shop.close_bill(bill["id"], payments=[payment])
+            if inbox_id is not None:
+                self._link_match(ctx, inbox_id, bill_id=bill_id)
+            total = bill["total_paise"]
+            return Reply(f"{money(total)} ka bill band.", f"{money_say(total)} का बिल बंद।", highlight={"type": "today"})
 
         cid = action["customer_id"]
-        reply = ctx.shop._run_action({"type": "payment", "pay_mode": "upi", "customer_id": cid,
-                                      "amount_paise": entry["amount_paise"]})
-        if reply.status == "done":
-            row = ctx.db.one("SELECT id FROM ledger WHERE shop_id = ? AND customer_id = ? ORDER BY id DESC LIMIT 1",
-                             (ctx.shop_id, cid))
-            self._link_match(ctx, inbox_id, ledger_id=row["id"])
-        return reply
+        amount = entry["amount_paise"]
+        ledger_id = ctx.shop.record_confirmed_payment(cid, amount, "upi", "Paise jama", ref=entry["reference"])
+        self._link_match(ctx, inbox_id, ledger_id=ledger_id)
+        return Reply(f"{money(amount)} jama kar liye.", f"{money_say(amount)} जमा कर लिए।",
+                     highlight={"type": "customer", "id": cid})
 
     def _link_match(self, ctx: Ctx, inbox_id: int, *, ledger_id: int | None = None, bill_id: int | None = None) -> None:
         ctx.db.run("INSERT INTO upi_inbox_matches (shop_id, inbox_id, ledger_id, bill_id) VALUES (?, ?, ?, ?)",
@@ -673,11 +758,14 @@ class UpiFeature(Feature):
         return Reply("Pehli UPI ID wapas rakh di.", "पहली यूपीआई आईडी वापस रख दी।")
 
     def seed(self, ctx: Ctx, t0) -> None:
-        ctx.db.run("UPDATE shops SET upi_id = 'guptastore@upi', upi_name = name WHERE id = ? AND is_demo = 1", (ctx.shop_id,))
+        ctx.db.run("UPDATE shops SET upi_id = ?, upi_name = name WHERE id = ? AND is_demo = 1", (_DEMO_VPA, ctx.shop_id))
 
     def state(self, ctx: Ctx) -> dict:
         rows = ctx.db.q("SELECT * FROM upi_inbox WHERE shop_id = ? ORDER BY id DESC LIMIT 30", (ctx.shop_id,))
-        return {"upi_id": shop_payment_details(ctx)["upi_id"],
+        settings = shop_payment_details(ctx)
+        return {"configured": bool(normalize_vpa(settings["upi_id"] or "")), "upi_id": settings["upi_id"],
+                "payee": settings["upi_name"] or settings["name"],
+                "demo": bool(settings["is_demo"] and settings["upi_id"] == _DEMO_VPA),
                 "inbox": [dict(row, matched=_completed_inbox(ctx, row["id"])) for row in rows]}
 
 

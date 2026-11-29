@@ -4,9 +4,17 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime, timedelta, timezone
-from typing import Literal
+import re
+from typing import TYPE_CHECKING, Literal
+
+from . import Ctx, Feature, Utterance
+from ..lang.normalize import canonical
+from ..lang.parse import CustomerRef, Parse
+
+if TYPE_CHECKING:
+    from ..engine import Reply
 
 
 _IST = timezone(timedelta(hours=5, minutes=30))
@@ -118,3 +126,144 @@ def calculate_score(events: Iterable[ScoreEvent], *, today: date) -> DukaanScore
         current_streak=streak if previous in {today, today - _DAY} else 0,
         longest_streak=longest,
     )
+
+
+_LABELS = {
+    "drawer_counted": "Galla milao",
+    "upi_payment": "3 UPI payments likho",
+    "reminder_repaid": "Reminder ke baad khata jama",
+    "stock_updated": "Stock update karo",
+    "supplier_followed_up": "Supplier se baaki saamaan puchho",
+}
+
+
+def _store_event(ctx: Ctx, kind: str, *, key: str | None = None, customer_id: int | None = None,
+                 reverses_key: str | None = None) -> int:
+    at = ctx.now().isoformat(timespec="microseconds")
+    return ctx.db.run(
+        "INSERT INTO score_events (shop_id, kind, event_key, customer_id, reverses_key, created_at)"
+        " VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (shop_id, event_key) DO NOTHING",
+        (ctx.shop_id, kind, key, customer_id, reverses_key, at),
+    )
+
+
+def _activity_history(ctx: Ctx) -> Iterable[ScoreEvent]:
+    args = (ctx.shop_id,)
+    events = ctx.db.q("SELECT * FROM score_events WHERE shop_id = ? AND kind <> 'payment_time' ORDER BY id", args)
+    for row in events:
+        yield ScoreEvent(row["event_key"] or f"score:{row['id']}", datetime.fromisoformat(row["created_at"]),
+                         row["kind"], row["customer_id"], row["reverses_key"])
+
+    for row in ctx.db.q(
+        "SELECT b.id, b.created_at FROM bills b WHERE b.shop_id = ? AND b.status = 'closed'"
+        " AND EXISTS (SELECT 1 FROM bill_payments p WHERE p.shop_id = b.shop_id AND p.bill_id = b.id"
+        " AND p.mode = 'upi' AND p.amount_paise > 0)", args,
+    ):
+        yield ScoreEvent(f"bill:{row['id']}", datetime.fromisoformat(row["created_at"]), "upi_payment")
+
+    for row in ctx.db.q(
+        "SELECT l.id, l.customer_id, l.pay_mode, COALESCE(s.created_at, l.created_at) AS created_at"
+        " FROM ledger l LEFT JOIN score_events s ON s.shop_id = l.shop_id AND s.event_key = 'ledger:' || l.id"
+        " WHERE l.shop_id = ? AND l.type = 'payment' AND l.reversed = 0 ORDER BY l.id", args,
+    ):
+        kind = "upi_repayment" if row["pay_mode"] == "upi" else "repayment"
+        yield ScoreEvent(f"ledger:{row['id']}", datetime.fromisoformat(row["created_at"]), kind, row["customer_id"])
+
+    for row in ctx.db.q(
+        "SELECT s.id, s.created_at FROM stock_movements s WHERE s.shop_id = ? AND s.type IN ('stock_in', 'adjust')"
+        " AND NOT EXISTS (SELECT 1 FROM stock_movements r WHERE r.shop_id = s.shop_id AND r.type = 'reversal'"
+        " AND r.ref_type = 'stock_movement' AND r.ref_id = s.id)", args,
+    ):
+        yield ScoreEvent(f"stock:{row['id']}", datetime.fromisoformat(row["created_at"]), "stock_updated")
+
+
+class ScoreFeature(Feature):
+    name = "score"
+    schema = """
+    CREATE TABLE IF NOT EXISTS score_events (
+        id INTEGER PRIMARY KEY,
+        shop_id INTEGER NOT NULL REFERENCES shops(id),
+        kind TEXT NOT NULL,
+        event_key TEXT,
+        customer_id INTEGER,
+        reverses_key TEXT,
+        created_at TEXT NOT NULL,
+        UNIQUE (shop_id, event_key),
+        FOREIGN KEY (shop_id, customer_id) REFERENCES customers(shop_id, id)
+    );
+    """
+
+    def detect(self, u: Utterance) -> Parse | None:
+        text = canonical(u.text)
+        extra = {"strong": True}
+        if text in {"aaj ka score", "aaj ka dukaan score", "dukaan score", "dukan score"}:
+            return Parse("score.show", 1, u.text, extra=extra)
+        if re.fullmatch(r"(?:.+ ko )?reminder bhej (?:diya|dia)", text):
+            customer = u.core.customer
+            if not customer and (hit := u.m.customer_at(u.words, 0)):
+                ids, length, confidence = hit
+                name = " ".join(word.raw for word in u.words[:length])
+                customer = CustomerRef(ids, name, name, confidence)
+            return replace(u.core, intent="score.reminder", customer=customer, extra=extra)
+        if text in {"supplier ko follow up kar diya", "supplier se baaki saamaan puchh liya"}:
+            return Parse("score.supplier", 1, u.text, extra=extra)
+        return None
+
+    def handle(self, ctx: Ctx, p: Parse) -> Reply:
+        from ..engine import Reply
+
+        op = p.intent.partition(".")[2]
+        if op == "reminder":
+            if p.customer is None or not p.customer.ids:
+                return Reply("Kisko reminder bheja? Naam ke saath boliye.",
+                             "किसको रिमाइंडर भेजा? नाम के साथ बोलिए।", "warn", status="failed")
+            return ctx.shop.resolve_customer(p, {"feature": self.name, "op": "reminder"}, confirm=False)
+        if op == "supplier":
+            return self.confirmed(ctx, {"op": op})
+        score = self.state(ctx)
+        return Reply(f"Aaj {score['today_points']} point. Is hafte {score['week_points']} point.",
+                     f"आज {score['today_points']} पॉइंट। इस हफ़्ते {score['week_points']} पॉइंट।",
+                     card={"type": "score.summary", **score})
+
+    def confirmed(self, ctx: Ctx, action: dict) -> Reply:
+        from ..engine import Reply
+
+        if action["op"] == "reminder":
+            cid = action["customer_id"]
+            uid = _store_event(ctx, "reminder_sent", customer_id=cid)
+            text, say = "Reminder bhejne ki entry likh li.", "रिमाइंडर भेजने की एंट्री लिख ली।"
+        else:
+            uid = _store_event(ctx, "supplier_followed_up")
+            text, say = "Supplier se poochhne ki entry likh li.", "सप्लायर से पूछने की एंट्री लिख ली।"
+        ctx.shop.push_undo({"feature": self.name, "label": "Dukaan Score", "id": uid})
+        return Reply(text, say)
+
+    def undo(self, ctx: Ctx, entry: dict) -> Reply:
+        from ..engine import Reply
+
+        uid = entry["id"]
+        _store_event(ctx, "reversal", key=f"undo:score:{uid}", reverses_key=f"score:{uid}")
+        return Reply("Score ki pichhli entry palat di.", "स्कोर की पिछली एंट्री पलट दी।")
+
+    def on_event(self, ctx: Ctx, event: str, data: dict) -> None:
+        if event in {"payment_recorded", "upi_matched"} and data.get("ledger_id") is not None:
+            _store_event(ctx, "payment_time", key=f"ledger:{data['ledger_id']}")
+        if event == "drawer_count_reversed":
+            event = "drawer_counted"
+        if event not in {"drawer_counted", "supplier_followed_up", "reminder_sent"}:
+            return
+        event_id = data.get("event_id", data.get("entry_id", data.get("count_id")))
+        key = f"{event}:{event_id}" if event_id is not None else None
+        if data.get("reverses_id") is not None:
+            original = f"{event}:{data['reverses_id']}"
+            _store_event(ctx, "reversal", key=f"undo:{original}", reverses_key=original)
+        else:
+            _store_event(ctx, event, key=key, customer_id=data.get("customer_id"))
+
+    def state(self, ctx: Ctx) -> dict:
+        score = calculate_score(_activity_history(ctx), today=ctx.now().date())
+        return {**asdict(score), "week_start": score.week_start.isoformat(),
+                "today": [{**asdict(mission), "label": _LABELS[mission.key]} for mission in score.today]}
+
+
+FEATURE = ScoreFeature()

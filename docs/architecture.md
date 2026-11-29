@@ -88,7 +88,7 @@ Core tables (owned by the engine):
 | `bills` | shop_id, customer_id, status (`closed`, `void`), total_paise, label, created_at, voided_at |
 | `bill_items` | bill_id, product_id, qty, unit_price_paise, line_paise |
 | `bill_payments` | bill_id, mode (`cash`, `upi`, `udhaar`), amount_paise, ref — one bill can be split |
-| `ledger` | shop_id, customer_id, type (`credit`, `payment`, `reversal`), amount_paise, delta_paise, pay_mode, bill_id, note, reverses_id, reversed, created_at |
+| `ledger` | shop_id, customer_id, type (`credit`, `payment`, `reversal`), amount_paise, delta_paise, pay_mode, ref, bill_id, note, reverses_id, reversed, created_at |
 | `stock_movements` | shop_id, product_id, type (`sale`, `stock_in`, `adjust`, `reversal`), qty (signed), ref_type, ref_id, note, created_at |
 | `voice_commands` | shop_id, request_id (UNIQUE per shop), heard, source, language, intent, confidence, status, reply, result_json, created_at |
 | `kv` | shop_id, key, value — session state (open bills, pending question, undo stack) |
@@ -164,8 +164,8 @@ a core phrase is a bug.
 **`Parse.extra`** is a free dict for the feature's own fields.
 
 **Line checks.** Before adding items to an open bill, the engine calls every
-feature's `line_check` with the product row and the quantity being added in its
-own unit. A returned `(text, say)` warning is included in “Phir bhi bill banaun?”
+feature's `line_check` with the product row and the resulting line quantity in
+the product's own unit. A returned `(text, say)` warning is included in “Phir bhi bill banaun?”
 and the engine waits for confirmation before adding any lines.
 
 **`Ctx`**: `shop` (the engine), `db`, `shop_id`, `now()`.
@@ -180,11 +180,18 @@ and the engine waits for confirmation before adding any lines.
 | `resolve_customer(p, action, confirm=True) -> Reply` | the shared "kaun se Sunil?" / "naya khata kholun?" flow; when the customer is known, `action["customer_id"]` is set and the action continues to `confirm` (or straight to `confirmed`) |
 | `ask(feature, kind, text, say, data, options=None) -> Reply` | store a feature question; the next utterance goes to `feature.answer` |
 | `push_undo(entry)` | `entry` contains `"feature"` and `"label"`; "galat ho gaya" calls `feature.undo` |
+| `close_bill(bill_id_or_active=None, *, payments) -> int` | After read-back, close a specific open bill or the active bill and return the persisted bill ID. Each payment has `mode`, `amount_paise` and optional `ref`. A nonactive close keeps the current bill selected. Invalid or stale payments fail without writing. |
+| `close_confirmed_paid_bill(mode, bill_id, total_paise, ref=None) -> Reply` | Close a reviewed cash or UPI bill with a single payment. A missing bill or changed total returns a failed reply and leaves the bill unchanged. |
+| `record_confirmed_payment(customer_id, amount_paise, pay_mode, note, ref=None) -> int` | After read-back, record a validated khata payment and return the ledger ID. The payment keeps its reference and joins the normal undo stack and event stream. `record_payment` is an alias. |
 | `emit(event, **data)` | tell every feature's `on_event` (same transaction) |
 
-**Events** the engine emits: `bill_closed` (bill_id, payments), `bill_voided`,
-`credit_written`, `payment_recorded` (customer_id, amount_paise, pay_mode),
-`stock_changed` (product_id, qty, type). Features may emit their own
+**Events** carry IDs of persisted records. `bill_closed` carries `bill_id`,
+`payments`, `movement_ids` and the `ledger_id` for udhaar. `bill_voided` carries
+the original `bill_id` and the reversal `movement_ids` and `ledger_ids`.
+`credit_written` and `payment_recorded` carry `ledger_id`, `customer_id`,
+`amount_paise`, `pay_mode`, `ref` and `bill_id` when linked to a bill.
+`stock_changed` carries `movement_id`, `product_id`, `qty`, `type` and `bill_id`
+for bill movements. Features may emit their own
 (`supplier_reported`, `drawer_counted`, `upi_matched`, ...).
 
 **`Reply`** (_binding_): `text`, `say`, `tone` (`ok`, `ask`, `warn`, `error`),
@@ -210,7 +217,26 @@ has no renderer for a card type.
 | `GET /api/sales`, `GET /api/sales/summary` | bills and totals for a period |
 | `GET /api/customers`, `GET /api/customers/{id}` | khata list and one customer's ledger |
 | `POST /api/credits` | credit or payment ledger entry |
+| `POST /api/bills`, `POST /api/bills/{id}/activate` | open or switch the counter's active bill |
+| `GET/POST /api/shops`, `POST /api/shops/{id}/select` | list shops, create an empty shop, or select a shop by cookie |
+| `POST /api/shops/current/pin`, `POST /api/unlock` | set or clear the selected shop's PIN, or unlock its khata |
 | `/api/<feature>/...` | each feature's own router |
+
+Sales history and totals accept inclusive `start` and `end` calendar dates in
+IST. Sales history returns `bills` and accepts `limit` and `offset`. The
+summary also accepts `days` for a daily series including dates with no sales.
+
+For a credit or payment, send `{customer_id, type, amount_paise, pay_mode}`
+to `POST /api/credits` and present the `202` reply to the shopkeeper. After
+they confirm it, post `{confirmation_id}` to the same endpoint within ten
+minutes. The confirmation returns `201` after the ledger and undo entry
+commit. The same idempotency key may identify both steps.
+
+Use `request.state.shop` in mounted feature API handlers for the selected
+shop. The shared inventory, sales, credit and analytics services take a
+`Ctx`. Call write services inside the current database transaction so their
+events commit with the writes. A feature that already read back a paid bill
+can close it with `shop.close_confirmed_paid_bill(mode, bill_id, total_paise, ref=None)`.
 
 Writes through REST follow the same validation as voice and accept an
 `Idempotency-Key` header.

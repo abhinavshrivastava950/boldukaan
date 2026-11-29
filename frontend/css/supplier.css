@@ -1,0 +1,172 @@
+.supplier-view,
+.supplier-review,
+.supplier-home {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.supplier-review {
+  box-shadow: none;
+}
+
+.supplier-review .card-sub,
+.supplier-history .card-sub {
+  margin-block: 3px;
+}
+
+.supplier-counts {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-bottom: 14px;
+}
+
+.supplier-counts[data-single="true"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.supplier-counts .tile {
+  padding: 10px;
+}
+
+.supplier-counts .tile dt,
+.supplier-counts .tile dd {
+  white-space: normal;
+}
+
+.supplier-pending-tile,
+.supplier-status[data-tone="warn"] {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
+.supplier-pending-tile dt,
+.supplier-home-overdue {
+  color: var(--amber);
+}
+
+.supplier-status[data-tone="overdue"] {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.supplier-status[data-tone="ok"] {
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.supplier-costs,
+.supplier-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+
+.supplier-costs {
+  margin-bottom: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.supplier-costs dt,
+.supplier-facts dt {
+  font-size: 0.8rem;
+  color: var(--ink-3);
+}
+
+.supplier-costs dd,
+.supplier-facts dd {
+  margin-top: 2px;
+  font-size: 0.9rem;
+}
+
+.supplier-costs strong {
+  font-size: 1.15rem;
+}
+
+.supplier-groups,
+.supplier-issues {
+  display: grid;
+  gap: 12px;
+}
+
+.supplier-group,
+.supplier-issues > li,
+.supplier-history {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px;
+}
+
+.supplier-group .supplier-issues {
+  margin-top: 10px;
+}
+
+.supplier-issues > li {
+  background: var(--paper);
+}
+
+.supplier-issue-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.supplier-issue .supplier-facts:not(:empty) {
+  margin-top: 8px;
+}
+
+.supplier-history {
+  margin-top: 16px;
+}
+
+.supplier-history summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.supplier-history .supplier-issues {
+  margin-top: 12px;
+}
+
+.supplier-home-overdue {
+  margin-bottom: 10px;
+  font-weight: 600;
+}
+
+.supplier-actions {
+  margin-top: 12px;
+}
+
+.supplier-follow-up:disabled {
+  cursor: default;
+  color: var(--ink-3);
+  background: var(--paper);
+}
+
+@media (max-width: 600px) {
+  .reply:has(.supplier-review) .reply-meta,
+  .reply:has(.supplier-review) .reply-icon {
+    display: none;
+  }
+
+  .reply:has(.supplier-review) .reply-main {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-end: 0;
+  }
+
+  .reply:has(.supplier-review) .reply-card {
+    margin-block-start: 0;
+  }
+}
+
+@media (max-width: 360px) {
+  .supplier-counts .tile {
+    padding: 8px 6px;
+  }
+
+  .supplier-counts .tile dt::before {
+    display: none;
+  }
+}

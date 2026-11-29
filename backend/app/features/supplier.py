@@ -390,11 +390,15 @@ def follow_up(ctx, issues):
             line += f", {issue['promised_by']} tak"
         lines.append(line)
     lines.append("Bacha hua samaan kab bhejenge?")
-    phone = supplier_phone(ctx, supplier["supplier_id"]) or ""
-    digits = "".join(digit for digit in phone if digit in "0123456789")
-    if len(digits) == 10:
-        digits = "91" + digits
-    phone_path = digits if 11 <= len(digits) <= 15 else ""
+    phone = (supplier_phone(ctx, supplier["supplier_id"]) or "").strip()
+    international = phone.startswith("+")
+    digits = phone.removeprefix("+").translate(str.maketrans("", "", " ()-"))
+    phone_path = ""
+    if digits.isascii() and digits.isdecimal() and not digits.startswith("0"):
+        if (international and 11 <= len(digits) <= 15) or (digits.startswith("91") and len(digits) == 12):
+            phone_path = digits
+        elif not international and len(digits) == 10:
+            phone_path = "91" + digits
     return {"label": "WhatsApp draft", "url": f"https://wa.me/{phone_path}?"
             + urlencode({"text": "\n".join(lines)})}
 
@@ -520,6 +524,12 @@ def _reference_and_date(words):
 def detect(u: Utterance) -> Parse | None:
     """Propose supplier commands from the registry's Utterance fields."""
     words = u.words
+    if len(words) == 4 and _marker(words, "supplier follow up") == (0, 3):
+        supplier_id = words[3].raw
+        if supplier_id.isdecimal() and 0 < int(supplier_id) < 2**63:
+            return Parse("supplier.follow_up", 1, u.text,
+                         extra={"strong": True, "supplier_id": int(supplier_id)})
+        return None
     markers = _marker(words, "wale ne", "wala ne", "ne", "se", "ko", "ka")
     start, end = markers if markers else (0, 0)
     name_words = words[:start]
@@ -725,6 +735,10 @@ def _advance(ctx, action):
         if not issues:
             return _reply("Kuch baaki nahi hai.", "कुछ बाकी नहीं है।")
         link = follow_up(ctx, issues) if op == "follow_up" else None
+        if link:
+            for issue in issues:
+                ctx.shop.emit("supplier_followed_up", issue_id=issue["id"],
+                              supplier_id=issue["supplier_id"], channel="whatsapp")
         text = "WhatsApp draft taiyar hai." if link else " · ".join(
             f"{issue['item']} {_qty(issue['pending_qty'], issue['unit'])} baaki"
             + (" (tareekh nahi)" if issue["undated"] else f" ({issue['promised_by']} tak"

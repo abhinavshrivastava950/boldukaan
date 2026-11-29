@@ -100,7 +100,7 @@ def in_product_unit(row, value, unit, sack_size=None):
 
 
 def rounded_paise(value):
-    return int(value.quantize(Decimal(1), rounding=ROUND_HALF_UP))
+    return int(value.to_integral_value(rounding=ROUND_HALF_UP))
 
 
 def movement(db, shop_id, product_id, kind, delta, at, *, ref_type=None, ref_id=None, note=""):
@@ -118,7 +118,7 @@ def receive_stock(db, shop_id, product_id, qty, at, *, total_paise=None, supplie
     """Apply an already confirmed purchase, with qty in the product's own unit."""
     row = product(db, shop_id, product_id)
     quantity(qty)
-    if total_paise is not None and (type(total_paise) is not int or total_paise < 0):
+    if total_paise is not None and (type(total_paise) is not int or not 0 <= total_paise < 2**63):
         raise ValueError("invalid purchase amount")
     if sack_size is not None:
         quantity(sack_size)
@@ -132,6 +132,8 @@ def receive_stock(db, shop_id, product_id, qty, at, *, total_paise=None, supplie
         new_cost = rounded_paise(
             (old_qty * (row["cost_paise"] or 0) + total_paise) / (old_qty + incoming)
         )
+        if max(unit_cost, new_cost) >= 2**63:
+            raise ValueError("unit cost too large")
     purchase_id = db.run(
         "INSERT INTO purchases (shop_id, product_id, supplier, qty, total_paise, unit_cost_paise,"
         " previous_cost_paise, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -164,17 +166,17 @@ def adjust_stock(db, shop_id, product_id, qty, at, *, damage=False):
                     note="damage" if damage else "count")
 
 
-def record_replacement(db, shop_id, product_id, qty, at, resolution_id):
+def record_replacement(db, shop_id, product_id, qty, at, event_id):
     product(db, shop_id, product_id)
     quantity(qty)
     existing = db.one(
         "SELECT id FROM stock_movements WHERE shop_id = ? AND ref_type = 'supplier_replacement'"
-        " AND ref_id = ? AND type = 'stock_in'", (shop_id, resolution_id),
+        " AND ref_id = ? AND type = 'stock_in'", (shop_id, event_id),
     )
     if existing:
         return None
     return movement(db, shop_id, product_id, "stock_in", qty, at,
-                    ref_type="supplier_replacement", ref_id=resolution_id)
+                    ref_type="supplier_replacement", ref_id=event_id)
 
 
 def reverse_movement(db, shop_id, movement_id, at):
@@ -189,7 +191,8 @@ def reverse_movement(db, shop_id, movement_id, at):
         return None
     pid = original["product_id"]
     row = product(db, shop_id, pid)
-    if original["qty"] > 0 and row["stock"] < original["qty"] - 1e-9:
+    if (original["ref_type"] != "supplier_replacement" and original["qty"] > 0
+            and row["stock"] < original["qty"] - 1e-9):
         raise ValueError("insufficient stock to undo")
     if original["ref_type"] == "purchase":
         reverse_purchase(db, shop_id, original["ref_id"], at)
@@ -289,7 +292,7 @@ def whatsapp_draft(message, phone=None):
     return f"https://wa.me/{digits}?{urlencode({'text': message})}"
 
 
-def reorder_groups(db, shop_id, at, suppliers=None):
+def reorder_groups(db, shop_id, at, resolve_supplier=None):
     """Group low-stock items by last active named purchase, or the default supplier."""
     rows = db.q(
         "SELECT p.id, p.name, p.name_hi, p.unit, p.stock, p.reorder_level,"
@@ -305,11 +308,15 @@ def reorder_groups(db, shop_id, at, suppliers=None):
         (iso(at - timedelta(days=14)), iso(at), shop_id),
     )
     groups = {}
+    phones = {}
     for row in rows:
         item = dict(row)
-        supplier = (suppliers or {}).get(name_key(item.pop("supplier") or ""))
+        heard = item.pop("supplier")
+        supplier = resolve_supplier(heard) if heard and resolve_supplier else None
         name = supplier["name"] if supplier else "Default supplier"
         group = groups.setdefault(name, {"supplier": name, "items": []})
+        if supplier:
+            phones[name] = supplier.get("phone")
         item["suggested_qty"] = round(max(0, item.pop("sold") * 7 / 14 - item["stock"]), 3)
         group["items"].append(item)
     for name, group in groups.items():
@@ -317,8 +324,7 @@ def reorder_groups(db, shop_id, at, suppliers=None):
         for item in group["items"]:
             if item["suggested_qty"] > 0:
                 order.append(f"{item['name']} – {qty_label(item['suggested_qty'], item['unit'])}")
-        supplier = (suppliers or {}).get(name_key(name), {})
-        group["draft"] = whatsapp_draft("\n".join(order), supplier.get("phone")) if len(order) > 1 else None
+        group["draft"] = whatsapp_draft("\n".join(order), phones.get(name)) if len(order) > 1 else None
     return list(groups.values())
 
 
@@ -411,6 +417,14 @@ def read_measure(tokens, index):
     return value, None, end
 
 
+def purchase_paise(value):
+    if isfinite(value) and value >= 0:
+        paise = fmt.to_paise(value)
+        if paise < 2**63:
+            return paise
+    return None
+
+
 def split_item(tokens, ignored):
     """Extract an explicit measure and preserve the complete spoken product name."""
     item = []
@@ -450,7 +464,7 @@ def parse_receipt(tokens, marker):
     number = read_number(tail, 0)
     amount = None
     if number and all(t.key in CURRENCY_KEYS | BILL_KEYS for t in tail[number[1]:]):
-        amount = fmt.to_paise(number[0]) if isfinite(number[0]) else None
+        amount = purchase_paise(number[0])
     return dict(action, supplier=supplier, supplier_raw=supplier_raw,
                 amount_paise=amount, ask_amount=bool(tail and amount is None))
 
@@ -468,6 +482,7 @@ def money_labels(paise):
 class StockFeature(Feature):
     name = "stock"
     schema = SCHEMA
+    priority = 80
 
     def detect(self, u):
         words = {t.key for t in u.words}
@@ -491,11 +506,16 @@ class StockFeature(Feature):
             if len(tokens) >= 2 and tokens[-2].key in SET_KEYS and tokens[-1].key in keys("do दो"):
                 tokens = tokens[:-1]
             data = split_item(tokens, FILLER_KEYS | SET_KEYS | STOCK_KEYS | LIMIT_KEYS)
+            if op == "limit" and not (data["unit"] or words & STOCK_KEYS
+                                      or matching_products(u.m.products.values(), data["item"])):
+                return None
         elif words & DAMAGE_KEYS:
             marker = next(i for i, t in enumerate(u.tokens) if t.key in DAMAGE_KEYS)
             op = "damage"
             data = split_item(u.tokens[:marker], FILLER_KEYS)
         elif words & ARRIVAL_KEYS:
+            if keys("aane the") <= words or words & keys("free bonus lekin magar फ्री लेकिन मगर"):
+                return None
             marker = next(i for i, t in enumerate(u.tokens) if t.key in ARRIVAL_KEYS)
             if not marker:
                 return None
@@ -593,8 +613,9 @@ class StockFeature(Feature):
                 if measure and all(t.key in CURRENCY_KEYS | BILL_KEYS | FILLER_KEYS | LINKER_KEYS
                                    for t in tokens[measure[2]:]):
                     value, unit, _ = measure
-                    if unit is None and isfinite(value) and value >= 0:
-                        action.update(amount_paise=fmt.to_paise(value), ask_amount=False)
+                    amount = purchase_paise(value) if unit is None else None
+                    if amount is not None:
+                        action.update(amount_paise=amount, ask_amount=False)
             elif measure and measure[2] == len(tokens):
                 value, unit, _ = measure
                 if kind == "qty":
@@ -667,34 +688,45 @@ class StockFeature(Feature):
         return stock_check(ctx, product, qty)
 
     def on_event(self, ctx, event, data):
-        if event == "supplier_replacement":
-            # The supplier feature sends event_id (the replacement record) and, on undo,
-            # a negative qty with reverses_id pointing at the replacement being undone.
-            pid, qty = data.get("product_id"), data.get("qty") or 0
-            if not pid or not qty:
-                return  # a free-text item that is not on the shelf list: nothing to stock
-            if qty > 0:
-                ref = data.get("event_id", data.get("resolution_id"))
-                mid = record_replacement(ctx.db, ctx.shop_id, pid, qty, ctx.now(), ref)
+        if event != "supplier_replacement" or data.get("product_id") is None:
+            return
+        pid, qty = data["product_id"], data.get("qty") or 0
+        db, shop_id, at = ctx.db, ctx.shop_id, ctx.now()
+        original_id = data.get("reverses_id")
+        if original_id is not None:
+            original = db.one(
+                "SELECT id, qty FROM stock_movements WHERE shop_id = ? AND product_id = ?"
+                " AND type = 'stock_in' AND ref_type = 'supplier_replacement' AND ref_id = ?",
+                (shop_id, pid, original_id),
+            )
+            if original is not None:
+                mid = reverse_movement(db, shop_id, original["id"], at)
                 if mid is not None:
-                    ctx.shop.emit("stock_changed", product_id=pid, qty=qty, type="stock_in", movement_id=mid)
-                return
-            original = ctx.db.one(
-                "SELECT id FROM stock_movements WHERE shop_id = ? AND ref_type = 'supplier_replacement'"
-                " AND ref_id = ? AND type = 'stock_in'", (ctx.shop_id, data.get("reverses_id")))
-            if original is None:
-                return
-            try:
-                mid = reverse_movement(ctx.db, ctx.shop_id, original["id"], ctx.now())
-            except ValueError:
-                return  # the units were already sold; the supplier record is still corrected
+                    ctx.shop.emit("stock_changed", product_id=pid, qty=-original["qty"], type="reversal",
+                                  movement_id=mid)
+            return
+        event_id = data.get("event_id", data.get("resolution_id"))
+        if qty > 0 and event_id is not None:
+            mid = record_replacement(db, shop_id, pid, qty, at, event_id)
             if mid is not None:
-                ctx.shop.emit("stock_changed", product_id=pid, qty=qty, type="reversal", movement_id=mid)
+                ctx.shop.emit("stock_changed", product_id=pid, qty=qty, type="stock_in", movement_id=mid)
+
+    def reorder(self, ctx):
+        from . import get
+
+        if get("supplier") is None:
+            return reorder_groups(ctx.db, ctx.shop_id, ctx.now())
+        from .supplier import find_supplier
+
+        def resolve(name):
+            matches = find_supplier(ctx, name)
+            return matches[0] if len(matches) == 1 else {"name": name}
+        return reorder_groups(ctx.db, ctx.shop_id, ctx.now(), resolve)
 
     def reorder_reply(self, ctx):
         from ..engine import Reply
 
-        groups = reorder_groups(ctx.db, ctx.shop_id, ctx.now())
+        groups = self.reorder(ctx)
         if not groups:
             return Reply("Abhi mangwane ki zarurat nahi hai.", "अभी मँगवाने की ज़रूरत नहीं है।")
         items = [item for group in groups for item in group["items"]]
@@ -751,7 +783,12 @@ class StockFeature(Feature):
         seed_stock(ctx.db, ctx.shop_id, t0)
 
     def state(self, ctx):
-        return {"reorder": reorder_groups(ctx.db, ctx.shop_id, ctx.now()),
+        products = ctx.db.q(
+            "SELECT id, name, unit, stock, reorder_level, price_paise FROM products"
+            " WHERE shop_id = ? ORDER BY name COLLATE NOCASE, id", (ctx.shop_id,),
+        )
+        return {"products": [dict(row) for row in products],
+                "reorder": self.reorder(ctx),
                 "purchases": recent_purchases(ctx.db, ctx.shop_id)}
 
 
