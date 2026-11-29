@@ -4,6 +4,7 @@ import pytest
 
 from app.db import Database
 from app.engine import Shop
+from app.services import credit
 
 
 @pytest.fixture
@@ -59,6 +60,100 @@ def test_two_sunils_are_never_guessed(shop):
     assert balance(shop, "Sunil Verma") == before
     say(shop, "haan")
     assert balance(shop, "Sunil Verma") == before + 30000
+
+
+@pytest.mark.parametrize("phrase", [
+    "Sunita bhabhi ko do packet tel aur paanch kilo chawal udhaar likho",
+    "सुनीता भाभी को दो पैकेट तेल और पाँच किलो चावल उधार लिखो",
+])
+def test_fuzzy_bill_customer_can_choose_a_new_khata(shop, phrase):
+    before = balance(shop, "Sita Devi")
+    result = say(shop, phrase)
+    assert result["state"]["pending"]["kind"] == "choose"
+    assert result["reply"]["text"] == "Sunita naam ka khata nahi mila. Sita Devi? Ya naya khata Sunita?"
+    assert [option["send"] for option in result["actions"]] == ["Sita Devi", "Naya khata Sunita"]
+    assert say(shop, "haan")["state"]["pending"] == result["state"]["pending"]
+    quote = say(shop, result["actions"][1]["send"])
+    assert quote["state"]["pending"]["kind"] == "confirm"
+    assert "₹630 Sunita ke khaate mein" in quote["reply"]["text"]
+    assert all(row["name"] != "Sunita" for row in shop.customers())
+    assert balance(shop, "Sita Devi") == before
+    assert say(shop, "haan")["card"]["payment"] == "udhaar"
+    assert balance(shop, "Sunita") == 63000
+    assert balance(shop, "Sita Devi") == before
+    say(shop, "galat ho gaya")
+    assert balance(shop, "Sunita") == 0
+    assert balance(shop, "Sita Devi") == before
+
+
+@pytest.mark.parametrize(("phrase", "heard_name", "candidate"), [
+    ("Rames ne 150 rupaye diye", "Rames", "Ramesh Kumar"),
+    ("Sohan se 150 mile", "Sohan", "Mohan Lal"),
+    ("Sohan Lal paid 150", "Sohan Lal", "Mohan Lal"),
+    ("Sohan Lal 150 diye", "Sohan Lal", "Mohan Lal"),
+])
+def test_fuzzy_payment_customer_requires_choice_and_a_money_readback(shop, phrase, heard_name, candidate):
+    before = balance(shop, candidate)
+    result = say(shop, phrase)
+    assert result["intent"] == "record_payment"
+    assert result["state"]["pending"]["kind"] == "choose"
+    assert [option["send"] for option in result["actions"]] == [candidate, f"Naya khata {heard_name}"]
+    assert say(shop, heard_name)["state"]["pending"] == result["state"]["pending"]
+    quote = say(shop, result["actions"][0]["send"])
+    assert quote["state"]["pending"]["kind"] == "confirm"
+    assert f"{candidate} se ₹150 jama karun?" in quote["reply"]["text"]
+    assert balance(shop, candidate) == before
+    say(shop, "haan")
+    assert balance(shop, candidate) == before - 15000
+
+
+def test_fuzzy_payment_customer_can_choose_a_new_khata_for_an_advance(shop):
+    before = balance(shop, "Mohan Lal")
+    options = say(shop, "Sohan ji se 150 rupaye mile")
+    assert [option["send"] for option in options["actions"]] == ["Mohan Lal", "Naya khata Sohan"]
+    quote = say(shop, options["actions"][1]["send"])
+    assert quote["state"]["pending"]["kind"] == "confirm"
+    assert "Sohan ka naya khata kholkar ₹150 advance jama karun?" in quote["reply"]["text"]
+    assert all(row["name"] != "Sohan" for row in shop.customers())
+    say(shop, "haan")
+    assert balance(shop, "Sohan") == -15000
+    assert balance(shop, "Mohan Lal") == before
+
+
+def test_fuzzy_answer_to_pending_customer_question_still_requires_choice(shop):
+    say(shop, "do packet tel")
+    assert say(shop, "udhaar likho")["state"]["pending"]["kind"] == "name"
+    result = say(shop, "Sunita bhabhi")
+    assert result["state"]["pending"]["kind"] == "choose"
+    assert [option["send"] for option in result["actions"]] == ["Sita Devi", "Naya khata Sunita"]
+
+
+def test_money_fallback_keeps_the_whole_customer_name(shop):
+    fallback = say(shop, "Sohan Lal 150")
+    result = say(shop, next(option["send"] for option in fallback["actions"] if option["label"] == "Jama"))
+    assert result["state"]["pending"]["kind"] == "choose"
+    assert [option["send"] for option in result["actions"]] == ["Mohan Lal", "Naya khata Sohan Lal"]
+
+
+def test_exact_phonetic_key_reads_back_the_full_name(shop):
+    quote = say(shop, "Raamesh ne 150 rupaye diye")
+    assert quote["state"]["pending"]["kind"] == "confirm"
+    assert "Ramesh Kumar se ₹150 jama karun?" in quote["reply"]["text"]
+
+
+def test_exact_surname_asks_when_two_customers_share_it(shop):
+    credit.add_customer(shop.ctx, "Neha Sharma", "नेहा शर्मा")
+    before = balance(shop, "Sunil Sharma")
+    result = say(shop, "Sharma ji ko 100 udhaar likho")
+    assert result["state"]["pending"]["kind"] == "choose"
+    assert {option["send"] for option in result["actions"]} == {"Sunil Sharma", "Neha Sharma"}
+    quote = say(shop, "Neha Sharma")
+    assert quote["state"]["pending"]["kind"] == "confirm"
+    assert "Neha Sharma ke khaate mein ₹100" in quote["reply"]["text"]
+    assert balance(shop, "Neha Sharma") == 0
+    say(shop, "haan")
+    assert balance(shop, "Neha Sharma") == 10000
+    assert balance(shop, "Sunil Sharma") == before
 
 
 def test_payment_and_undo_are_append_only(shop):

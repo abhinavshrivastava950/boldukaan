@@ -150,3 +150,10 @@ aloo 30 rupaye kilo	set_price			30
 aloo ka rate 30 kar do	set_price			30
 Parle-G 10 rupaye packet	set_price			10
 Ramesh 200	unknown		Ramesh Kumar	200
+Sunita bhabhi ko do packet tel udhaar likho	checkout_udhaar		+Sunita
+सुनीता भाभी को दो पैकेट तेल उधार लिखो	checkout_udhaar		+Sunita
+Rames ne 150 rupaye diye	record_payment		+Rames	150
+Raamesh ne 150 rupaye diye	record_payment		Ramesh Kumar	150
+Sohan se 150 mile	record_payment		+Sohan	150
+Sohan Lal paid 150	record_payment		+Sohan Lal	150
+Sharma ji ko 100 udhaar likho	credit_amount		Sunil Sharma	100

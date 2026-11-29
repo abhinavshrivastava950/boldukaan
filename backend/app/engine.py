@@ -23,7 +23,7 @@ from .fmt import (UNIT_SAY, days_ago_say, days_ago_text, join_en, join_hi, line_
                   qty_label, qty_say, to_paise)
 from .lang.langs import rewrite
 from .lang.chatter import split_chatter
-from .lang.normalize import canonical, tokenize
+from .lang.normalize import Token, canonical, tokenize
 from .lang.lexicon import tags_for
 from .lang.navigation import SCREENS
 from .lang.numbers import read_number
@@ -500,8 +500,14 @@ class Shop:
                 return self._run_action(pending["action"])
             return None
         if kind == "choose":
+            option = pending.get("new_option")
+            if option and canonical(p.transcript or p.heard) == canonical(option):
+                return self._confirm_new_customer(pending["action"], CustomerRef(**pending["suggested_name"]))
             cid = self._pick(p, pending["candidates"])
             if cid is None:
+                if "suggested_name" in pending:
+                    return Reply(pending["prompt"], pending["say"], "ask",
+                                 actions=pending["options"], status="asked")
                 if p.customer and set(p.customer.ids) & set(pending["candidates"]):
                     return self._ask_choose(pending["action"], sorted(set(p.customer.ids) & set(pending["candidates"])))
                 return None
@@ -510,19 +516,18 @@ class Shop:
         if kind == "name":
             if p.intent == "confirm":
                 return Reply(f"{pending['prompt']} Naam boliye.", "नाम बोलिए।", "ask", status="asked")
-            if p.customer and len(p.customer.ids) == 1:
-                self._set_pending(None)
-                return self._proceed(dict(pending["action"], customer_id=p.customer.ids[0]))
-            if p.customer and len(p.customer.ids) > 1:
-                return self._ask_choose(pending["action"], p.customer.ids)
             # A name we do not know, said on its own ("Raju"): offer a new khata.
-            words = [t for t in tokenize(p.heard) if not t.sep]
-            if (_allows_new_customer(pending["action"])
-                    and p.intent == "unknown"
-                    and 1 <= len(words) <= 2 and all(t.roman.isalpha() for t in words)):
-                ref = CustomerRef([], pretty_name(words), p.heard, 0.7)
-                self._set_pending(None)
-                return self._with_customer(Parse("name", 0.7, p.heard, new_name=ref), pending["action"])
+            if p.intent == "unknown":
+                heard = p.transcript or p.heard
+                ids, name_words = self._spoken_customer(heard)
+                if ids:
+                    self._set_pending(None)
+                    return (self._ask_choose(pending["action"], ids) if len(ids) > 1
+                            else self._proceed(dict(pending["action"], customer_id=ids[0])))
+                if 1 <= len(name_words) <= 2 and all(t.roman.isalpha() for t in name_words):
+                    ref = CustomerRef([], pretty_name(name_words), " ".join(t.raw for t in name_words), 0.7)
+                    self._set_pending(None)
+                    return self._with_customer(Parse("name", 0.7, heard, new_name=ref), pending["action"])
             return None
         if kind == "price":
             draft = pending["item"]
@@ -563,15 +568,12 @@ class Shop:
     def _pick(self, p: Parse, candidates: list[int]) -> int | None:
         if p.ordinal and 1 <= p.ordinal <= len(candidates):
             return candidates[p.ordinal - 1]
-        if p.customer:
-            ids = [c for c in p.customer.ids if c in candidates]
-            if len(ids) == 1:
-                return ids[0]
-        # a surname alone: "Sharma wale"
-        words = {w.lower() for w in p.heard.split()}
-        hits = [c for c in candidates
-                if self.customer(c)["name"].split()[-1].lower() in words]
+        ids, _ = self._spoken_customer(p.transcript or p.heard)
+        hits = [cid for cid in ids if cid in candidates]
         return hits[0] if len(hits) == 1 else None
+
+    def _spoken_customer(self, heard: str) -> tuple[list[int], list[Token]]:
+        return Matcher([], self.customers()).spoken_customer(heard)
 
     def _ask_choose(self, action: dict, ids: list[int]) -> Reply:
         names = [self.customer(c)["name"] for c in ids]
@@ -606,6 +608,35 @@ class Shop:
     def resolve_customer(self, p: Parse, action: dict, confirm: bool = True) -> Reply:
         return self._with_customer(p, dict(action, confirm_customer=confirm))
 
+    def _confirm_new_customer(self, action: dict, ref: CustomerRef) -> Reply:
+        action = dict(action, customer_id=None, new_name=ref.name, new_name_hi=ref.name_raw or ref.name)
+        if "feature" in action:
+            return self._confirm_feature_customer(action)
+        if action["type"] == "open_customer_bill":
+            return self.confirm(action, f"{ref.name} ka khata kholkar bill banaun?",
+                                f"{action['new_name_hi']} का खाता खोलकर बिल बनाऊँ?")
+        if action["type"] in {"udhaar_bill", "split_bill"}:
+            return self._confirm_checkout(action)
+        return self._confirm(action)
+
+    def _ask_customer_suggestion(self, action: dict, ref: CustomerRef, ids: list[int]) -> Reply:
+        names = [self.customer(cid)["name"] for cid in ids]
+        names_hi = [self.customer(cid)["name_hi"] for cid in ids]
+        options = [{"label": name, "send": name} for name in names]
+        name_hi = ref.name_raw or ref.name
+        prompt = f"{ref.name} naam ka khata nahi mila. {' ya '.join(names)}?"
+        say = f"{name_hi} नाम का खाता नहीं मिला। {' या '.join(names_hi)}?"
+        new_option = None
+        if _allows_new_customer(action) or (action.get("type") == "payment" and not action.get("full")):
+            new_option = f"Naya khata {ref.name}"
+            options.append({"label": new_option, "send": new_option})
+            prompt += f" Ya naya khata {ref.name}?"
+            say += f" या नया खाता {name_hi}?"
+        self._set_pending({"kind": "choose", "candidates": ids, "action": action,
+                           "prompt": prompt, "say": say, "options": options,
+                           "suggested_name": asdict(ref), "new_option": new_option})
+        return Reply(prompt, say, "ask", actions=options, status="asked")
+
     def _with_customer(self, p: Parse, action: dict) -> Reply:
         """Resolve the customer for `action`, asking if needed, then confirm or run it."""
         ref: CustomerRef | None = p.customer
@@ -613,18 +644,12 @@ class Shop:
             return self._ask_choose(action, ref.ids)
         if ref and len(ref.ids) == 1:
             return self._proceed(dict(action, customer_id=ref.ids[0]))
-        if p.new_name and _allows_new_customer(action):
-            action = dict(action, customer_id=None, new_name=p.new_name.name,
-                          new_name_hi=p.new_name.name_raw or p.new_name.name)
-            if "feature" in action:
-                return self._confirm_feature_customer(action)
-            if action["type"] == "open_customer_bill":
-                return self.confirm(action, f"{action['new_name']} ka khata kholkar bill banaun?",
-                                    f"{action['new_name_hi']} का खाता खोलकर बिल बनाऊँ?")
-            if action["type"] in {"udhaar_bill", "split_bill"}:
-                return self._confirm_checkout(action)
-            return self._confirm(action)
         if p.new_name:
+            ids = Matcher([], self.customers()).customer_suggestions(p.new_name.name_raw or p.new_name.name)
+            if ids:
+                return self._ask_customer_suggestion(action, p.new_name, ids)
+            if _allows_new_customer(action):
+                return self._confirm_new_customer(action, p.new_name)
             return Reply(f"'{p.new_name.name}' naam ka koi khata nahi mila.",
                          f"{p.new_name.name_raw or p.new_name.name} नाम का कोई खाता नहीं मिला।", "warn", status="failed")
         if action.get("customer_id"):
@@ -662,8 +687,12 @@ class Shop:
         amt = action.get("amount_paise", 0)
         if "new_name" in action:
             name, name_hi = action["new_name"], action["new_name_hi"]
-            text = f"{name} ka khata nahi hai. Naya khata kholkar {money(amt)} udhaar likhun?"
-            say = f"{name_hi} का खाता नहीं है। नया खाता खोलकर {money_say(amt)} उधार लिखूँ?"
+            if action["type"] == "payment":
+                text = f"{name} ka naya khata kholkar {money(amt)} advance jama karun?"
+                say = f"{name_hi} का नया खाता खोलकर {money_say(amt)} एडवांस जमा करूँ?"
+            else:
+                text = f"{name} ka khata nahi hai. Naya khata kholkar {money(amt)} udhaar likhun?"
+                say = f"{name_hi} का खाता नहीं है। नया खाता खोलकर {money_say(amt)} उधार लिखूँ?"
         else:
             c = self.customer(action["customer_id"])
             bal = self.balance(c["id"])
@@ -1575,6 +1604,7 @@ class Shop:
         say = f"समझ नहीं आया। {' या '.join(FALLBACK_OPTIONS[key][2] for key in choices)}?"
         self._set_pending({"kind": "fallback", "choices": choices, "prompt": prompt, "options": options,
                            "customer": asdict(p.customer) if self.khata_unlocked and p.customer else None,
+                           "new_name": asdict(p.new_name) if self.khata_unlocked and p.new_name else None,
                            "amount": p.amount if self.khata_unlocked and _positive_paise(p.amount) else None,
                            "items": [asdict(item) for item in p.items]})
         return Reply(prompt, say, "ask", actions=options, status="asked")
@@ -1599,14 +1629,15 @@ class Shop:
                 return self._do_add_items(Parse("add_items", 1, "", items=[ItemReq(**item) for item in pending["items"]]))
             return Reply("Kaunsa saamaan aur kitna?", "कौन सा सामान और कितना?", "ask", status="asked")
         customer = CustomerRef(**pending["customer"]) if pending.get("customer") else None
-        p = Parse("unknown", 1, "", customer=customer, amount=pending.get("amount"))
+        new_name = CustomerRef(**pending["new_name"]) if pending.get("new_name") else None
+        p = Parse("unknown", 1, "", customer=customer, new_name=new_name, amount=pending.get("amount"))
         if choice == "balance":
             return self._do_balance_query(p)
         if p.amount is None or _positive_paise(p.amount) is None:
             text, say = ("Kitne rupaye ka udhaar?", "कितने रुपये का उधार?") if choice == "credit" else (
                 "Kitne rupaye jama hue?", "कितने रुपये जमा हुए?")
             self._set_pending({"kind": "fallback_amount", "choice": choice, "customer": pending.get("customer"),
-                               "prompt": text, "options": []})
+                               "new_name": pending.get("new_name"), "prompt": text, "options": []})
             return Reply(text, say, "ask", status="asked")
         return self._do_credit_amount(p) if choice == "credit" else self._do_record_payment(p)
 

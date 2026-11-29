@@ -148,7 +148,7 @@ class Matcher:
 
     # -- customers ----------------------------------------------------------
     def customer_at(self, tokens: list[Token], i: int):
-        """(ids, tokens used, confidence) for a customer name starting at i."""
+        """(ids, tokens used, confidence) for an exact phonetic match starting at i."""
         n = len(tokens)
         if i >= n or tokens[i].sep or tokens[i].is_number:
             return None
@@ -167,24 +167,33 @@ class Matcher:
                     full.add(cid)
         if full:
             return sorted(full), full_len, 1.0
-        first = sorted({cid for seq, cid in self._customer_seqs if seq[0] == key})
-        if first:
-            return first, 1, 1.0
-        # A surname alone ("Verma ji") if exactly one customer has it.
-        last = sorted({cid for seq, cid in self._customer_seqs if len(seq) >= 2 and seq[-1] == key})
-        if len(last) == 1 and len(key) >= 3:
-            return last, 1, 0.85
-        if len(key) >= 4:
-            scored: dict[int, float] = {}
-            for seq, cid in self._customer_seqs:
-                r = _ratio(key, seq[0])
-                if r >= 0.8:
-                    scored[cid] = max(scored.get(cid, 0), r)
-            if scored:
-                top = max(scored.values())
-                ids = sorted(c for c, r in scored.items() if r >= top - 0.05)
-                return ids, 1, round(top, 2)
+        ids = {cid for seq, cid in self._customer_seqs if key in (seq[0], seq[-1])}
+        if ids:
+            return sorted(ids), 1, 1.0
         return None
+
+    def customer_suggestions(self, name: str) -> list[int]:
+        """Find similar names for an explicit choice in the conversation."""
+        keys = [t.key for t in tokenize(name) if not t.sep]
+        key = " ".join(keys)
+        if len(key) < 4:
+            return []
+        scored: dict[int, float] = {}
+        for seq, cid in self._customer_seqs:
+            variants = (seq[0], seq[-1]) if len(keys) == 1 else (" ".join(seq),)
+            score = max(_ratio(key, variant) for variant in variants)
+            if score >= 0.8:
+                scored[cid] = max(scored.get(cid, 0), score)
+        top = max(scored.values(), default=0)
+        return sorted(cid for cid, score in scored.items() if score >= top - 0.05)
+
+    def spoken_customer(self, heard: str) -> tuple[list[int], list[Token]]:
+        """Match an entire name answer, allowing a trailing honorific."""
+        words = _content(tokenize(heard))
+        hit = self.customer_at(words, 0)
+        while words and words[-1].key in FILLER_KEYS and (not hit or hit[1] < len(words)):
+            words.pop()
+        return (hit[0] if hit and hit[1] == len(words) else []), words
 
 
 # ---------------------------------------------------------------------------
@@ -194,11 +203,15 @@ def _content(tokens: list[Token]) -> list[Token]:
     return [t for t in tokens if not t.sep]
 
 
-def _find_customer(tokens: list[Token], m: Matcher) -> tuple[CustomerRef | None, set[int]]:
-    for i in range(len(tokens)):
+def _find_customer(tokens: list[Token], m: Matcher,
+                   named_span: set[int]) -> tuple[CustomerRef | None, set[int]]:
+    starts = [min(named_span)] if named_span else range(len(tokens))
+    for i in starts:
         hit = m.customer_at(tokens, i)
         if hit:
             ids, length, conf = hit
+            if length < len(named_span):
+                continue
             span = tokens[i:i + length]
             ref = CustomerRef(
                 ids=ids,
@@ -210,16 +223,22 @@ def _find_customer(tokens: list[Token], m: Matcher) -> tuple[CustomerRef | None,
     return None, set()
 
 
-def _find_new_name(tokens: list[Token], m: Matcher, skip: set[int]) -> tuple[CustomerRef | None, set[int]]:
-    """A person's name that is not a customer yet: the word(s) right before
-    "ke / ka / ko / ne / se" ("Raju ke khaate mein")."""
+def _find_new_name(tokens: list[Token], m: Matcher, *, amount_prefix: bool) -> tuple[CustomerRef | None, set[int]]:
+    """Find a stated name before a case marker or at the start of a money command."""
     markers = {i for i, t in enumerate(tokens) if tags_for(t.key) & {"KA", "KO", "NE", "SE"}}
-    for mi in sorted(markers):
+    # “Sohan Lal paid 100” has no case marker. Treat the whole prefix as the name.
+    ends = sorted(markers)
+    if amount_prefix:
+        payment_start = next((i for i, t in enumerate(tokens) if
+                              t.sep or is_numberish(t) or tags_for(t.key) & {"PAY_VERB", "MONEY", "GOT"}), 0)
+        if payment_start and (not ends or payment_start < ends[0]):
+            ends.insert(0, payment_start)
+    for end in ends:
         words: list[int] = []
-        j = mi - 1
-        while j >= 0 and len(words) < 2:
+        j = end - 1
+        while j >= 0:
             t = tokens[j]
-            if t.sep or t.is_number or j in skip:
+            if t.sep or t.is_number:
                 break
             if t.key in FILLER_KEYS and not words:
                 j -= 1  # "Raju bhai ke" -> skip "bhai"
@@ -228,14 +247,14 @@ def _find_new_name(tokens: list[Token], m: Matcher, skip: set[int]) -> tuple[Cus
                 t.key in FUNCTION_KEYS
                 or t.key in UNIT_KEYS
                 or is_numberish(t)
-                or m.product_at(tokens, j, allow_verbish=True)
+                or m.product_at(tokens, j, allow_verbish=True, fuzzy=False)
                 or not t.roman.isalpha()
             ):
                 break
-            words.insert(0, j)
+            words.append(j)
             j -= 1
-        if words:
-            span = [tokens[k] for k in words]
+        if words and (end in markers or j < 0):
+            span = [tokens[k] for k in reversed(words)]
             ref = CustomerRef(
                 ids=[],
                 name=pretty_name(span),
@@ -601,9 +620,14 @@ def parse(text: str, m: Matcher, language: str | None = None) -> Parse:
         item, amount = price
         return Parse("set_price", 0.98, heard, items=[item], amount=amount, tags=tags)
 
-    customer, cust_span = _find_customer(tokens, m)
-    items = _extract_items(tokens, m, cust_span)
-    amount = _find_amount(tokens, m, cust_span)
+    amount_prefix = (not tags & {"KHATA", "UDHAAR"}
+                     and ("STRONG_PAY" in tags or _find_amount(tokens, m, set()) is not None))
+    new_name, named_span = _find_new_name(tokens, m, amount_prefix=amount_prefix)
+    directed = amount_prefix or bool(tags & {"KHATA", "UDHAAR", "NAAM", "REMIND", "PAY_VERB", "STRONG_PAY", "GOT"})
+    customer, cust_span = _find_customer(tokens, m, named_span if directed else set())
+    skip = cust_span or (named_span if directed else set())
+    items = _extract_items(tokens, m, skip)
+    amount = _find_amount(tokens, m, skip)
     product_ids = list(dict.fromkeys(i.product_id for i in items if i.product_id is not None))
     has_qty = any(i.value is not None and i.product_id is not None for i in items)
     item_conf = min([i.conf for i in items], default=1.0)
@@ -647,7 +671,7 @@ def parse(text: str, m: Matcher, language: str | None = None) -> Parse:
     # 3. Khata questions and actions. A name we do not know yet may follow.
     def needs_name() -> None:
         if customer is None:
-            p.new_name, _ = _find_new_name(tokens, m, set())
+            p.new_name = new_name
 
     if "BILL" in tags and not tags & {"KHATA", "UDHAAR", "PAYMODE", "PRICE", "KITNA", "REMOVE"}:
         if tags & {"ORDINAL1", "ORDINAL2"} or pkey("teesra") in only:
@@ -674,7 +698,7 @@ def parse(text: str, m: Matcher, language: str | None = None) -> Parse:
             p.extra["old_item"] = before
             return done("edit_line", 0.95)
     if not product_ids and "PAYMODE" in tags:
-        parts = _split_parts(tokens, cust_span)
+        parts = _split_parts(tokens, skip)
         payment_language = customer and ("NE" in tags or "STRONG_PAY" in tags) and "PAY_VERB" in tags
         if len({part["mode"] for part in parts}) > 1 and (
             not payment_language or all(part["kind"] != "missing" for part in parts)
@@ -692,22 +716,24 @@ def parse(text: str, m: Matcher, language: str | None = None) -> Parse:
         "WHO" in tags or ("ALL" in tags and tags & {"KITNA", "SHOW"})
     ):
         return done("all_dues", 0.9)  # "kiska kitna baaki", "sab ka udhaar kitna hai"
-    if customer and amount is None and "ALL" in tags and "STRONG_PAY" in tags:
+    if (customer or new_name) and amount is None and "ALL" in tags and "STRONG_PAY" in tags:
+        needs_name()
         p.full = True  # "Mohan ne poora hisaab chuka diya"
         p.pay_mode = "upi" if "DIGITAL" in tags else "cash"
-        return done("record_payment", 0.88 * customer.conf)
-    if customer and amount is None and not tags & {"WRITE"} and (
+        return done("record_payment", 0.88 * (customer.conf if customer else 0.7))
+    if (customer or new_name) and amount is None and not tags & {"WRITE"} and (
         "BAAKI" in tags or "HISAAB" in tags or ("KITNA" in tags and tags & {"UDHAAR", "KHATA"})
         or ("KHATA" in tags and "SHOW" in tags)  # "Sita ka khata dikhao"
     ):
-        return done("balance_query", 0.92 * customer.conf)
+        needs_name()
+        return done("balance_query", 0.92 * (customer.conf if customer else 0.7))
     if amount is not None and not has_qty and (
         "STRONG_PAY" in tags
         or ("NE" in tags and "PAY_VERB" in tags)
         or ("SE" in tags and "GOT" in tags)
         or ("PAY_VERB" in tags and "MONEY" in tags and not tags & {"UDHAAR", "KHATA"})
-        or (customer and "PAY_VERB" in tags and not tags & {"UDHAAR", "KHATA", "KO"})
-    ) and (customer or not tags & {"PAYMODE"}):
+        or ((customer or new_name) and "PAY_VERB" in tags and not tags & {"UDHAAR", "KHATA", "KO"})
+    ) and (customer or new_name or not tags & {"PAYMODE"}):
         needs_name()
         if customer or p.new_name:
             p.pay_mode = "upi" if "DIGITAL" in tags else "cash"
@@ -742,4 +768,6 @@ def parse(text: str, m: Matcher, language: str | None = None) -> Parse:
         known = [i for i in items if i.product_id is not None]
         conf = 0.93 * item_conf if known else 0.6
         return done("add_items", conf)
+    if directed and amount is not None:
+        needs_name()
     return done("unknown", 0.2)

@@ -15,7 +15,7 @@ SPECIAL = {
     "ୟ": "य", "ୱ": "व",
     "ൺ": "ण्", "ൻ": "न्", "ർ": "र्", "ൽ": "ल्", "ൾ": "ळ्", "ൿ": "क्",
     "ൔ": "म्", "ൕ": "य्", "ൖ": "ऴ्",
-    "ਁ": "ँ", "ੰ": "ं",
+    "ਁ": "ँ", "ੰ": "ं", "ਸ਼": "श",
 }
 
 
@@ -26,7 +26,8 @@ def script(ch: str) -> str | None:
 def _deva(run: str) -> str:
     out = []
     geminate = False
-    for ch in normalize("NFC", run):
+    # Unicode leaves Gurmukhi sha decomposed as sa + nukta in NFC.
+    for ch in normalize("NFC", run).replace("ਸ਼", "ਸ਼"):
         if ch == "ੱ":
             geminate = True
             continue
@@ -49,5 +50,5 @@ def romanize(text: str, *, devanagari: bool = True) -> str:
             continue
         if code != "mr":
             run = _deva(run)
-        parts.append(transliterate(run, drop_schwas=code in {"mr", "gu", "pa"}))
+        parts.append(transliterate(run, drop_schwas=code in {"mr", "gu", "pa", "bn"}))
     return "".join(parts)
