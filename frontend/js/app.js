@@ -109,6 +109,7 @@ speaker.onSpeakingChange = (speaking) => els.reply.toggleAttribute('data-speakin
 
 export const ctx = {
   send: sendCommand,
+  reviewUpi: (text) => sendCommand(text, { source: 'share', bulkUpi: true }),
   api,
   speak: (say) => speaker.speak(say),
   navigate: (id) => screen.navigate(id),
@@ -148,36 +149,44 @@ const offline = createOfflineCommands({
 });
 
 /** Send one command and redraw from the reply. Resolves true on success. */
-async function sendCommand(text, { source = 'text', language = voice.language, id, replay = false } = {}) {
+async function sendCommand(text, { source = 'text', language = voice.language, id, replay = false, bulkUpi = false } = {}) {
   const phrase = text.trim();
   if (!phrase || ui.busy) return false;
 
   speaker.cancel();
   if (source !== 'voice') voice.pause();
-  if (phrase.length > MAX_COMMAND_CHARS) {
+  if (bulkUpi && phrase.length > 32000) {
+    toast('Ek baar mein 32,000 characters tak UPI messages daliye.', 'warn');
+    return false;
+  }
+  if (!bulkUpi && phrase.length > MAX_COMMAND_CHARS) {
     paintTooLong(phrase);
     return false;
   }
+  const heard = bulkUpi ? 'UPI messages' : phrase;
   setBusy(true);
   // Show "thinking" only if the server takes a moment, so quick replies don't flicker.
-  thinkingTimer = setTimeout(() => paintThinking(phrase), 180);
+  thinkingTimer = setTimeout(() => paintThinking(heard), 180);
   const command = { text: phrase, source, language, id: id ?? newRequestId() };
-  const transmit = () => endpoints.command(phrase, command);
+  const transmit = () => bulkUpi ? api('/api/upi/bulk', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': command.id },
+    body: JSON.stringify({ text: phrase }),
+  }) : endpoints.command(phrase, command);
 
   try {
-    if (!replay && offline.canQueue(source) && !navigator.onLine) return await saveOffline(command);
+    if (!bulkUpi && !replay && offline.canQueue(source) && !navigator.onLine) return await saveOffline(command);
     let result;
     try {
       result = replay ? await transmit() : await offline.send(transmit);
     } catch (error) {
-      if (!replay && offline.canQueue(source) && error instanceof TypeError && !error.status) {
+      if (!bulkUpi && !replay && offline.canQueue(source) && error instanceof TypeError && !error.status) {
         return await saveOffline(command);
       }
       throw error;
     }
     clearTimeout(thinkingTimer);
     applyState(result.state, result.reply?.highlight ?? result.highlight);
-    paintResult(result, source);
+    paintResult(bulkUpi ? { ...result, heard } : result, source);
     const reply = result.reply;
     const english = speaker.voice?.lang.startsWith('en') || (!speaker.voice && language.startsWith('en'));
     speaker.speak(english ? reply?.text : (reply?.say || reply?.text));
@@ -186,8 +195,8 @@ async function sendCommand(text, { source = 'text', language = voice.language, i
     clearTimeout(thinkingTimer);
     if (replay) throw error;
     // 422 means the server could not take this text as a command (in practice: too long).
-    if (error.status === 422) paintTooLong(phrase);
-    else paintReply({ tone: 'error', heard: phrase, text: `Server se jawab nahi aaya. ${errorText(error)}` });
+    if (error.status === 422 && !bulkUpi) paintTooLong(phrase);
+    else paintReply({ tone: 'error', heard, text: `Server se jawab nahi aaya. ${errorText(error)}` });
     return false;
   } finally {
     setBusy(false);

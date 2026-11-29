@@ -1,0 +1,77 @@
+from datetime import timedelta
+
+from app.db import Database
+from app.engine import Shop
+from app.features.upi import _parse_bulk, _stage_bulk, daily_upi_totals
+
+
+def review(shop, text, key=None):
+    payments, unread = _parse_bulk(text)
+    return _stage_bulk(shop, text, payments, unread, key)
+
+
+def test_bulk_reads_back_once_credits_unique_matches_and_undoes_the_whole_list():
+    shop = Shop(Database(":memory:"))
+    ramesh = next(c["id"] for c in shop.customers() if c["name"] == "Ramesh Kumar")
+    balance = shop.balance(ramesh)
+    text = "\n".join([
+        "You received ₹150.25 from Ramesh Kumar",
+        "UPI Ref No: DEMO0011",
+        "PhonePe: You received ₹150.25 from Ramesh Kumar. UTR: DEMO0011",
+        "You received ₹30 from Sunil. UPI Ref: DEMO0012",
+        "You received ₹20 from Demo Payer. UPI Ref: DEMO0013",
+        "You received ₹10 from Ramesh Kumar. UPI Ref: DEMO0014",
+        "You received ₹25 from Ramesh Kumar. UPI Ref: DEMO0014",
+        "You received a collect request for ₹200",
+    ])
+    first = review(shop, text, "same-key")
+    assert first["status"] == "asked" and first["card"]["type"] == "upi.bulk"
+    assert first["card"]["duplicates"] == 1 and first["card"]["conflicts"] == 2 and first["card"]["unread"] == 1
+    assert [row["customer_id"] for row in first["card"]["rows"]] == [ramesh, None, None]
+    assert [row["ambiguous"] for row in first["card"]["rows"]] == [False, True, False]
+    assert shop.balance(ramesh) == balance and not shop.db.q("SELECT 1 FROM upi_inbox")
+    assert review(shop, "You received ₹300 from Demo Payer", "same-key") == first
+    assert len(shop.db.q("SELECT id FROM upi_bulk_batches")) == 1
+    second = shop.handle("haan", request_id="bulk-confirm")
+    assert second["status"] == "done" and shop.balance(ramesh) == balance - 15025
+    assert shop.handle("haan", request_id="bulk-confirm") == second
+    summary = {"received_paise": 20025, "khata_paise": 15025, "unassigned_paise": 5000}
+    assert second["state"]["features"]["upi"]["today"] == summary
+    assert shop.handle("आज यूपीआई से कितना आया")["card"] == {"type": "upi.today", **summary}
+    assert review(shop, text)["card"]["rows"] == []
+    assert review(shop, "Paytm: You received ₹30 from Sunil. UPI Ref: DEMO0012")["card"]["duplicates"] == 1
+    assert shop.handle("galat ho gaya")["status"] == "done"
+    assert shop.balance(ramesh) == balance
+    assert daily_upi_totals(shop.ctx, shop.ctx.now().date())["received_paise"] == 0
+    assert len(shop.db.q("SELECT inbox_id FROM upi_bulk_receipts")) == 3
+
+
+def test_daily_total_keeps_existing_payments_and_confirmation_dates_separate():
+    shop = Shop(Database(":memory:"))
+    ramesh = next(c["id"] for c in shop.customers() if c["name"] == "Ramesh Kumar")
+    shop.record_confirmed_payment(ramesh, 7500, "upi", "Demo", ref="DEMO0050")
+    shop.handle("ek Maggi")
+    bill = shop.open_bill_state()[0]
+    shop.close_confirmed_paid_bill("upi", bill["id"], bill["total_paise"], "DEMO0051")
+    text = ("You received ₹75 from Ramesh Kumar. UPI Ref: DEMO0050\n"
+            f"You received ₹{bill['total_paise'] / 100} from Demo Payer. UPI Ref: DEMO0051\n"
+            "You received ₹11 from Demo Payer. UPI Ref: DEMO0052")
+    assert review(shop, text)["card"]["duplicates"] == 2
+    shop.handle("haan")
+    day = shop.ctx.now().date()
+    assert daily_upi_totals(shop.ctx, day) == {
+        "received_paise": 8600 + bill["total_paise"], "khata_paise": 7500, "unassigned_paise": 1100,
+    }
+    assert daily_upi_totals(shop.ctx, day - timedelta(days=1))["received_paise"] == 0
+
+
+def test_bulk_rechecks_matches_after_review_and_allows_cancel():
+    shop = Shop(Database(":memory:"))
+    ramesh = next(c["id"] for c in shop.customers() if c["name"] == "Ramesh Kumar")
+    text = "You received ₹150 from Ramesh Kumar. UPI Ref: DEMO0015\nYou received ₹20 from Demo Payer. UPI Ref: DEMO0016"
+    assert review(shop, text)["status"] == "asked"
+    shop.record_confirmed_payment(ramesh, 15000, "upi", "Demo", ref="DEMO0015")
+    refreshed = shop.handle("haan")
+    assert refreshed["status"] == "asked" and len(refreshed["card"]["rows"]) == 1
+    shop.handle("nahi")
+    assert not shop.db.q("SELECT * FROM upi_bulk_receipts")
