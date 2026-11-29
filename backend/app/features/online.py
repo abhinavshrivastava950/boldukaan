@@ -126,7 +126,7 @@ def _storefront(request: Request, slug: str):
     )
     order_url = escape(_shop_path(slug) + "/order", quote=True)
     order = (f'<form action="{order_url}" method="get">{rows}'
-             '<button class="public-button" type="submit">WhatsApp par order karein</button></form>') if rows else '<p>Abhi stock khali hai.</p>'
+             '<button class="public-button" type="submit">WhatsApp par order karein</button></form>') if rows else '<p>Abhi order ke liye koi saamaan listed nahi hai. Baad mein phir dekhein.</p>'
     body = (f'<header class="public-heading"><h1>{escape(title)}</h1></header>'
             f'<section class="public-section"><h2>Stock mein</h2>{order}</section>'
             + _payment_section(_pay_url(shop), "UPI se pay karein", demo=bool(shop["is_demo"])))
@@ -245,6 +245,7 @@ class OnlineFeature(Feature):
 
     def state(self, ctx: Ctx) -> dict:
         return {"url": _public_url(_shop_path(shop_payment_details(ctx)["slug"])),
+                "has_items": ctx.db.one("SELECT 1 FROM products WHERE shop_id = ? AND stock > 0 LIMIT 1", (ctx.shop_id,)) is not None,
                 "customers": [dict(row) for row in ctx.db.q(
                     "SELECT id, name FROM customers WHERE shop_id = ? ORDER BY name, id", (ctx.shop_id,),
                 )]}
