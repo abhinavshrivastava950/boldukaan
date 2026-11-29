@@ -2205,16 +2205,22 @@ body[data-busy] .mic::after {
 
   .console {
     display: grid;
-    grid-template-columns: 116px minmax(0, 1fr);
+    grid-template-columns: 112px minmax(0, 1fr);
     grid-template-areas:
-      "mic voice"
-      "mic reply"
-      "form form"
+      "mic   voice"
+      "tour  tour"
+      "form  form"
       "chips chips";
-    grid-template-rows: auto 1fr auto auto;
-    column-gap: 22px;
+    grid-template-rows: auto auto auto auto;
+    align-items: center;
+    column-gap: 20px;
     row-gap: 12px;
     padding: 20px 22px;
+  }
+
+  .judge-tour {
+    grid-area: tour;
+    margin-block-end: 0;
   }
 
   .dock {
@@ -2223,13 +2229,13 @@ body[data-busy] .mic::after {
 
   .mic {
     --size: 96px;
-    align-self: start;
+    align-self: center;
     justify-self: center;
-    margin: 4px 0;
+    margin: 2px 0;
   }
 
   .voice {
-    align-self: end;
+    align-self: center;
     min-height: 24px;
   }
 
@@ -2251,14 +2257,13 @@ body[data-busy] .mic::after {
   }
 
   .composer {
-    margin-top: 6px;
+    margin-top: 4px;
   }
 
   .chips-wrap {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    margin-top: 4px;
+    display: grid;
+    gap: 8px;
+    margin-top: 2px;
   }
 
   .chips-label {
@@ -2268,9 +2273,10 @@ body[data-busy] .mic::after {
     overflow: visible;
     clip: auto;
     flex: none;
-    font-size: 0.9375rem;
-    font-weight: 650;
-    color: var(--ink-3);
+    font-size: 1.0625rem;
+    font-weight: 600;
+    color: var(--ink-2);
+    white-space: normal;
   }
 
   .chips {
