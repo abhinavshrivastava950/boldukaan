@@ -61,3 +61,10 @@ def test_confirmed_drawer_count_and_undo_update_score():
     assert shop.state()["features"]["score"]["today_points"] == 20
     assert shop.handle("galat ho gaya")["status"] == "done"
     assert shop.state()["features"]["score"]["today_points"] == 0
+
+
+def test_score_hindi_summary_and_no_supplier_bridge():
+    shop = Shop(Database(":memory:"))
+    assert shop.handle("आज का स्कोर।")["card"]["type"] == "score.summary"
+    assert shop.handle("supplier ko follow up kar diya")["intent"] != "score.supplier"
+    assert not shop.db.q("SELECT id FROM score_events WHERE kind = 'supplier_followed_up'")

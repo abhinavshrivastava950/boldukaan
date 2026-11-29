@@ -196,17 +196,18 @@ class ScoreFeature(Feature):
     def detect(self, u: Utterance) -> Parse | None:
         text = canonical(u.text)
         extra = {"strong": True}
-        if text in {"aaj ka score", "aaj ka dukaan score", "dukaan score", "dukan score"}:
+        spoken = " ".join(u.text.casefold().strip(" .!।?").split())
+        if (text in {"aaj ka score", "aaj ka dukaan score", "dukaan score", "dukan score"}
+                or spoken in {"आज का स्कोर", "आज का दुकान स्कोर", "दुकान स्कोर"}):
             return Parse("score.show", 1, u.text, extra=extra)
-        if re.fullmatch(r"(?:.+ ko )?reminder bhej (?:diya|dia)", text):
+        if (re.fullmatch(r"(?:.+ ko )?reminder bhej (?:diya|dia)", text)
+                or re.fullmatch(r"(?:.+ को )?रिमाइंडर भेज दिया", spoken)):
             customer = u.core.customer
             if not customer and (hit := u.m.customer_at(u.words, 0)):
                 ids, length, confidence = hit
                 name = " ".join(word.raw for word in u.words[:length])
                 customer = CustomerRef(ids, name, name, confidence)
             return replace(u.core, intent="score.reminder", customer=customer, extra=extra)
-        if text in {"supplier ko follow up kar diya", "supplier se baaki saamaan puchh liya"}:
-            return Parse("score.supplier", 1, u.text, extra=extra)
         return None
 
     def handle(self, ctx: Ctx, p: Parse) -> Reply:
@@ -218,8 +219,6 @@ class ScoreFeature(Feature):
                 return Reply("Kisko reminder bheja? Naam ke saath boliye.",
                              "किसको रिमाइंडर भेजा? नाम के साथ बोलिए।", "warn", status="failed")
             return ctx.shop.resolve_customer(p, {"feature": self.name, "op": "reminder"}, confirm=False)
-        if op == "supplier":
-            return self.confirmed(ctx, {"op": op})
         score = self.state(ctx)
         return Reply(f"Aaj {score['today_points']} point. Is hafte {score['week_points']} point.",
                      f"आज {score['today_points']} पॉइंट। इस हफ़्ते {score['week_points']} पॉइंट।",
@@ -228,15 +227,9 @@ class ScoreFeature(Feature):
     def confirmed(self, ctx: Ctx, action: dict) -> Reply:
         from ..engine import Reply
 
-        if action["op"] == "reminder":
-            cid = action["customer_id"]
-            uid = _store_event(ctx, "reminder_sent", customer_id=cid)
-            text, say = "Reminder bhejne ki entry likh li.", "रिमाइंडर भेजने की एंट्री लिख ली।"
-        else:
-            uid = _store_event(ctx, "supplier_followed_up")
-            text, say = "Supplier se poochhne ki entry likh li.", "सप्लायर से पूछने की एंट्री लिख ली।"
+        uid = _store_event(ctx, "reminder_sent", customer_id=action["customer_id"])
         ctx.shop.push_undo({"feature": self.name, "label": "Dukaan Score", "id": uid})
-        return Reply(text, say)
+        return Reply("Reminder bhejne ki entry likh li.", "रिमाइंडर भेजने की एंट्री लिख ली।")
 
     def undo(self, ctx: Ctx, entry: dict) -> Reply:
         from ..engine import Reply

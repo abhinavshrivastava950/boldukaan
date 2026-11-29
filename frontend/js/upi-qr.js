@@ -7,7 +7,7 @@ export function qrPath(amountPaise, note) {
 export async function loadQr(container, path, signal) {
   try {
     const url = new URL(path, location.origin);
-    if (url.origin !== location.origin || url.pathname !== '/api/upi/qr.svg') return false;
+    if (url.origin !== location.origin || !['/api/upi/qr.svg', '/api/upi/demo-qr.svg'].includes(url.pathname)) return false;
     const response = await fetch(url, { cache: 'no-store', signal });
     if (!response.ok || !response.headers.get('content-type')?.startsWith('image/svg+xml')) return false;
     const blob = await response.blob();

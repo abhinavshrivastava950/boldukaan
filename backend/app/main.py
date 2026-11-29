@@ -21,7 +21,7 @@ from .db import Database
 from .engine import Shop
 from .features import FEATURES
 from .lang.langs import LANGUAGES
-from .features.online import public_origin, public_router
+from .features.online import public_router
 from .services import InvalidRecord, MissingRecord
 
 FRONTEND = Path(os.environ.get("BOLDUKAAN_FRONTEND", Path(__file__).resolve().parents[2] / "frontend"))
@@ -78,11 +78,7 @@ async def missing_record(request, exc):
 @app.middleware("http")
 async def fresh_screen_files(request, call_next):
     """Revalidate screen files so the browser picks up updates; API replies are never cached."""
-    origin = public_origin.set(str(request.base_url).rstrip("/"))
-    try:
-        response = await call_next(request)
-    finally:
-        public_origin.reset(origin)
+    response = await call_next(request)
     if request.url.path.startswith("/api/"):
         response.headers.setdefault("Cache-Control", "no-store")
     else:
