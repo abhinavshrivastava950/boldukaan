@@ -6,6 +6,7 @@ from app.db import Database, IST, iso
 from app.engine import Shop
 from app.features import expenses, galla, insights
 from app.lang.normalize import tokenize
+from app.services import credit, sales
 
 
 NOW = datetime(2026, 11, 29, 19, tzinfo=IST)
@@ -91,6 +92,12 @@ def test_drawer_reconciliation_traces_and_undo(db):
     assert report["lines"]["cash_repayments"]["entries"][0]["id"] == 1
     assert [(r["source"], r["id"]) for r in report["lines"]["payouts"]["entries"]] == [
         ("drawer", payout), ("expense", expense)]
+    assert [row["id"] for row in credit.payment_entries(db, 1, EARLIER, NOW, pay_mode="upi")] == [2]
+    assert credit.payment_entries(db, 2, EARLIER, NOW, pay_mode="cash") == []
+    db.run("INSERT INTO ledger (shop_id,customer_id,type,amount_paise,delta_paise,pay_mode,reverses_id,created_at)"
+           " VALUES (1,1,'reversal',10000,10000,'cash',1,?)", (iso(NOW + timedelta(seconds=1)),))
+    assert [row["id"] for row in credit.payment_entries(db, 1, EARLIER, NOW, pay_mode="cash")] == [1]
+    assert credit.payment_entries(db, 1, EARLIER, NOW + timedelta(seconds=1), pay_mode="cash") == []
     assert galla.reverse_cash(db, 2, payout, NOW) is None
     assert galla.reverse_cash(db, 1, payout, NOW)
     assert galla.drawer_report(db, 1, NOW)["expected_paise"] == 115000
@@ -147,6 +154,9 @@ def test_daily_summary_and_void_bill_trace(db):
     assert [row["qty"] for row in trace["stock"]] == [-2, 2]
     assert insights.day_summary(db, 1, NOW)["total_sales_paise"] == 0
     assert insights.day_summary(db, 1, EARLIER)["total_sales_paise"] == 50000
+    assert [row["amount_paise"] for row in sales.payment_entries(db, 1, EARLIER, EARLIER, pay_mode="upi")] == [15000]
+    assert sales.payment_entries(db, 1, EARLIER, NOW, pay_mode="upi") == []
+    assert sales.payment_entries(db, 2, EARLIER, EARLIER, pay_mode="upi") == []
 
 
 def test_aged_dues_fifo_and_payment_reversal(db):

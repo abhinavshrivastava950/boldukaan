@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import TYPE_CHECKING
 
-from ..db import iso
+from ..db import Database, iso
 from . import InvalidRecord, MissingRecord
 
 if TYPE_CHECKING:
@@ -60,6 +61,23 @@ def history(ctx: Ctx, customer_id: int) -> list[dict]:
         running += row["delta_paise"]
         entries.append(dict(row, running_balance_paise=running))
     return list(reversed(entries))
+
+
+def payment_entries(db: Database, shop_id: int, start: datetime, end: datetime, *,
+                    pay_mode: str | None = None) -> list[dict]:
+    """Return khata collections still active at the inclusive reporting cutoff."""
+    stop = iso(end)
+    mode_filter = " AND e.pay_mode = ?" if pay_mode is not None else ""
+    args = (shop_id, iso(start), stop, stop)
+    if pay_mode is not None:
+        args = (*args, pay_mode)
+    rows = db.q(
+        "SELECT e.* FROM ledger e WHERE e.shop_id = ? AND e.created_at BETWEEN ? AND ? AND e.type = 'payment'"
+        " AND NOT EXISTS (SELECT 1 FROM ledger r"
+        " WHERE r.shop_id = e.shop_id AND r.reverses_id = e.id AND r.created_at <= ?)"
+        f"{mode_filter} ORDER BY e.created_at, e.id", args,
+    )
+    return [dict(row) for row in rows]
 
 
 def period_totals(ctx: Ctx, start: str) -> dict:
