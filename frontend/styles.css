@@ -367,6 +367,8 @@ kbd {
 
 .topbar {
   position: relative;
+  width: 100%;
+  overflow-x: clip;
   background: var(--card);
   border-bottom: 2px solid var(--brand);
 }
@@ -376,6 +378,8 @@ kbd {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  width: 100%;
+  min-width: 0;
   min-height: var(--header-h);
   max-width: var(--max);
   margin: 0 auto;
@@ -962,7 +966,7 @@ body[data-busy] .send-btn {
     "form  mic";
   align-items: center;
   gap: 8px 12px;
-  max-width: 100vw;
+  max-width: 100%;
   overflow: hidden;
   padding: 10px var(--gutter) calc(12px + env(safe-area-inset-bottom));
   background: var(--card);
@@ -972,16 +976,20 @@ body[data-busy] .send-btn {
 .voice {
   grid-area: voice;
   min-width: 0;
+  max-width: 100%;
   align-self: end;
 }
 
 .voice-status {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
   font-size: 0.95rem;
   font-weight: 650;
   color: var(--voice-deep);
+  white-space: normal;
   overflow-wrap: anywhere;
 }
 
@@ -989,9 +997,16 @@ body[data-busy] .send-btn {
   content: "";
   width: 8px;
   height: 8px;
+  margin-top: 0.45em;
   flex: none;
   border-radius: 50%;
   background: var(--voice);
+}
+
+@media (max-width: 360px) {
+  .mic {
+    --size: 72px;
+  }
 }
 
 .voice-status[data-tone="listening"] {
