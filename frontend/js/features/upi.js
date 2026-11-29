@@ -1,5 +1,6 @@
 import { registerCard, registerPanel, registerView } from '../registry.js';
 import { formatMoney, h } from '../ui.js';
+import { loadQr } from '../upi-qr.js';
 
 const rupees = (paise) => formatMoney(paise / 100);
 
@@ -10,12 +11,31 @@ function command(ctx, label, send, primary = false) {
   }, label);
 }
 
-registerCard('upi.qr', (card) => h('div', { class: 'upi-qr' },
-  h('strong', { class: 'num' }, rupees(card.amount_paise)),
-  card.demo ? h('small', {}, 'Demo UPI ID') : null,
-  h('img', { src: card.svg_url, alt: `UPI QR for ${rupees(card.amount_paise)}`, width: 180, height: 180 }),
-  h('a', { class: 'action', href: card.upi_url }, 'UPI app kholein'),
-));
+function upiLink(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'upi:' && url.hostname === 'pay' ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+registerCard('upi.qr', (card) => {
+  const qr = h('div', { class: 'upi-qr', hidden: true });
+  const link = upiLink(card.upi_url);
+  const status = h('p', { class: 'card-sub', role: 'status', hidden: true });
+  loadQr(qr, card.svg_url).then((loaded) => {
+    if (!loaded) {
+      status.textContent = 'UPI QR nahi khul paaya.';
+      status.hidden = false;
+    }
+  });
+  return h('section', { class: 'upi-qr', 'aria-label': 'UPI payment' },
+    h('strong', { class: 'num' }, rupees(card.amount_paise)),
+    card.demo ? h('small', {}, 'Demo UPI ID') : null,
+    qr, status, link ? h('a', { class: 'action', href: link }, 'UPI app kholein') : null,
+  );
+});
 
 registerCard('upi.inbox', (card, ctx) => {
   const waiting = card.inbox.filter((entry) => !entry.matched).length;

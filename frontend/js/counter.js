@@ -6,13 +6,16 @@ import { $, formatQty, h } from './ui.js';
 const els = {
   stock: $('#stock'),
   stockList: $('#stock-list'),
+  activity: $('#activity'),
 };
 
 export function renderCounter(state, highlight, firstPaint) {
   renderBill(state.bill, highlight, firstPaint, Boolean(state.pending));
-  renderToday(state.today, highlight?.type === 'today', firstPaint);
+  renderToday(state, highlight?.type === 'today', firstPaint);
   renderLowStock(state.low_stock);
-  renderActivity(state.activity, firstPaint);
+  const locked = state.shop?.locked === true;
+  els.activity.hidden = locked;
+  renderActivity(locked ? [] : state.activity, firstPaint);
 }
 
 function renderLowStock(products = []) {

@@ -1,4 +1,4 @@
-import { $, clock, dayLabel, errorText, formatMoney, formatWhen, h, initials, langOf, setMoney, toDate } from './ui.js';
+import { $, clock, dayLabel, errorText, formatMoney, formatWhen, h, initials, langOf, rupees, setMoney, toDate } from './ui.js';
 
 const els = {
   khataTotal: $('#khata-total'),
@@ -16,9 +16,13 @@ const ENTRY_TYPES = {
   reversal: { label: 'Reversal', sign: '' },
 };
 
-export function renderKhata(khata, focusId, ctx) {
-  const customers = khata?.customers ?? [];
-  setMoney(els.khataTotal, khata?.total_outstanding);
+export function renderKhata(khata, focusId, ctx, firstPaint) {
+  const locked = ctx.state()?.shop?.locked === true;
+  const customers = locked ? [] : khata?.customers ?? [];
+  els.khataTotal.parentElement.hidden = locked;
+  els.khataList.hidden = locked;
+  setMoney(els.khataTotal, locked ? 0 : rupees(khata?.total_outstanding_paise, khata?.total_outstanding),
+    !locked && !firstPaint);
 
   // A highlighted row glows where it is; the page is not scrolled to it,
   // so the reply the shopkeeper is reading stays put.
@@ -39,13 +43,20 @@ export function renderKhata(khata, focusId, ctx) {
         customer.name_hi && customer.name_hi !== customer.name ? h('span', { class: 'khata-name-hi', lang: 'hi' }, customer.name_hi) : null,
       ),
       daysChip(customer.days_since),
-      h('span', { class: 'khata-amount num' }, formatMoney(customer.balance)),
+      h('span', { class: 'khata-amount num' }, formatMoney(rupees(customer.balance_paise, customer.balance))),
     );
     return h('li', {}, row);
   });
 
   els.khataList.replaceChildren(...items);
-  els.khataEmpty.hidden = customers.length > 0;
+  els.khataEmpty.hidden = locked || customers.length > 0;
+}
+
+export function clearCustomerDrawer() {
+  drawerRequest++;
+  if (els.drawer.open) els.drawer.close();
+  renderDrawerHead({ name: 'Khata' });
+  els.drawerBody.replaceChildren();
 }
 
 /** "aaj" / "3 din", warming in colour as a debt gets older. */
@@ -58,6 +69,7 @@ function daysChip(days) {
 }
 
 async function openCustomer(id, ctx) {
+  if (ctx.state()?.shop?.locked) return;
   const request = ++drawerRequest;
   const known = ctx.state()?.khata?.customers?.find((customer) => customer.id === id);
   renderDrawerHead(known ?? { name: 'Khata' });
@@ -89,7 +101,7 @@ function renderDrawerHead(customer) {
 function renderCustomer({ customer, entries = [] }) {
   renderDrawerHead(customer);
 
-  const balance = Number(customer.balance) || 0;
+  const balance = rupees(customer.balance_paise, customer.balance);
   const summary = h(
     'div',
     { class: 'ledger-sum' },
@@ -117,7 +129,8 @@ function renderCustomer({ customer, entries = [] }) {
         { class: 'entries' },
         ...sorted.map((entry) => {
           const type = ENTRY_TYPES[entry.type] ?? { label: entry.type, sign: '' };
-          const amount = type.sign ? `${type.sign}${formatMoney(Math.abs(entry.amount))}` : formatMoney(entry.amount);
+          const value = rupees(entry.amount_paise, entry.amount);
+          const amount = type.sign ? `${type.sign}${formatMoney(Math.abs(value))}` : formatMoney(value);
           const date = toDate(entry.at);
           return h(
             'li',
@@ -138,7 +151,7 @@ function renderCustomer({ customer, entries = [] }) {
               'div',
               { class: 'entry-money' },
               h('span', { class: 'entry-amount num' }, amount),
-              h('span', { class: 'entry-balance num' }, `Baaki ${formatMoney(entry.running_balance)}`),
+              h('span', { class: 'entry-balance num' }, `Baaki ${formatMoney(rupees(entry.running_balance_paise, entry.running_balance))}`),
             ),
           );
         }),

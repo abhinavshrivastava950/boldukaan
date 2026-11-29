@@ -6,11 +6,16 @@
   <title>BolDukaan</title>
   <meta name="description" content="BolDukaan is a voice-first counter assistant for kirana shops. Speak the items while packing and the bill builds itself.">
   <meta name="theme-color" content="#FAF7F2">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="apple-touch-icon" href="./js/voice/icon-192.png">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23B4321F'/%3E%3Cpath d='M9 13.5v5M13 10.5v11M17 8v16M21 11.5v9M25 14.5v3' stroke='white' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./css/shell.css">
   <link rel="stylesheet" href="./css/upi.css">
   <link rel="stylesheet" href="./css/score.css">
+  <link rel="stylesheet" href="./js/voice/voice.css">
+  <link rel="stylesheet" href="./css/supplier.css">
+  <link rel="stylesheet" href="./css/galla.css">
   <script type="module" src="./js/app.js"></script>
 </head>
 <body>
@@ -24,15 +29,11 @@
         <div class="brand-text">
           <span class="wordmark"><span class="wordmark-bol">Bol</span>Dukaan</span>
           <span class="shop-name" id="shop-name">Counter</span>
+          <select class="shop-name shop-picker" id="shop-picker" aria-label="Switch shop" hidden></select>
         </div>
       </div>
 
       <div class="tools">
-        <div class="seg" role="group" aria-label="Speech language">
-          <button type="button" class="seg-btn" data-lang="hi-IN" aria-pressed="true" lang="hi">हिंदी</button>
-          <button type="button" class="seg-btn" data-lang="en-IN" aria-pressed="false">English</button>
-        </div>
-
         <button type="button" class="icon-btn" id="mute-btn" aria-pressed="false" aria-label="Mute spoken replies" title="Mute spoken replies">
           <svg class="icon icon-sound-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z"/><path d="M15.5 9.2a4 4 0 0 1 0 5.6M18.2 6.6a7.6 7.6 0 0 1 0 10.8"/></svg>
           <svg class="icon icon-sound-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></svg>
@@ -51,11 +52,12 @@
     <p class="pop-sub">Voice-first counter assistant</p>
     <dl class="config" id="config-list"></dl>
     <p class="pop-note">Hold <kbd>Space</kbd> to talk whenever you are not typing. Tap it once to keep listening until you pause.</p>
-    <button type="button" class="btn btn--danger" id="reset-btn">Reset demo</button>
+    <button type="button" class="btn btn--danger" id="reset-btn" data-demo-reset>Reset demo</button>
   </div>
 
   <div class="app-shell">
   <nav class="view-nav" id="view-nav" aria-label="Shop screens"></nav>
+  <div id="voice-root"></div>
   <main id="view-root" tabindex="-1" aria-label="Counter">
   <div class="layout" id="counter-view">
     <!-- The counter: voice in, reply, current bill -->
@@ -75,7 +77,6 @@
 
         <!-- On phones this group docks to the bottom of the screen -->
         <div class="dock" id="dock">
-          <div id="voice-root"></div>
           <button type="button" class="mic" id="mic" aria-pressed="false" aria-label="Speak a command" aria-describedby="voice-status">
             <span class="mic-halo" aria-hidden="true"></span>
             <span class="mic-ring" aria-hidden="true"></span>
@@ -114,6 +115,8 @@
           <span class="pill" id="bill-count">0 items</span>
         </header>
 
+        <div class="open-bills" id="open-bills" role="group" aria-label="Open bills" hidden></div>
+        <p class="bill-feedback" id="bill-feedback" role="status"></p>
         <ol class="bill-items" id="bill-items"></ol>
 
         <div class="bill-empty" id="bill-empty">
@@ -127,6 +130,7 @@
             <span class="bill-total num" id="bill-total">₹0</span>
           </div>
           <p class="bill-hint" id="bill-hint" hidden>Ab boliye <q>paise mil gaye</q> ya <q>Ramesh ke khaate mein daal do</q></p>
+          <a class="btn customer-display-link" href="./customer.html" target="_blank" rel="noopener">Customer display <span aria-hidden="true">↗</span></a>
         </footer>
       </section>
       <div class="feature-panels" id="counter-panels" hidden></div>
@@ -144,13 +148,19 @@
           <div class="tile"><dt>Cash</dt><dd class="num" id="today-cash">₹0</dd></div>
           <div class="tile tile--red"><dt>Udhaar diya</dt><dd class="num" id="today-udhaar">₹0</dd></div>
           <div class="tile tile--green"><dt>Wapas aaya</dt><dd class="num" id="today-collected">₹0</dd></div>
+          <div class="tile" hidden><dt>Low stock</dt><dd class="num" id="today-low-stock"></dd></div>
+          <div class="tile tile--red" hidden><dt>Total udhaar</dt><dd class="num" id="today-total-udhaar"></dd></div>
         </dl>
+        <section class="sales-chart" id="sales-chart" aria-labelledby="sales-chart-title" hidden>
+          <h3 id="sales-chart-title">Sales · Last 7 days</h3>
+          <ol id="sales-chart-days" class="sales-chart-days"></ol>
+        </section>
       </section>
 
       <section class="card khata" id="khata" aria-labelledby="khata-title">
         <header class="card-head">
           <div>
-            <h2 class="card-title" id="khata-title">Khata</h2>
+            <h2 class="card-title" id="khata-title" tabindex="-1">Khata</h2>
             <p class="card-sub">Kiska kitna baaki</p>
           </div>
           <div class="khata-total">
@@ -160,6 +170,7 @@
         </header>
         <ul class="khata-list" id="khata-list"></ul>
         <p class="empty" id="khata-empty" hidden>Sab hisaab saaf. Kisi ka udhaar baaki nahi.</p>
+        <div id="khata-unlock" hidden></div>
       </section>
 
       <section class="card stock" id="stock" aria-labelledby="stock-title" hidden>

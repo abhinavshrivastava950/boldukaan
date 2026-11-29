@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 
+from .langs import extra_aliases, rewrite
 from .lexicon import FILLER_KEYS, FUNCTION_KEYS, UNIT_KEYS, tags_for
 from .normalize import Token, canonical, pkey, tokenize
 from .translit import has_devanagari
@@ -85,6 +86,8 @@ class Matcher:
         self.products = {p["id"]: p for p in products}
         self.customers = {c["id"]: c for c in customers}
         self._product_seqs: list[tuple[tuple[str, ...], int]] = []
+        indic_product_seqs: list[tuple[tuple[str, ...], int]] = []
+        indic_aliases = extra_aliases()
         for p in products:
             names = [p["name"], p.get("name_hi") or ""] + list(p.get("aliases") or [])
             seen: set[tuple[str, ...]] = set()
@@ -93,7 +96,13 @@ class Matcher:
                 if seq and seq not in seen:
                     seen.add(seq)
                     self._product_seqs.append((seq, p["id"]))
-        self._product_seqs.sort(key=lambda s: -len(s[0]))
+            for alias in indic_aliases.get(p["name"], []):
+                seq = tuple(t.key for t in tokenize(alias) if not t.sep and t.key)
+                if seq and seq not in seen and not (len(seq) == 1 and seq[0] in FUNCTION_KEYS):
+                    seen.add(seq)
+                    indic_product_seqs.append((seq, p["id"]))
+        self._exact_product_seqs = sorted(self._product_seqs + indic_product_seqs,
+                                          key=lambda s: -len(s[0]))
         self._customer_seqs: list[tuple[tuple[str, ...], int]] = []
         for c in customers:
             for name in (c["name"], c.get("name_hi") or ""):
@@ -107,7 +116,7 @@ class Matcher:
         n = len(tokens)
         if i >= n or tokens[i].sep or tokens[i].is_number:
             return None
-        for seq, pid in self._product_seqs:
+        for seq, pid in self._exact_product_seqs:
             k = len(seq)
             if i + k <= n and tuple(t.key for t in tokens[i:i + k]) == seq:
                 if k == 1 and seq[0] in VERBISH_PRODUCT_KEYS and not allow_verbish:
@@ -482,7 +491,8 @@ def _line_edit(tokens: list[Token], m: Matcher) -> tuple[ItemReq, ItemReq | None
     return None
 
 
-def parse(text: str, m: Matcher) -> Parse:
+def parse(text: str, m: Matcher, language: str | None = None) -> Parse:
+    text = rewrite(text, language)
     tokens = tokenize(text)
     heard = canonical(text)
     words = _content(tokens)

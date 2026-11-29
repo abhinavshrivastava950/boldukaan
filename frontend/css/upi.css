@@ -8,6 +8,10 @@
   justify-items: start;
 }
 
+.upi-qr[hidden] {
+  display: none;
+}
+
 .upi-qr img {
   display: block;
   max-width: 100%;

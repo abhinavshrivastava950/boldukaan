@@ -2,3 +2,7 @@
 import './upi.js';
 import './online.js';
 import './score.js';
+import './supplier.js';
+import './galla.js';
+import './expenses.js';
+import './insights.js';

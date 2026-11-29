@@ -10,6 +10,7 @@ the customer and the amount are all right.
 from __future__ import annotations
 
 import sys
+from collections import Counter
 from pathlib import Path
 
 from .db import Database
@@ -27,7 +28,7 @@ def load(path: Path) -> list[dict]:
         cols = line.split("\t") + [""] * 6
         cases.append({"line": n, "phrase": cols[0].strip(), "intent": cols[1].strip(),
                       "items": cols[2].strip(), "customer": cols[3].strip(), "amount": cols[4].strip(),
-                      "payments": cols[5].strip()})
+                      "payments": cols[5].strip(), "language": cols[6].strip()})
     return cases
 
 
@@ -79,14 +80,22 @@ def run(path: Path = DEFAULT, verbose: bool = True) -> tuple[int, int, list[str]
     matcher = Matcher(shop.products(), shop.customers())
     cases = load(path)
     failures = []
+    totals = Counter()
+    passed_by_language = Counter()
     for case in cases:
         ok, why = check(shop, matcher, case)
+        if code := case["language"]:
+            totals[code] += 1
+            passed_by_language[code] += ok
         if not ok:
             failures.append(f"line {case['line']}: {case['phrase']!r}: {why}")
     passed = len(cases) - len(failures)
     if verbose:
         for f in failures:
             print("FAIL", f)
+        for code, total in totals.items():
+            count = passed_by_language[code]
+            print(f"{code:>2}: {count}/{total} ({100 * count / total:.1f}%)")
         pct = 100 * passed / len(cases) if cases else 0
         print(f"\n{passed}/{len(cases)} phrases understood exactly ({pct:.1f}%) — {path.name}")
     return passed, len(cases), failures

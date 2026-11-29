@@ -87,9 +87,7 @@ def test_unknown_product_asks_price_and_is_saved(shop):
     r = say(shop, "do kurkure")
     assert r["state"]["pending"]["kind"] == "price"
     r = say(shop, "bees rupaye")
-    assert r["status"] == "asked"
-    assert r["state"]["bill"]["total"] == 0
-    r = say(shop, "haan")
+    # A new item has no counted stock yet, so it goes straight onto the bill (no stock warning).
     assert r["state"]["bill"]["total"] == 40
     assert shop.db.one("SELECT price_paise FROM products WHERE name = 'Kurkure'")["price_paise"] == 2000
 
@@ -129,7 +127,7 @@ def test_optional_ai_only_rewrites_text_and_still_goes_through_checks(shop, monk
     from app import ai
     monkeypatch.setattr(ai, "enabled", lambda: True)
     monkeypatch.setattr(ai, "rewrite", lambda text, products, customers: "do kilo aata")
-    r = say(shop, "ರಮೇಶ್‌ಗೆ ಎರಡು ಕಿಲೋ ಹಿಟ್ಟು")  # Kannada, unknown to the built-in parser
+    r = say(shop, "ಅಂಗಡಿಯ ಲೆಕ್ಕದ ವಿಚಾರ")  # Outside the built-in counter vocabulary
     assert r["intent"] == "add_items" and r["state"]["bill"]["total"] == 90
     assert "AI se samjha" in r["reply"]["text"]
     monkeypatch.setattr(ai, "rewrite", lambda text, products, customers: None)

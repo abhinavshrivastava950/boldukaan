@@ -1,0 +1,376 @@
+import { insertDictation, textField, watchDictation } from './dictation.js';
+import { speechLanguages } from './languages.js';
+import { MicMeter } from './meter.js';
+import { createVoicePanel, flowShortcut } from './panel.js';
+import { Speaker, VoiceInput } from './speech.js';
+
+export { Speaker };
+
+const HOLD_MS = 350;
+const wakeWords = {
+  BolDukaan: /^(?:bol\s*dukaan|बोल\s*दुकान)(?=$|[\s,.!?।:])[\s,.!?।:]*/iu,
+  bhaiya: /^(?:bhaiya|bhayya|भैया|भइया)(?=$|[\s,.!?।:])[\s,.!?।:]*/iu,
+};
+const errorMessages = {
+  'audio-capture': 'Mic nahi mila. Check your microphone.',
+  'not-allowed': 'Allow microphone access in your browser to speak.',
+  'service-not-allowed': 'Allow microphone access in your browser to speak.',
+  'language-not-supported': 'This browser could not recognize the selected language.',
+  network: 'Speech service is unavailable. You can type a command.',
+  'no-speech': 'Kuch suna nahi. Try speaking again.',
+};
+
+function readPreference(key, fallback) {
+  try {
+    return localStorage.getItem(key) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function savePreference(key, value) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // The controls still work without persistent settings.
+  }
+}
+
+/** Mount once in the shell. ctx.send resolves false if the draft needs to be kept. */
+export function mountVoice(ctx, {
+  settingsRoot = document.querySelector('#voice-root'),
+  bubbleRoot = document.querySelector('#voice-bubble-root'),
+  speaker = new Speaker(),
+  language = readPreference('boldukaan.voice.language', 'hi-IN'),
+  onLanguage = () => {},
+  onListening = () => {},
+  onTranscript = () => {},
+  onError = () => {},
+  canUseSpace = () => true,
+} = {}) {
+  const controls = createVoicePanel(settingsRoot, bubbleRoot);
+  let handsFree = false;
+  let flowEnabled = readPreference('boldukaan.voice.flow', '0') === '1';
+  let wake = readPreference('boldukaan.voice.wake', '');
+  if (!Object.hasOwn(wakeWords, wake)) wake = '';
+  let target = null;
+  let previewField = null;
+  let sending = false;
+  let held = null;
+  let restartTimer;
+  let error = '';
+  let transcript = '';
+
+  const meter = new MicMeter((level) => controls.meter.style.setProperty('--voice-level', level));
+  const voice = new VoiceInput({
+    onListening(listening) {
+      if (listening) meter.start();
+      else meter.stop();
+      onListening(listening);
+      render();
+    },
+    onTranscript(text) {
+      transcript = text;
+      onTranscript(text, 'interim');
+      render();
+    },
+    onFinal(heard) {
+      const phrase = handsFree && wake ? heard.replace(wakeWords[wake], '').trim() : heard;
+      if (handsFree && wake && phrase === heard) return;
+      if (!phrase) return;
+      transcript = phrase;
+      onTranscript(phrase, 'final');
+      if (target?.isConnected) insertDictation(target, phrase);
+      else if (!target) void send(phrase, 'voice');
+      render();
+    },
+    onError(code) {
+      if (code === 'no-speech' && handsFree) return;
+      handsFree = false;
+      error = errorMessages[code] ?? 'Mic shuru nahi ho paaya. Try again.';
+      onError(code);
+      render();
+    },
+    onEnd() {
+      target = null;
+      scheduleListening();
+      render();
+    },
+  });
+
+  function inlineField() {
+    const field = textField(ctx.commandField?.() ?? document.querySelector('#cmd-input'));
+    return field?.getClientRects().length ? field : null;
+  }
+
+  function show() {
+    controls.bubble.hidden = false;
+    if (controls.bubble.showPopover && !controls.bubble.matches(':popover-open')) {
+      controls.bubble.showPopover();
+    }
+    controls.open.setAttribute('aria-expanded', 'true');
+  }
+
+  function hide() {
+    if (previewField) dictation.suspend(previewField);
+    if (controls.bubble.hidePopover && controls.bubble.matches(':popover-open')) controls.bubble.hidePopover();
+    controls.bubble.hidden = true;
+    controls.open.setAttribute('aria-expanded', 'false');
+  }
+
+  function focusCommand() {
+    show();
+    const field = inlineField();
+    controls['draft-label'].hidden = Boolean(field);
+    (field ?? controls.draft).focus();
+    render();
+  }
+
+  function render() {
+    const listening = voice.listening;
+    controls.flow.checked = flowEnabled;
+    controls.wake.value = wake;
+    controls.status.textContent = error || (flowEnabled ? flowShortcut : listening ? 'Listening…'
+      : voice.active ? 'Opening microphone…' : handsFree ? 'Hands-free paused' : 'Tap the mic or hold Ctrl + Space.');
+    controls.meter.hidden = !listening;
+    controls.transcript.hidden = !transcript || Boolean(previewField);
+    controls.transcript.textContent = transcript;
+    controls.mic.textContent = voice.active || handsFree ? 'Stop listening' : 'Start mic';
+    controls.mic.disabled = flowEnabled;
+    controls.hands.disabled = flowEnabled;
+    controls.hands.setAttribute('aria-pressed', String(handsFree));
+    controls.review.hidden = !previewField;
+    controls.preview.textContent = previewField?.value.trim() ?? '';
+    const command = previewField === inlineField() || previewField === controls.draft;
+    controls.use.hidden = !command;
+    controls.use.disabled = sending;
+  }
+
+  async function send(text, source, field) {
+    if (sending || !text || text.length > 500) return false;
+    sending = true;
+    render();
+    try {
+      const accepted = await ctx.send(text, { source, language });
+      if (accepted === false) return false;
+      if (field?.value.trim() === text) {
+        field.value = '';
+        dictation.forget(field);
+      }
+      if (previewField === field && !field?.value.trim()) previewField = null;
+      return true;
+    } catch {
+      error = 'Command could not be sent. Try again.';
+      return false;
+    } finally {
+      sending = false;
+      scheduleListening();
+      render();
+    }
+  }
+
+  const dictation = watchDictation({
+    onUpdate(field, fromFlow, { settled = false } = {}) {
+      if (!fromFlow) {
+        if (previewField === field) previewField = null;
+        render();
+        return;
+      }
+      if (!settled) {
+        previewField = field;
+        show();
+        render();
+        return;
+      }
+      if (flowEnabled && previewField === field && (field === inlineField() || field === controls.draft)) {
+        void send(field.value.trim(), 'flow', field);
+      }
+    },
+  });
+
+  function start(field = null) {
+    if (voice.active || sending || ctx.busy?.() || document.hidden) return;
+    if (!voice.supported || !window.isSecureContext || navigator.onLine === false) {
+      handsFree = false;
+      error = navigator.onLine === false ? 'Browser speech recognition needs internet. Type a command to save it offline.'
+        : 'Voice needs Chrome or Edge on HTTPS or localhost.';
+      render();
+      return;
+    }
+    if (speaker.speaking) return;
+    error = '';
+    transcript = '';
+    target = field;
+    onTranscript('', 'interim');
+    voice.lang = language;
+    voice.start();
+    render();
+  }
+
+  function scheduleListening() {
+    clearTimeout(restartTimer);
+    if (!handsFree || speaker.speaking || sending || voice.active || document.hidden) return;
+    restartTimer = setTimeout(() => start(), 275);
+  }
+
+  function stop() {
+    handsFree = false;
+    pause();
+    transcript = '';
+    onTranscript('', 'interim');
+    render();
+  }
+
+  function pause() {
+    clearTimeout(restartTimer);
+    voice.abort();
+    meter.stop();
+  }
+
+  function toggle() {
+    show();
+    if (flowEnabled) {
+      focusCommand();
+    } else if (handsFree) {
+      stop();
+    } else if (voice.active) {
+      voice.stop();
+    } else {
+      start(textField(document.activeElement));
+    }
+  }
+
+  function setLanguage(locale) {
+    if (locale === language && speaker.language === locale && controls.language.value === locale) return;
+    language = locale;
+    controls.language.value = locale;
+    speaker.setLanguage(locale);
+    savePreference('boldukaan.voice.language', locale);
+    if (voice.active) voice.abort();
+    onLanguage(locale);
+    scheduleListening();
+  }
+
+  function setLanguages(languages) {
+    const options = speechLanguages(languages);
+    controls.language.replaceChildren(...options.map(([locale, label]) => new Option(label, locale)));
+    const chosen = options.some(([locale]) => locale === language) ? language : options[0][0];
+    controls.language.value = chosen;
+    if (chosen === language) speaker.setLanguage(chosen);
+    else setLanguage(chosen);
+  }
+
+  const previousSpeakingChange = speaker.onSpeakingChange;
+  speaker.onSpeakingChange = (speaking) => {
+    if (speaking && voice.active) {
+      voice.abort();
+      meter.stop();
+    }
+    if (!speaking) scheduleListening();
+    previousSpeakingChange(speaking);
+    render();
+  };
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !controls.bubble.hidden) {
+      stop();
+      hide();
+      return;
+    }
+    if (event.code !== 'Space' || event.altKey || event.metaKey || event.isComposing) return;
+    const field = textField(event.target);
+    if (!event.ctrlKey && (event.target.closest?.('input, textarea, button, select, [contenteditable], a, [role="button"]') || !canUseSpace())) return;
+    event.preventDefault();
+    if (event.repeat || held !== null) return;
+    const wasActive = voice.active || handsFree || flowEnabled;
+    if (flowEnabled || handsFree || voice.active) toggle();
+    else {
+      show();
+      start(field);
+    }
+    held = { at: performance.now(), finish: !wasActive };
+  }, true);
+
+  document.addEventListener('keyup', (event) => {
+    if (event.code !== 'Space' || held === null) return;
+    event.preventDefault();
+    if (held.finish && performance.now() - held.at >= HOLD_MS) voice.stop();
+    held = null;
+  }, true);
+
+  window.addEventListener('blur', () => {
+    if (held?.finish) voice.abort();
+    held = null;
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      voice.abort();
+      meter.stop();
+    } else scheduleListening();
+  });
+
+  controls.open.addEventListener('click', () => {
+    if (flowEnabled) focusCommand();
+    else show();
+  });
+  controls.close.addEventListener('click', () => {
+    stop();
+    hide();
+    controls.open.focus();
+  });
+  controls.mic.addEventListener('click', toggle);
+  controls.hands.addEventListener('click', () => {
+    if (handsFree) stop();
+    else {
+      handsFree = true;
+      start();
+    }
+  });
+  controls.flow.addEventListener('change', () => {
+    flowEnabled = controls.flow.checked;
+    savePreference('boldukaan.voice.flow', flowEnabled ? '1' : '0');
+    error = '';
+    stop();
+    if (flowEnabled) focusCommand();
+  });
+  controls.wake.addEventListener('change', () => {
+    wake = controls.wake.value;
+    savePreference('boldukaan.voice.wake', wake);
+  });
+  controls.language.addEventListener('change', () => setLanguage(controls.language.value));
+  controls.use.addEventListener('click', () => {
+    if (previewField) void send(previewField.value.trim(), 'flow', previewField);
+  });
+  controls.edit.addEventListener('click', () => {
+    if (!previewField) return;
+    dictation.suspend(previewField);
+    previewField.focus();
+  });
+  controls.draft.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || event.isComposing) return;
+    event.preventDefault();
+    void send(controls.draft.value.trim(), dictation.source(controls.draft), controls.draft);
+  });
+  controls.intro.hidden = readPreference('boldukaan.voice.intro', '0') === '1';
+  controls.dismiss.addEventListener('click', () => {
+    controls.intro.hidden = true;
+    savePreference('boldukaan.voice.intro', '1');
+  });
+
+  setLanguages();
+  render();
+
+  return {
+    toggle, abort: stop, pause, speaker, setLanguages, setLanguage,
+    onIdle: scheduleListening,
+    sourceFor: dictation.source,
+    clearDraft(field) {
+      dictation.forget(field);
+      if (previewField === field) previewField = null;
+      render();
+    },
+    get language() { return language; },
+    get supported() { return voice.supported; },
+    get listening() { return voice.listening; },
+  };
+}

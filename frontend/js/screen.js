@@ -48,7 +48,7 @@ export function createScreen(ctx, renderSettings) {
     if (consoleCard.parentElement !== secondary) secondary.prepend(consoleCard);
     counter.hidden = true;
     secondary.hidden = false;
-    const node = renderView(view, state, ctx);
+    const node = active === 'khata' && state?.shop?.locked ? khata : renderView(view, state, ctx);
     if (content.firstElementChild !== node) content.replaceChildren(node);
   }
 
@@ -81,7 +81,7 @@ function drawNav(nav, views, state, ctx, active) {
     button.replaceChildren(
       graphic,
       h('span', { class: 'view-tab-label' }, label),
-      badge != null && badge !== false ? h('span', { class: 'view-badge pill' }, String(badge)) : null,
+      ...(badge != null && badge !== false ? [h('span', { class: 'view-badge pill' }, String(badge))] : []),
     );
   }
   for (const button of buttons.values()) button.remove();
