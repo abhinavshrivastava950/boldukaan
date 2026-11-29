@@ -21,6 +21,7 @@ for word, number in tuple(NUMBERS.items()):
                 NUMBERS[tens + " " + word[len(tens):]] = number
 
 WORDS = {
+    "daam": "ధర|dhara",
     "1": "ఒక|oka", "sau": "వందల|vandala", "hazaar": "వెయ్యి|వేల|veyyi|veyi|vela",
     "0.5": "అర|ara|సగం|sagam", "0.25": "పావు|paavu",
     "rupaye": "రూపాయి|రూపాయలు|రూపాయలకు|roopaayi|roopaayalu|rupayalu",

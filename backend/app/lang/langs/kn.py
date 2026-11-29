@@ -19,7 +19,10 @@ for decade, (stem, roman) in enumerate(zip(_TENS, _ROMAN_TENS), 2):
         NUMBERS[roman + spoken if one in {3, 4} else roman[:-1] + spoken] = str(decade * 10 + one)
 
 WORDS = {
+    "daam": "ಬೆಲೆ|bele|ಬೆಲೆ ಎಷ್ಟು|bele eshtu",
     "sau": "ನೂರ|ನೂರಾ|noora", "hazaar": "ಸಾವಿರ|saavira|savira",
+    "2 sau": "ಇನ್ನೂರು|ಇನ್ನೂರ|innooru|innoora", "3 sau": "ಮುನ್ನೂರು|ಮುನ್ನೂರ|munnooru|munnoora",
+    "4 sau": "ನಾನೂರು|naanooru",
     "0.5": "ಅರ್ಧ|ardha|ardhaa", "0.25": "ಕಾಲು|kaalu",
     "rupaye": "ರೂಪಾಯಿ|ರೂಪಾಯಿಗಳು|ರೂಪಾಯಿಗೆ|roopayi|rupayi|roopaayi",
     "kg": "ಕಿಲೋ|kilo", "gram": "ಗ್ರಾಂ|ಗ್ರಾಮ್|graam", "litre": "ಲೀಟರ್|leeter|liter",

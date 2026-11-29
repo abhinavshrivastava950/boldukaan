@@ -15,8 +15,12 @@ NUMBERS = cardinals("""
 """)
 
 WORDS = {
+    "daam": "দাম|daam|দর|dor",
     "1": "একটা|ekta", "2": "দু|du|দুটো|duto", "3": "তিনটে|tinte",
     "sau": "শো|sho|শত|shoto", "hazaar": "হাজার|hajar|hazar",
+    "2 sau": "দুশো|দুইশো|dusho|duisho", "3 sau": "তিনশো|tinsho", "4 sau": "চারশো|charsho",
+    "5 sau": "পাঁচশো|panchsho", "6 sau": "ছয়শো|chhoysho", "7 sau": "সাতশো|saatsho",
+    "8 sau": "আটশো|aatsho", "9 sau": "নয়শো|noysho",
     "0.5": "আধা|adha|অর্ধেক|ordhek|আধ|aadh", "0.25": "চার ভাগের এক ভাগ|char bhager ek bhag|এক পোয়া|ek poya",
     "rupaye": "রুপি|রুপির|rupi|টাকা|টাকার|taka|takar",
     "kg": "কেজি|কিলো|keji|kilo", "gram": "গ্রাম|graam", "litre": "লিটার|লিটারের|litar",
@@ -30,7 +34,7 @@ WORDS = {
 }
 
 PRODUCTS = {
-    "Chawal": "চাল|chaal", "Cheeni": "চিনি|chini", "Doodh": "দুধ|dudh",
+    "Chawal": "চাল|চালের|chaal|chaler", "Cheeni": "চিনি|chini", "Doodh": "দুধ|dudh",
     "Namak": "লবণ|lobon|নুন|nun", "Ande": "ডিম|dim", "Sabun": "সাবান|saban",
     "Sarson Tel": "সরিষার তেল|shorishar tel|সরষের তেল|shorsher tel", "Toor Dal": "অড়হর ডাল|orohor dal",
     "Moong Dal": "মুগ ডাল|mug dal", "Aata": "আটা|ata", "Ghee": "ঘি|ghi",

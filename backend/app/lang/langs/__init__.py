@@ -23,13 +23,17 @@ LANGUAGES = [
 ]
 
 _WORD = re.compile(r"[A-Za-z]+|[\u0900-\u0D7F\u200C\u200D]+")
+_JOINERS = str.maketrans("", "", "\u200c\u200d")
 _CORE_KEYS = FUNCTION_KEYS | UNIT_KEYS.keys() | UNIT_WORDS.keys() | SCALE_WORDS.keys() | FRACTION_WORDS.keys()
 _SHARED_ROMAN = {"be", "she", "so", "go", "ace", "and", "are", "din", "aam", "aata", "atta", "oil",
                  "taka", "ate", "ari", "dim", "lot", "ten", "bar", "bad", "date", "don", "sol", "nav"}
+_ACTIONS = {"de do", "hatao", "undo", "remind", "chuka diya", "aaj ki bikri", "khata mein likho"}
+_YES_NO = {"haan", "nahi"}
 
 
 def _key(word):
-    return re.sub(r"(aa|ee|ii|oo|uu)", lambda m: {"ee": "i", "oo": "u"}.get(m[0], m[0][0]), word.casefold())
+    word = word.casefold().translate(_JOINERS)
+    return re.sub(r"(aa|ee|ii|oo|uu)", lambda m: {"ee": "i", "oo": "u"}.get(m[0], m[0][0]), word)
 
 
 def _spellings(word):
@@ -75,39 +79,37 @@ def _detect(text, matches, keys, hint):
     scripts = Counter(code for word in matches for ch in word[0] if (code := script(ch)))
     scripts.pop("mr", None)  # Marathi and Hindi share Devanagari.
     if scripts:
-        return scripts.most_common(1)[0][0]
+        return [scripts.most_common(1)[0][0]]
     if hint in PACKS:
-        return hint
+        return [hint]
 
     scores = Counter()
+    distinctive = set()
     i = 0
     while i < len(keys):
         for end in _spans(text, matches, i):
             key = tuple(keys[i:end])
-            if len(key) == 1 and key[0].isascii() and (
-                pkey(key[0]) in _CORE_KEYS or key[0] in _SHARED_ROMAN
-            ):
+            if len(key) == 1 and pkey(romanize(key[0])) in _CORE_KEYS:
                 continue
             hits = [code for code in PACKS if key in _VOCABULARY[code] or key in _PRODUCTS[code]]
             if not hits:
                 continue
             for code in hits:
                 replacement = _VOCABULARY[code].get(key)
-                if key in _PRODUCTS[code]:
+                if len(key) == 1 and key[0] in _SHARED_ROMAN:
                     scores[code] += 1
-                elif replacement in {"haan", "nahi"} and len(keys) == len(key):
-                    scores[code] += 2
-                elif replacement not in {"kg", "gram", "litre", "packet", "dozen", "aur"}:
-                    scores[code] += 2 if len(key) > 1 or replacement in {
-                        "de do", "hatao", "undo", "remind", "chuka diya", "aaj ki bikri", "khata mein likho",
-                    } else 1
+                    continue
+                distinctive.add(code)
+                standalone = len(keys) == len(key) and replacement is not None
+                strong = replacement in _ACTIONS or (
+                    standalone and (replacement in _YES_NO or replacement.isdecimal())
+                )
+                scores[code] += 2 if strong or len(key) > 1 else 1
             i = end - 1
             break
         i += 1
-    best = scores.most_common(2)
-    if best and best[0][1] >= 2 and (len(best) == 1 or best[0][1] > best[1][1]):
-        return best[0][0]
-    return None
+    best = max((scores[code] for code in distinctive), default=0)
+    return [code for code in PACKS if code in distinctive and scores[code] == best and best >= 2]
 
 
 def rewrite(text: str, language: str | None = None) -> str:
@@ -118,10 +120,14 @@ def rewrite(text: str, language: str | None = None) -> str:
     matches = list(_WORD.finditer(text))
     keys = [_key(match[0]) for match in matches]
     hint = (language or "").replace("_", "-").split("-")[0].lower()
-    code = _detect(text, matches, keys, hint)
-    if code not in PACKS:
-        return romanize(text, devanagari=False)
+    # Closely related languages can agree on a phrase. Accept ties only where
+    # every candidate gives the same result.
+    candidates = {_rewrite(text, matches, keys, code)
+                  for code in _detect(text, matches, keys, hint) if code in PACKS}
+    return candidates.pop() if len(candidates) == 1 else romanize(text, devanagari=False)
 
+
+def _rewrite(text, matches, keys, code):
     words = _VOCABULARY[code]
     products = _PRODUCTS[code]
     out = []
@@ -141,7 +147,10 @@ def rewrite(text: str, language: str | None = None) -> str:
                 i = end
                 break
         else:
-            out.append(romanize(matches[i][0], devanagari=False))
+            word = matches[i][0]
+            if code == "kn" and word.endswith("\u200cಗೆ"):
+                word = word.removesuffix("\u200cಗೆ") + " ko"
+            out.append(romanize(word, devanagari=False))
             cursor = matches[i].end()
             i += 1
     out.append(text[cursor:])

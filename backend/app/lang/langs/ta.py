@@ -19,9 +19,13 @@ for decade, (stem, roman) in enumerate(zip(_STEMS, _ROMAN_STEMS), 2):
         NUMBERS[roman + spoken] = str(decade * 10 + one)
 
 WORDS = {
+    "daam": "விலை|vilai",
     "1": "ஒரு|oru|onnu", "2": "ரெண்டு|rendu", "3": "மூணு|moonu", "4": "நாலு|naalu",
     "5": "அஞ்சு|anju", "7": "elu", "9": "onpathu", "10": "paththu",
     "sau": "நூற்று|nootru", "hazaar": "ஆயிரம்|ஆயிரத்து|aayiram|ayiram|aayirathu",
+    "2 sau": "இருநூறு|இருநூற்று|irunooru|irunootru", "3 sau": "முந்நூறு|munnooru",
+    "4 sau": "நானூறு|naanooru", "5 sau": "ஐந்நூறு|ainnooru", "6 sau": "அறுநூறு|arunooru",
+    "7 sau": "எழுநூறு|ezhunooru", "8 sau": "எண்ணூறு|ennooru", "9 sau": "தொள்ளாயிரம்|thollaayiram",
     "0.5": "அரை|arai", "0.25": "கால்|kaal", "rupaye": "ரூபாய்|ரூபாய்க்கு|roobai|roopai|rubai",
     "kg": "கிலோ|kilo", "gram": "கிராம்|kiraam|giraam", "litre": "லிட்டர்|லீட்டர்|littar|leeter",
     "packet": "பாக்கெட்|paakket", "dozen": "டஜன்|dajan",

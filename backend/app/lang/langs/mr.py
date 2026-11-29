@@ -15,7 +15,11 @@ NUMBERS = cardinals("""
 """)
 
 WORDS = {
-    "sau": "शे|she", "hazaar": "हजार|हजारांचे|hajaar",
+    "daam": "किंमत|kimat",
+    "sau": "शे|she|एकशे|ekshe", "hazaar": "हजार|हजारांचे|hajaar",
+    "2 sau": "दोनशे|donshe", "3 sau": "तीनशे|teenshe", "4 sau": "चारशे|chaarshe",
+    "5 sau": "पाचशे|paachshe", "6 sau": "सहाशे|sahaashe", "7 sau": "सातशे|saatshe",
+    "8 sau": "आठशे|aathshe", "9 sau": "नऊशे|naushe",
     "0.5": "अर्धा|अर्धी|अर्धे|ardha|ardhi|ardhe", "0.25": "पाव|paav|पावभर|paavbhar",
     "rupaye": "रुपये|रुपया|रुपयांचे|रुपयाला|rupaye|rupaya",
     "kg": "किलो", "gram": "ग्रॅम|ग्राम", "litre": "लिटर|लीटर", "packet": "पाकीट|पॅकेट|paakit",

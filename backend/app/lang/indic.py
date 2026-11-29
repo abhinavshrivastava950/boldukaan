@@ -1,7 +1,9 @@
 """Fold parallel Indic blocks into Devanagari for phonetic transliteration."""
 
 from itertools import groupby
-from unicodedata import decimal, normalize, category
+from unicodedata import category, decimal, normalize
+
+from .translit import transliterate
 
 BLOCKS = {
     0x0900: "mr", 0x0980: "bn", 0x0A00: "pa", 0x0A80: "gu",
@@ -38,8 +40,6 @@ def _deva(run: str) -> str:
 
 def romanize(text: str, *, devanagari: bool = True) -> str:
     """Romanize native runs and fold decimal digits, preserving mixed text."""
-    from .translit import transliterate
-
     parts = []
     text = "".join(str(decimal(ch, ch)) for ch in text)
     for code, chars in groupby(text, key=script):

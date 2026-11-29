@@ -1,0 +1,307 @@
+# phrase	intent	items	customer	amount	language
+# Each pair is tested without a locale hint. The language column labels the results.
+
+ಎರಡು ಕಿಲೋ ಅಕ್ಕಿ ಕೊಡಿ	add_items	2 kg Chawal			kn
+eradu kilo akki kodi	add_items	2 kg Chawal			kn
+ಅರ್ಧ ಕಿಲೋ ಸಕ್ಕರೆ ಕೊಡಿ	add_items	0.5 kg Cheeni			kn
+ardha kilo sakkare kodi	add_items	0.5 kg Cheeni			kn
+ಕಾಲು ಲೀಟರ್ ಸಾಸಿವೆ ಎಣ್ಣೆ	add_items	0.25 litre Sarson Tel			kn
+kaalu litre saasive enne	add_items	0.25 litre Sarson Tel			kn
+ಒಂದು ಲೀಟರ್ ಹಾಲು	add_items	2 packet Doodh			kn
+ondu litre haalu	add_items	2 packet Doodh			kn
+೨ ಪ್ಯಾಕೆಟ್ uppu ಕೊಡಿ	add_items	2 packet Namak			kn
+2 packet uppu kodi	add_items	2 packet Namak			kn
+ಒಂದು ಡಜನ್ ಮೊಟ್ಟೆ	add_items	12 piece Ande			kn
+ondu dozen motte	add_items	12 piece Ande			kn
+ಇಪ್ಪತ್ತೊಂದು ಮೊಟ್ಟೆ	add_items	21 piece Ande			kn
+ippattondu motte	add_items	21 piece Ande			kn
+ರಮೇಶ್ ಖಾತೆಗೆ ಹಾಕಿ	checkout_udhaar		Ramesh Kumar		kn
+Ramesh khatege haaki	checkout_udhaar		Ramesh Kumar		kn
+ರಮೇಶ್ ಇನ್ನೂ ಎಷ್ಟು ಬಾಕಿ	balance_query		Ramesh Kumar		kn
+Ramesh innu eshtu baaki	balance_query		Ramesh Kumar		kn
+ರಮೇಶ್ ನೂರ ಇಪ್ಪತ್ತು ರೂಪಾಯಿ ಪಾವತಿಸಿದರು	record_payment		Ramesh Kumar	120	kn
+Ramesh noora ippattu roopayi paavatisidaru	record_payment		Ramesh Kumar	120	kn
+ಅಕ್ಕಿ ತೆಗೆದು ಹಾಕಿ	remove_item	1 kg Chawal			kn
+akki tegedu haaki	remove_item	1 kg Chawal			kn
+ಇವತ್ತಿನ ಮಾರಾಟ	sales_today				kn
+ivattina maaraata	sales_today				kn
+ಹೌದು	confirm				kn
+haudu	confirm				kn
+ಇಲ್ಲ	deny				kn
+illa	deny				kn
+ರದ್ದು ಮಾಡಿ	undo				kn
+raddu maadi	undo				kn
+ರಮೇಶ್ ನೆನಪಿಸಿ	send_reminder		Ramesh Kumar		kn
+Ramesh nenapisi	send_reminder		Ramesh Kumar		kn
+
+இரண்டு கிலோ அரிசி கொடுங்கள்	add_items	2 kg Chawal			ta
+irandu kilo arisi kodungal	add_items	2 kg Chawal			ta
+அரை கிலோ சர்க்கரை கொடு	add_items	0.5 kg Cheeni			ta
+arai kilo sarkkarai kodu	add_items	0.5 kg Cheeni			ta
+கால் லிட்டர் கடுகு எண்ணெய்	add_items	0.25 litre Sarson Tel			ta
+kaal litre kadugu ennai	add_items	0.25 litre Sarson Tel			ta
+ஒரு லிட்டர் பால்	add_items	2 packet Doodh			ta
+oru litre paal	add_items	2 packet Doodh			ta
+௨ பாக்கெட் uppu குடுங்க	add_items	2 packet Namak			ta
+2 packet uppu kudunga	add_items	2 packet Namak			ta
+ஒரு டஜன் முட்டை கொடு	add_items	12 piece Ande			ta
+oru dozen muttai kodu	add_items	12 piece Ande			ta
+இருபத்தொன்று முட்டை	add_items	21 piece Ande			ta
+irubaththondru muttai	add_items	21 piece Ande			ta
+ரமேஷ் கணக்கில் போடுங்க	checkout_udhaar		Ramesh Kumar		ta
+Ramesh kanakkil podunga	checkout_udhaar		Ramesh Kumar		ta
+ரமேஷ் எவ்வளவு பாக்கி	balance_query		Ramesh Kumar		ta
+Ramesh evvalavu baakki	balance_query		Ramesh Kumar		ta
+ரமேஷ் நூற்று இருபது ரூபாய் செலுத்தினார்	record_payment		Ramesh Kumar	120	ta
+Ramesh nootru irubadhu roobai seluthinaar	record_payment		Ramesh Kumar	120	ta
+அரிசி நீக்குங்கள்	remove_item	1 kg Chawal			ta
+arisi neekkungal	remove_item	1 kg Chawal			ta
+இன்றைய விற்பனை	sales_today				ta
+indraiya virpanai	sales_today				ta
+ஆமாம்	confirm				ta
+aamaam	confirm				ta
+இல்லை	deny				ta
+illai	deny				ta
+ரத்து பண்ணுங்க	undo				ta
+rathu pannunga	undo				ta
+ரமேஷ் நினைவூட்டுங்க	send_reminder		Ramesh Kumar		ta
+Ramesh ninaivoottunga	send_reminder		Ramesh Kumar		ta
+
+రెండు కిలో బియ్యం ఇవ్వండి	add_items	2 kg Chawal			te
+rendu kilo biyyam ivvandi	add_items	2 kg Chawal			te
+అర కిలో చక్కెర ఇవ్వండి	add_items	0.5 kg Cheeni			te
+ara kilo chakkera ivvandi	add_items	0.5 kg Cheeni			te
+పావు లీటరు ఆవ నూనె	add_items	0.25 litre Sarson Tel			te
+paavu litre aava noone	add_items	0.25 litre Sarson Tel			te
+ఒక లీటరు పాలు	add_items	2 packet Doodh			te
+oka litre paalu	add_items	2 packet Doodh			te
+౨ ప్యాకెట్లు uppu ఇవ్వండి	add_items	2 packet Namak			te
+2 packet uppu ivvandi	add_items	2 packet Namak			te
+ఒక డజను గుడ్లు ఇవ్వండి	add_items	12 piece Ande			te
+oka dozen gudlu ivvandi	add_items	12 piece Ande			te
+ఇరవై ఒకటి గుడ్లు	add_items	21 piece Ande			te
+iravai okati gudlu	add_items	21 piece Ande			te
+రమేష్ ఖాతాలో రాయండి	checkout_udhaar		Ramesh Kumar		te
+Ramesh khaataalo raayandi	checkout_udhaar		Ramesh Kumar		te
+రమేష్ ఎంత బాకీ	balance_query		Ramesh Kumar		te
+Ramesh entha baaki	balance_query		Ramesh Kumar		te
+రమేష్ వంద ఇరవై రూపాయలు చెల్లించారు	record_payment		Ramesh Kumar	120	te
+Ramesh vanda iravai roopaayalu chellinchaaru	record_payment		Ramesh Kumar	120	te
+బియ్యం తీసేయండి	remove_item	1 kg Chawal			te
+biyyam teeseyandi	remove_item	1 kg Chawal			te
+ఈరోజు అమ్మకాలు	sales_today				te
+eeroju ammakaalu	sales_today				te
+అవును	confirm				te
+avunu	confirm				te
+కాదు	deny				te
+kaadu	deny				te
+రద్దు చేయండి	undo				te
+raddu cheyandi	undo				te
+రమేష్ గుర్తు చేయండి	send_reminder		Ramesh Kumar		te
+Ramesh gurtu cheyandi	send_reminder		Ramesh Kumar		te
+
+दोन किलो तांदूळ द्या	add_items	2 kg Chawal			mr
+don kilo taandul dya	add_items	2 kg Chawal			mr
+अर्धा किलो साखर द्या	add_items	0.5 kg Cheeni			mr
+ardha kilo saakhar dya	add_items	0.5 kg Cheeni			mr
+पाव लिटर मोहरीचे तेल	add_items	0.25 litre Sarson Tel			mr
+paav litre mohariche tel	add_items	0.25 litre Sarson Tel			mr
+एक लिटर दूध	add_items	2 packet Doodh			mr
+ek litre dudh	add_items	2 packet Doodh			mr
+२ पाकीट meeth द्या	add_items	2 packet Namak			mr
+2 paakit meeth dya	add_items	2 packet Namak			mr
+एक डझन अंडी द्या	add_items	12 piece Ande			mr
+ek dozen andi dya	add_items	12 piece Ande			mr
+एकवीस अंडी	add_items	21 piece Ande			mr
+ekvees andi	add_items	21 piece Ande			mr
+रमेश खात्यात लिहा	checkout_udhaar		Ramesh Kumar		mr
+Ramesh khatyat liha	checkout_udhaar		Ramesh Kumar		mr
+रमेश किती शिल्लक	balance_query		Ramesh Kumar		mr
+Ramesh kiti shillak	balance_query		Ramesh Kumar		mr
+रमेश एकशे वीस रुपये भरले	record_payment		Ramesh Kumar	120	mr
+Ramesh ekshe vees rupaye bharle	record_payment		Ramesh Kumar	120	mr
+तांदूळ काढून टाका	remove_item	1 kg Chawal			mr
+taandul kadhun taka	remove_item	1 kg Chawal			mr
+आजची विक्री	sales_today				mr
+aajchi vikri	sales_today				mr
+होय	confirm				mr
+hoy	confirm				mr
+नको	deny				mr
+nako	deny				mr
+मागे घ्या	undo				mr
+mage ghya	undo				mr
+रमेश आठवण करून द्या	send_reminder		Ramesh Kumar		mr
+Ramesh aathavan karun dya	send_reminder		Ramesh Kumar		mr
+
+দুই কেজি চাল দিন	add_items	2 kg Chawal			bn
+dui keji chaal din	add_items	2 kg Chawal			bn
+অর্ধেক কেজি চিনি দিন	add_items	0.5 kg Cheeni			bn
+ordhek keji chini din	add_items	0.5 kg Cheeni			bn
+চার ভাগের এক ভাগ লিটার সরিষার তেল	add_items	0.25 litre Sarson Tel			bn
+char bhager ek bhag litre shorishar tel	add_items	0.25 litre Sarson Tel			bn
+এক লিটার দুধ	add_items	2 packet Doodh			bn
+ek litar dudh	add_items	2 packet Doodh			bn
+২ প্যাকেট lobon দিন	add_items	2 packet Namak			bn
+2 packet lobon din	add_items	2 packet Namak			bn
+এক ডজন ডিম দিন	add_items	12 piece Ande			bn
+ek dojon dim din	add_items	12 piece Ande			bn
+একুশ ডিম	add_items	21 piece Ande			bn
+ekush dim	add_items	21 piece Ande			bn
+Ramesh খাতায় লিখুন	checkout_udhaar		Ramesh Kumar		bn
+Ramesh khatay likhun	checkout_udhaar		Ramesh Kumar		bn
+Ramesh কত বকেয়া	balance_query		Ramesh Kumar		bn
+Ramesh koto bokeya	balance_query		Ramesh Kumar		bn
+Ramesh একশো বিশ টাকা পরিশোধ করেছেন	record_payment		Ramesh Kumar	120	bn
+Ramesh eksho bish taka porishodh korechhen	record_payment		Ramesh Kumar	120	bn
+চাল সরিয়ে দিন	remove_item	1 kg Chawal			bn
+chaal shoriye din	remove_item	1 kg Chawal			bn
+আজকের বিক্রি	sales_today				bn
+ajker bikri	sales_today				bn
+হ্যাঁ	confirm				bn
+hyan	confirm				bn
+না লাগবে	deny				bn
+na lagbe	deny				bn
+বাতিল করুন	undo				bn
+batil korun	undo				bn
+Ramesh মনে করিয়ে দিন	send_reminder		Ramesh Kumar		bn
+Ramesh mone koriye din	send_reminder		Ramesh Kumar		bn
+
+બે કિલો ચોખા આપો	add_items	2 kg Chawal			gu
+be kilo chokha aapo	add_items	2 kg Chawal			gu
+અડધી કિલો ખાંડ આપો	add_items	0.5 kg Cheeni			gu
+adadhi kilo khaand aapo	add_items	0.5 kg Cheeni			gu
+પા લિટર રાઈનું તેલ	add_items	0.25 litre Sarson Tel			gu
+paa litre rainu tel	add_items	0.25 litre Sarson Tel			gu
+એક લિટર દૂધ	add_items	2 packet Doodh			gu
+ek litre dudh	add_items	2 packet Doodh			gu
+૨ પેકેટ mithu આપો	add_items	2 packet Namak			gu
+2 packet mithu aapo	add_items	2 packet Namak			gu
+એક ડઝન ઈંડાં આપો	add_items	12 piece Ande			gu
+ek dozen inda aapo	add_items	12 piece Ande			gu
+એકવીસ ઈંડાં	add_items	21 piece Ande			gu
+ekvis inda	add_items	21 piece Ande			gu
+રમેશ ખાતામાં લખો	checkout_udhaar		Ramesh Kumar		gu
+Ramesh khatama lakho	checkout_udhaar		Ramesh Kumar		gu
+રમેશ કેટલા બાકી	balance_query		Ramesh Kumar		gu
+Ramesh ketla baaki	balance_query		Ramesh Kumar		gu
+રમેશ એકસો વીસ રૂપિયા ચૂકવ્યા	record_payment		Ramesh Kumar	120	gu
+Ramesh ekso vees rupiya chukavya	record_payment		Ramesh Kumar	120	gu
+ચોખા કાઢી નાખો	remove_item	1 kg Chawal			gu
+chokha kaadhi nakho	remove_item	1 kg Chawal			gu
+આજનું વેચાણ	sales_today				gu
+aajnu vechaan	sales_today				gu
+હા	confirm				gu
+haa	confirm				gu
+ના	deny				gu
+naa	deny				gu
+રદ કરો	undo				gu
+rad karo	undo				gu
+રમેશ યાદ કરાવો	send_reminder		Ramesh Kumar		gu
+Ramesh yaad karavo	send_reminder		Ramesh Kumar		gu
+
+ਦੋ ਕਿਲੋ ਚੌਲ ਦਿਓ	add_items	2 kg Chawal			pa
+do kilo chaul deo	add_items	2 kg Chawal			pa
+ਅੱਧਾ ਕਿਲੋ ਖੰਡ ਦਿਓ	add_items	0.5 kg Cheeni			pa
+addha kilo khand deo	add_items	0.5 kg Cheeni			pa
+ਪਾ ਲੀਟਰ ਸਰ੍ਹੋਂ ਦਾ ਤੇਲ	add_items	0.25 litre Sarson Tel			pa
+paa litre sarhon da tel	add_items	0.25 litre Sarson Tel			pa
+ਇੱਕ ਲੀਟਰ ਦੁੱਧ	add_items	2 packet Doodh			pa
+ikk litre duddh	add_items	2 packet Doodh			pa
+੨ ਪੈਕੇਟ loon ਦਿਓ	add_items	2 packet Namak			pa
+2 packet loon deo	add_items	2 packet Namak			pa
+ਇੱਕ ਦਰਜਨ ਅੰਡੇ ਦਿਓ	add_items	12 piece Ande			pa
+ikk dozen ande deo	add_items	12 piece Ande			pa
+ਇੱਕੀ ਅੰਡੇ	add_items	21 piece Ande			pa
+ikki ande	add_items	21 piece Ande			pa
+ਰਮੇਸ਼ ਖਾਤੇ ਵਿੱਚ ਲਿਖੋ	checkout_udhaar		Ramesh Kumar		pa
+Ramesh khate vich likho	checkout_udhaar		Ramesh Kumar		pa
+ਰਮੇਸ਼ ਕਿੰਨਾ ਬਕਾਇਆ	balance_query		Ramesh Kumar		pa
+Ramesh kinna bakaya	balance_query		Ramesh Kumar		pa
+ਰਮੇਸ਼ ਸੌ ਵੀਹ ਰੁਪਏ ਭਰ ਦਿੱਤੇ	record_payment		Ramesh Kumar	120	pa
+Ramesh sau veeh rupaye bhar ditte	record_payment		Ramesh Kumar	120	pa
+ਚੌਲ ਕੱਢ ਦਿਓ	remove_item	1 kg Chawal			pa
+chaul kadd deo	remove_item	1 kg Chawal			pa
+ਅੱਜ ਦੀ ਵਿਕਰੀ	sales_today				pa
+ajj di vikri	sales_today				pa
+ਹਾਂਜੀ	confirm				pa
+hanji	confirm				pa
+ਨਹੀਂ	deny				pa
+nahi	deny				pa
+ਰੱਦ ਕਰੋ	undo				pa
+radd karo	undo				pa
+ਰਮੇਸ਼ ਯਾਦ ਕਰਾਓ	send_reminder		Ramesh Kumar		pa
+Ramesh yaad karao	send_reminder		Ramesh Kumar		pa
+
+രണ്ട് കിലോ അരി തരൂ	add_items	2 kg Chawal			ml
+randu kilo ari tharoo	add_items	2 kg Chawal			ml
+അര കിലോ പഞ്ചസാര തരൂ	add_items	0.5 kg Cheeni			ml
+ara kilo panchasaara tharoo	add_items	0.5 kg Cheeni			ml
+കാൽ ലിറ്റർ കടുകെണ്ണ	add_items	0.25 litre Sarson Tel			ml
+kaal litre kadukenna	add_items	0.25 litre Sarson Tel			ml
+ഒരു ലിറ്റർ പാൽ	add_items	2 packet Doodh			ml
+oru litre paal	add_items	2 packet Doodh			ml
+൨ പാക്കറ്റ് uppu തരൂ	add_items	2 packet Namak			ml
+2 packet uppu tharoo	add_items	2 packet Namak			ml
+ഒരു ഡസൻ മുട്ട തരൂ	add_items	12 piece Ande			ml
+oru dozen mutta tharoo	add_items	12 piece Ande			ml
+ഇരുപത്തിയൊന്ന് മുട്ട	add_items	21 piece Ande			ml
+irupathiyonnu mutta	add_items	21 piece Ande			ml
+രമേശ് കണക്കിൽ എഴുതൂ	checkout_udhaar		Ramesh Kumar		ml
+Ramesh kanakkil ezhuthoo	checkout_udhaar		Ramesh Kumar		ml
+രമേശ് എത്ര ബാക്കി	balance_query		Ramesh Kumar		ml
+Ramesh ethra baakki	balance_query		Ramesh Kumar		ml
+രമേശ് നൂറ്റി ഇരുപത് രൂപ അടച്ചു	record_payment		Ramesh Kumar	120	ml
+Ramesh nootti irupathu roopa adachu	record_payment		Ramesh Kumar	120	ml
+അരി നീക്കം ചെയ്യൂ	remove_item	1 kg Chawal			ml
+ari neekkam cheyyoo	remove_item	1 kg Chawal			ml
+ഇന്നത്തെ വിൽപ്പന	sales_today				ml
+innathe vilppana	sales_today				ml
+അതെ	confirm				ml
+athe	confirm				ml
+ഇല്ല	deny				ml
+illa	deny				ml
+റദ്ദാക്കൂ	undo				ml
+raddaakkoo	undo				ml
+രമേശ് ഓർമ്മിപ്പിക്കൂ	send_reminder		Ramesh Kumar		ml
+Ramesh ormippikkoo	send_reminder		Ramesh Kumar		ml
+
+ಅಕ್ಕಿ ಬೆಲೆ ಎಷ್ಟು	price_query	1 kg Chawal			kn
+akki bele eshtu	price_query	1 kg Chawal			kn
+ರಮೇಶ್ ಎರಡು ಸಾವಿರ ರೂಪಾಯಿ ಕೊಟ್ಟರು	record_payment		Ramesh Kumar	2000	kn
+Ramesh eradu saavira roopayi kottaru	record_payment		Ramesh Kumar	2000	kn
+ಪಾವತಿಯಾಯಿತು	checkout_paid				kn
+அரிசி விலை எவ்வளவு	price_query	1 kg Chawal			ta
+arisi vilai evvalavu	price_query	1 kg Chawal			ta
+ரமேஷ் இரண்டு ஆயிரம் ரூபாய் கட்டினார்	record_payment		Ramesh Kumar	2000	ta
+Ramesh irandu aayiram roobai kattinaar	record_payment		Ramesh Kumar	2000	ta
+பணம் கொடுத்தாச்சு	checkout_paid				ta
+బియ్యం ధర ఎంత	price_query	1 kg Chawal			te
+biyyam dhara entha	price_query	1 kg Chawal			te
+రమేష్ రెండు వేల రూపాయలు చెల్లించారు	record_payment		Ramesh Kumar	2000	te
+Ramesh rendu vela roopaayalu chellinchaaru	record_payment		Ramesh Kumar	2000	te
+డబ్బు ఇచ్చారు	checkout_paid				te
+तांदूळ किंमत किती	price_query	1 kg Chawal			mr
+taandul kimat kiti	price_query	1 kg Chawal			mr
+रमेश दोन हजार रुपये भरले	record_payment		Ramesh Kumar	2000	mr
+Ramesh don hajaar rupaye bharle	record_payment		Ramesh Kumar	2000	mr
+पैसे दिले	checkout_paid				mr
+চালের দাম কত	price_query	1 kg Chawal			bn
+chaal daam koto	price_query	1 kg Chawal			bn
+রমেশ দুই হাজার টাকা মিটিয়েছে	record_payment		Ramesh Kumar	2000	bn
+Ramesh dui hajar taka mitiyeche	record_payment		Ramesh Kumar	2000	bn
+টাকা দেওয়া হয়েছে	checkout_paid				bn
+ચોખા ભાવ કેટલો	price_query	1 kg Chawal			gu
+chokha bhaav ketla	price_query	1 kg Chawal			gu
+રમેશ બે હજાર રૂપિયા ચૂકવ્યા	record_payment		Ramesh Kumar	2000	gu
+Ramesh be hajaar rupiya chukavya	record_payment		Ramesh Kumar	2000	gu
+પૈસા આપ્યા	checkout_paid				gu
+ਚੌਲ ਦੀ ਕੀਮਤ ਕਿੰਨੀ	price_query	1 kg Chawal			pa
+chaul di keemat kinni	price_query	1 kg Chawal			pa
+ਰਮੇਸ਼ ਦੋ ਹਜ਼ਾਰ ਰੁਪਏ ਭਰ ਦਿੱਤੇ	record_payment		Ramesh Kumar	2000	pa
+Ramesh do hazaar rupaye bhar ditte	record_payment		Ramesh Kumar	2000	pa
+ਪੈਸੇ ਦੇ ਦਿੱਤੇ	checkout_paid				pa
+അരി വില എത്ര	price_query	1 kg Chawal			ml
+ari vila ethra	price_query	1 kg Chawal			ml
+രമേശ് രണ്ട് ആയിരം രൂപ അടച്ചു	record_payment		Ramesh Kumar	2000	ml
+Ramesh randu aayiram roopa adachu	record_payment		Ramesh Kumar	2000	ml
+പണം കൊടുത്തു	checkout_paid				ml
