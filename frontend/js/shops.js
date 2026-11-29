@@ -1,5 +1,5 @@
 import { api } from './api.js';
-import { $, h } from './ui.js';
+import { $, h, scrollBehavior } from './ui.js';
 
 export function createShopControls(changeShop, toast) {
   const picker = $('#shop-picker');
@@ -38,8 +38,14 @@ export function createShopControls(changeShop, toast) {
     if (!available) return;
     const id = String(current.id);
     const choices = shops.some((shop) => String(shop.id) === id) ? shops : [...shops, current];
-    picker.replaceChildren(...choices.map((shop) => h('option', { value: shop.id }, shop.name)));
+    picker.replaceChildren(...choices.map((shop) => {
+      const kind = Boolean(shop.is_demo) ? 'Demo dukaan (namoona data)' : 'Apni dukaan';
+      return h('option', { value: shop.id }, `${kind} · ${shop.name}`);
+    }));
     picker.value = id;
+    picker.setAttribute('aria-label', Boolean(current.is_demo)
+      ? 'Dukaan badlein · Demo dukaan abhi chuni hai'
+      : 'Dukaan badlein · Apni dukaan abhi chuni hai');
   }
 
   async function refresh() {
@@ -63,7 +69,7 @@ export function createShopControls(changeShop, toast) {
       pin.reset();
       unlockMessage.textContent = '';
     }
-    if (shop?.id !== current?.id || shop?.name !== current?.name) {
+    if (shop?.id !== current?.id || shop?.name !== current?.name || shop?.is_demo !== current?.is_demo) {
       current = shop;
       drawPicker();
     } else {
@@ -122,7 +128,15 @@ export function createShopControls(changeShop, toast) {
     }
   });
 
-  return { refresh, sync, settings };
+  async function openCreate() {
+    if (shops === null) await refresh();
+    if (createSection.hidden) return false;
+    createSection.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
+    create.elements.namedItem('name')?.focus({ preventScroll: true });
+    return true;
+  }
+
+  return { refresh, sync, settings, openCreate };
 }
 
 function textField(id, label, name) {

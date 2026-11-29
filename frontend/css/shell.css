@@ -40,6 +40,35 @@
   overflow-wrap: anywhere;
 }
 
+.shop-mode-badge {
+  width: fit-content;
+  padding: 2px 8px;
+  border: 1px solid var(--brand);
+  border-radius: 6px;
+  background: var(--brand-soft);
+  color: var(--brand-deep);
+  font-size: 0.8125rem;
+  font-weight: 750;
+  line-height: 1.35;
+}
+
+.demo-shop-banner {
+  display: flex;
+  justify-content: center;
+  padding: 4px var(--gutter);
+  border-bottom: 1px solid var(--line);
+  background: var(--brand-soft);
+}
+
+.demo-shop-banner[hidden] {
+  display: none;
+}
+
+.demo-shop-banner .btn {
+  min-height: 48px;
+  white-space: normal;
+}
+
 #counter-view .voice-intro,
 #counter-view .voice-settings,
 #counter-view #reply[data-tone="idle"],
