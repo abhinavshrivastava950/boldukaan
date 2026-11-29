@@ -40,6 +40,10 @@ def test_configure_vpa_read_back_qr_pay_and_undo(counter):
     assert counter._bill_total() == total
     paid = counter.handle("haan")
     assert paid["status"] == "done" and paid["card"]["payment"] == "paid"
+    assert [event for event in paid["events"] if event["type"] == "bill_closed"] == [{
+        "type": "bill_closed", "bill_id": paid["card"]["bill_id"], "status": "paid",
+        "total_paise": total, "payments": [{"mode": "upi", "amount_paise": total}],
+    }]
     assert counter._bill_total() == 0
     assert counter.db.one("SELECT amount_paise FROM bill_payments WHERE mode = 'upi'")["amount_paise"] == total
     assert counter.handle("galat ho gaya")["status"] == "done"
@@ -143,7 +147,10 @@ def test_inbox_bill_payment_joins_book_reconciliation_and_void(counter):
     decimal = f"{amount // 100}.{amount % 100:02d}"
     text = f"You received ₹{decimal} from Demo Payer. UPI Ref: DEMO0005"
     assert counter.handle(text)["status"] == "asked"
-    assert counter.handle("haan")["status"] == "done"
+    closed = counter.handle("haan")
+    assert closed["status"] == "done"
+    assert closed["events"][-2]["payments"] == [{"mode": "upi", "amount_paise": amount}]
+    assert closed["events"][-1]["type"] == "upi_matched"
     csv = f"timestamp,amount,reference\n{counter.ctx.now().isoformat()},{decimal},DEMO0005"
     request = Request({"type": "http", "app": app})
     posted = _post_statement(request, _StatementBody(csv=csv))
