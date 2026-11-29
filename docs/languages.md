@@ -17,7 +17,7 @@ recognition and the range of regional accents require separate testing.
 
 | Transcript set | Understood exactly |
 |---|---:|
-| Hindi, Hinglish and English combined | 104/104 (100%) |
+| Hindi, Hinglish and English combined | 116/116 (100%) |
 | Kannada | 37/37 (100%) |
 | Tamil | 37/37 (100%) |
 | Telugu | 37/37 (100%) |
