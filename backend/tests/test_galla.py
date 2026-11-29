@@ -222,6 +222,12 @@ def test_day_summary_uses_its_feature_intent(shop, phrase):
     assert shop.handle("aaj kitni sale hui")["intent"] == "sales_today"
 
 
+def test_unitless_product_limit_stays_with_stock(shop):
+    result = shop.handle("Maggi ka limit 3 rakho")
+    assert result["intent"] == "stock.limit"
+    assert result["card"]["op"] == "limit"
+
+
 def test_insights_voice_limit_phone_reminder_and_links(shop):
     assert shop.handle("kisse paise lene hain")["card"]["type"] == "insights.dues"
     latest = shop.handle("Ramesh ki aakhiri sale dikhao")["card"]
