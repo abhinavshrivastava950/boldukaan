@@ -95,6 +95,22 @@ def get(name: str) -> Feature | None:
     return next((feature for feature in FEATURES if feature.name == name), None)
 
 
+# Built-in feature modules, one per line. Each module is
+# backend/app/features/<name>.py and exposes FEATURE = <its Feature instance>.
+BUILTIN: tuple[str, ...] = (
+)
+
+_loaded = False
+
+
 def load() -> None:
-    """Import built-in feature modules and register their instances here."""
-    # Imports belong inside this function so features can import the engine.
+    """Import the built-in feature modules and register them (once per process)."""
+    # Imports happen here, not at module level, so features can import the engine.
+    global _loaded
+    if _loaded:
+        return
+    _loaded = True
+    from importlib import import_module
+
+    for module in BUILTIN:
+        register(import_module(f"{__name__}.{module}").FEATURE)
