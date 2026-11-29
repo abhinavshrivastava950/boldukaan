@@ -318,6 +318,12 @@ class InsightsFeature(Feature):
         data = parse_insight(u.text, u.tokens)
         if data is None:
             return None
+        if data["op"] == "limit" and not u.core.customer:
+            for i, word in enumerate(u.words):
+                if word.key == "limit":
+                    break
+                if u.m.product_at(u.words, i, allow_verbish=True, fuzzy=False):
+                    return None
         return replace(u.core, intent=f"insights.{data['op']}", confidence=1, extra={**data, "strong": True})
 
     def handle(self, ctx, p):
