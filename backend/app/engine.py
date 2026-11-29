@@ -723,9 +723,12 @@ class Shop:
             return Reply("Aaj abhi tak koi bikri nahi hui.", "आज अभी तक कोई बिक्री नहीं हुई।", highlight={"type": "today"})
         udhaar_bills = round(t["sales_total"] - t["cash_total"], 2)
         text = (f"Aaj {money(t['sales_total'])} ki bikri, {t['bills_count']} bill: {money(t['cash_total'])} cash/UPI, "
-                f"{money(udhaar_bills)} udhaar. {money(t['collected'])} purana udhaar wapas aaya.")
+                f"{money(udhaar_bills)} udhaar.")
         say = (f"आज {money_say(t['sales_total'])} की बिक्री हुई। {money_say(t['cash_total'])} नकद, "
-               f"{money_say(udhaar_bills)} उधार। {money_say(t['collected'])} पुराना उधार वापस आया।")
+               f"{money_say(udhaar_bills)} उधार।")
+        if t["collected"] > 0:
+            text += f" {money(t['collected'])} purana udhaar wapas aaya."
+            say += f" {money_say(t['collected'])} पुराना उधार वापस आया।"
         return Reply(text, say, highlight={"type": "today"})
 
     def _do_price_query(self, p: Parse) -> Reply:

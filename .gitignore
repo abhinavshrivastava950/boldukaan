@@ -7,3 +7,7 @@ data/
 *.db-wal
 *.db-shm
 .venv/
+
+# drafts that are submitted separately, not part of the app
+docs/pitch-deck.md
+submission/

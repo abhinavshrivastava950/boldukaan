@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>BolDukaan</title>
+  <meta name="description" content="BolDukaan is a voice-first counter assistant for kirana shops. Speak the items while packing and the bill builds itself.">
+  <meta name="theme-color" content="#FAF7F2">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23B4321F'/%3E%3Cpath d='M9 13.5v5M13 10.5v11M17 8v16M21 11.5v9M25 14.5v3' stroke='white' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+          <rect width="32" height="32" rx="9" fill="#B4321F"/>
+          <path d="M9 13.5v5M13 10.5v11M17 8v16M21 11.5v9M25 14.5v3" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/>
+        </svg>
+        <div class="brand-text">
+          <span class="wordmark"><span class="wordmark-bol">Bol</span>Dukaan</span>
+          <span class="shop-name" id="shop-name">Counter</span>
+        </div>
+      </div>
+
+      <div class="tools">
+        <div class="seg" role="group" aria-label="Speech language">
+          <button type="button" class="seg-btn" data-lang="hi-IN" aria-pressed="true" lang="hi">हिंदी</button>
+          <button type="button" class="seg-btn" data-lang="en-IN" aria-pressed="false">English</button>
+        </div>
+
+        <button type="button" class="icon-btn" id="mute-btn" aria-pressed="false" aria-label="Mute spoken replies" title="Mute spoken replies">
+          <svg class="icon icon-sound-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z"/><path d="M15.5 9.2a4 4 0 0 1 0 5.6M18.2 6.6a7.6 7.6 0 0 1 0 10.8"/></svg>
+          <svg class="icon icon-sound-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></svg>
+        </button>
+
+        <button type="button" class="icon-btn" id="info-btn" popovertarget="info-pop" aria-label="Settings and info" title="Settings and info">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h3M13 17h7"/><circle cx="16" cy="7" r="2.4"/><circle cx="10" cy="17" r="2.4"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Settings and info: what is switched on, plus Reset demo -->
+  <div class="popover" id="info-pop" popover>
+    <p class="pop-title">BolDukaan</p>
+    <p class="pop-sub">Voice-first counter assistant</p>
+    <dl class="config" id="config-list"></dl>
+    <p class="pop-note">Hold <kbd>Space</kbd> to talk whenever you are not typing. Tap it once to keep listening until you pause.</p>
+    <button type="button" class="btn btn--danger" id="reset-btn">Reset demo</button>
+  </div>
+
+  <main class="layout">
+    <!-- The counter: voice in, reply, current bill -->
+    <section class="counter" aria-label="Counter">
+      <div class="console card" id="console">
+        <div class="reply" id="reply" data-tone="idle" aria-live="polite">
+          <p class="reply-heard" id="reply-heard" hidden><span class="reply-heard-label">Suna</span> <q id="reply-heard-text"></q></p>
+          <div class="reply-main">
+            <span class="reply-icon" id="reply-icon" aria-hidden="true"></span>
+            <p class="reply-text" id="reply-text">Namaste! Saamaan boliye, bill apne aap banega.</p>
+            <span class="speaking" aria-hidden="true"><i></i><i></i><i></i></span>
+          </div>
+          <div class="reply-meta" id="reply-meta" hidden></div>
+          <div class="reply-actions" id="reply-actions" hidden></div>
+        </div>
+
+        <!-- On phones this group docks to the bottom of the screen -->
+        <div class="dock" id="dock">
+          <button type="button" class="mic" id="mic" aria-pressed="false" aria-label="Speak a command" aria-describedby="voice-status">
+            <span class="mic-halo" aria-hidden="true"></span>
+            <span class="mic-ring" aria-hidden="true"></span>
+            <span class="mic-ring mic-ring--late" aria-hidden="true"></span>
+            <svg class="mic-glyph mic-glyph--mic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11.5" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg>
+            <svg class="mic-glyph mic-glyph--stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2.6"/></svg>
+          </button>
+
+          <div class="voice">
+            <p class="voice-status" id="voice-status" role="status">Tap the mic and speak, or hold Space</p>
+            <p class="voice-transcript" id="voice-transcript"></p>
+          </div>
+
+          <form class="composer" id="composer" autocomplete="off">
+            <label class="sr-only" for="cmd-input">Type a command</label>
+            <input id="cmd-input" name="text" type="text" maxlength="500" enterkeyhint="send" spellcheck="false" placeholder="Ya yahan likhiye, e.g. do kilo aata">
+            <button type="submit" class="send-btn" id="send-btn">
+              <span>Send</span>
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6.5l5.5 5.5-5.5 5.5"/></svg>
+            </button>
+          </form>
+
+          <div class="chips-wrap">
+            <span class="chips-label" id="chips-label">Try</span>
+            <ul class="chips" id="chips" aria-labelledby="chips-label"></ul>
+          </div>
+        </div>
+      </div>
+
+      <section class="card bill" id="bill" aria-labelledby="bill-title">
+        <header class="card-head">
+          <div>
+            <h2 class="card-title" id="bill-title">Bill</h2>
+            <p class="card-sub">Counter par abhi</p>
+          </div>
+          <span class="pill" id="bill-count">0 items</span>
+        </header>
+
+        <ol class="bill-items" id="bill-items"></ol>
+
+        <div class="bill-empty" id="bill-empty">
+          <svg class="bill-empty-art" viewBox="0 0 48 48" aria-hidden="true"><rect x="10" y="5" width="28" height="38" rx="5"/><path d="M17 16h14M17 23h14M17 30h8"/></svg>
+          <p>Bolkar bill banayein, e.g. <q>do kilo aata</q></p>
+        </div>
+
+        <footer class="bill-foot">
+          <div class="bill-total-row">
+            <span class="bill-total-label">Total</span>
+            <span class="bill-total num" id="bill-total">₹0</span>
+          </div>
+          <p class="bill-hint" id="bill-hint" hidden>Ab boliye <q>paise mil gaye</q> ya <q>Ramesh ke khaate mein daal do</q></p>
+        </footer>
+      </section>
+    </section>
+
+    <!-- The books: today, khata, low stock, activity -->
+    <div class="ledger">
+      <section class="card today" id="today" aria-labelledby="today-title">
+        <header class="card-head">
+          <h2 class="card-title" id="today-title">Aaj <span class="card-title-en">Today</span></h2>
+          <span class="pill" id="today-bills">0 bills</span>
+        </header>
+        <dl class="tiles">
+          <div class="tile"><dt>Sales</dt><dd class="num" id="today-sales">₹0</dd></div>
+          <div class="tile"><dt>Cash</dt><dd class="num" id="today-cash">₹0</dd></div>
+          <div class="tile tile--red"><dt>Udhaar diya</dt><dd class="num" id="today-udhaar">₹0</dd></div>
+          <div class="tile tile--green"><dt>Wapas aaya</dt><dd class="num" id="today-collected">₹0</dd></div>
+        </dl>
+      </section>
+
+      <section class="card khata" id="khata" aria-labelledby="khata-title">
+        <header class="card-head">
+          <div>
+            <h2 class="card-title" id="khata-title">Khata</h2>
+            <p class="card-sub">Kiska kitna baaki</p>
+          </div>
+          <div class="khata-total">
+            <span class="khata-total-label">Total baaki</span>
+            <span class="khata-total-value num" id="khata-total">₹0</span>
+          </div>
+        </header>
+        <ul class="khata-list" id="khata-list"></ul>
+        <p class="empty" id="khata-empty" hidden>Sab hisaab saaf. Kisi ka udhaar baaki nahi.</p>
+      </section>
+
+      <section class="card stock" id="stock" aria-labelledby="stock-title" hidden>
+        <header class="card-head">
+          <h2 class="card-title" id="stock-title">Kam stock <span class="card-title-en">Low stock</span></h2>
+        </header>
+        <ul class="stock-list" id="stock-list"></ul>
+      </section>
+
+      <section class="card activity" id="activity" aria-labelledby="activity-title">
+        <header class="card-head">
+          <div>
+            <h2 class="card-title" id="activity-title">Activity</h2>
+            <p class="card-sub">Jo suna, jo samjha, jo kiya</p>
+          </div>
+        </header>
+        <ol class="activity-list" id="activity-list"></ol>
+        <p class="empty" id="activity-empty">Abhi tak kuch nahi. Pehla bill boliye.</p>
+      </section>
+    </div>
+  </main>
+
+  <!-- One customer's khata, opened from the Khata list -->
+  <dialog class="drawer" id="drawer" aria-labelledby="drawer-title">
+    <div class="drawer-inner">
+      <header class="drawer-head">
+        <div class="drawer-who" id="drawer-who">
+          <h2 class="drawer-title" id="drawer-title">Khata</h2>
+        </div>
+        <button type="button" class="icon-btn" id="drawer-close" aria-label="Close khata">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </header>
+      <div class="drawer-body" id="drawer-body"></div>
+    </div>
+  </dialog>
+
+  <noscript><p class="noscript">BolDukaan needs JavaScript to run the counter.</p></noscript>
+</body>
+</html>
