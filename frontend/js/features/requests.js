@@ -1,4 +1,4 @@
-import { registerCard, registerView } from '../registry.js';
+import { registerCard, registerPanel, registerView } from '../registry.js';
 import { formatWhen, h, safeUrl } from '../ui.js';
 
 function requestRows(entries, ready) {
@@ -19,14 +19,28 @@ function requestSection(title, entries, ready = false) {
     requestRows(entries, ready));
 }
 
+export function renderRequests(state) {
+  const { open = [], ready = [] } = state.features?.requests ?? {};
+  return h('div', { class: 'requests-view' },
+    requestSection('Grahakon ke liye mangwana hai', open),
+    requestSection('Saamaan aa gaya', ready, true));
+}
+
 registerView({
   id: 'requests', label: 'Requests', labelHi: 'रिक्वेस्ट', icon: 'chat', order: 35,
   badge: state => state.features?.requests?.ready?.length || null,
-  render(state) {
-    const { open = [], ready = [] } = state.features?.requests ?? {};
-    return h('div', { class: 'requests-view' },
-      requestSection('Grahakon ke liye mangwana hai', open),
-      requestSection('Saamaan aa gaya', ready, true));
+  render: renderRequests,
+});
+
+registerPanel({
+  id: 'ready-requests', slot: 'counter', order: 70,
+  render(state, ctx) {
+    const count = state.features?.requests?.ready?.length ?? 0;
+    return h('section', { class: 'card requests-card', hidden: count === 0 },
+      h('header', { class: 'card-head' },
+        h('h2', { class: 'card-title' }, 'Grahakon ka saamaan aa gaya'),
+        h('span', { class: 'pill num' }, String(count))),
+      h('button', { type: 'button', class: 'btn', onclick: () => ctx.navigate('requests') }, 'Requests dekhein'));
   },
 });
 
