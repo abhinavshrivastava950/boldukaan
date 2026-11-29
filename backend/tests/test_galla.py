@@ -159,6 +159,7 @@ def test_khata_settings_are_scoped_and_reversible(db):
     assert insights.credit_projection(None, 200000, 1) == (200000, 200001)
     assert insights.credit_projection(300000, 200000, 100000) is None
     assert insights.phone_number("+91 ६० ०० ०० ०० १०") == "6000000010"
+    assert insights.phone_number("six zero zero zero zero zero zero zero one zero") == "6000000010"
     assert insights.phone_number("6000000010 or 6000000011") is None
     with pytest.raises(ValueError, match="Customer"):
         insights.change_setting(db, 2, 1, EARLIER, "limit", 500000)
@@ -211,6 +212,7 @@ def test_insights_voice_limit_phone_reminder_and_links(shop):
     assert shop.handle("kisse paise lene hain")["card"]["type"] == "insights.dues"
     latest = shop.handle("Ramesh ki aakhiri sale dikhao")["card"]
     assert latest["type"] == "insights.bill"
+    assert shop.handle("रमेश की आखिरी सेल दिखाओ")["card"] == latest
     assert shop.handle(f"bill number {latest['bill']['id']} dikhao")["card"] == latest
     assert shop.handle("Sunil ki limit paanch hazaar kar do")["state"]["pending"]["kind"] == "choose"
     assert "₹5,000" in shop.handle("Sunil Verma")["reply"]["text"]
@@ -230,3 +232,14 @@ def test_insights_voice_limit_phone_reminder_and_links(shop):
     assert shop.handle("Ramesh ko reminder bhej do")["link"]["url"].startswith("https://wa.me/916000000010?")
     shop.handle("galat ho gaya")
     assert shop.handle("Ramesh ko reminder bhej do")["link"] == before
+
+
+def test_bill_total_voice_asks_when_two_bills_match(shop):
+    yesterday = galla.day_start(shop.ctx.now()) - timedelta(hours=8)
+    ids = [shop.db.run("""INSERT INTO bills (shop_id,status,total_paise,created_at)
+        VALUES (1,'closed',50000,?)""", (iso(yesterday),)) for _ in range(2)]
+    result = shop.handle("kal ka 500 wala bill")
+    assert result["card"] is None
+    assert [action["send"] for action in result["actions"]] == [f"bill number {i}" for i in reversed(ids)]
+    selected = shop.handle(f"bill number {ids[0]}")
+    assert selected["card"]["bill"]["id"] == ids[0]

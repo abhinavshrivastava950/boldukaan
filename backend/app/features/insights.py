@@ -10,6 +10,7 @@ import unicodedata
 from .. import fmt
 from ..db import IST, iso
 from ..lang.normalize import tokenize
+from ..lang.numbers import word_value
 from . import Feature
 from .expenses import expense_entries, has_phrase, spoken_amount
 from .galla import count_message, day_start, drawer_report, repayments, sale_payments
@@ -37,9 +38,22 @@ CREATE INDEX IF NOT EXISTS khata_settings_customer ON khata_settings(shop_id, cu
 
 def phone_number(text):
     """Read Indian mobile digits in one block, pairs, or individual digits."""
-    if not re.fullmatch(r"\s*\+?\d+(?:[ -]+\d+)*\s*", text):
-        return None
-    digits = "".join(str(unicodedata.decimal(char)) for char in text if char.isdecimal())
+    text = text.strip().rstrip(".।?!")
+    if re.fullmatch(r"\+?\d+(?:[ -]+\d+)*", text):
+        digits = "".join(str(unicodedata.decimal(char)) for char in text if char.isdecimal())
+    else:
+        groups = []
+        for token in tokenize(text):
+            if token.is_number:
+                if not token.roman.isdecimal():
+                    return None
+                groups.append(token.roman)
+                continue
+            value = 0 if token.roman in {"zero", "shunya", "shoony", "shoonya"} else word_value(token)
+            if value is None or value not in range(10):
+                return None
+            groups.append(str(int(value)))
+        digits = "".join(groups)
     if len(digits) == 12 and digits.startswith("91"):
         digits = digits[2:]
     return digits if re.fullmatch(r"[6-9][0-9]{9}", digits) else None
@@ -238,7 +252,7 @@ def parse_insight(text, tokens):
         return {"op": "day"}
     if any(has_phrase(tokens, phrase) for phrase in ("kisse paise lene hain", "kis se paise lene hai")):
         return {"op": "dues"}
-    if any(has_phrase(tokens, phrase) for phrase in ("aakhiri sale", "aakhri sale", "last sale")):
+    if any(has_phrase(tokens, phrase) for phrase in ("aakhiri sale", "aakhri sale", "last sale", "आखिरी सेल", "आख़िरी बिक्री")):
         return {"op": "latest"}
     if any(has_phrase(tokens, phrase) for phrase in ("bill number", "bill no", "बिल नंबर")):
         amount = spoken_amount(tokens)
