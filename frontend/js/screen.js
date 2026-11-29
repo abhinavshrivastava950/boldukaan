@@ -3,6 +3,20 @@ import { $, desktop, h, icon } from './ui.js';
 
 const PHONE_TABS = new Set(['counter', 'khata', 'stock', 'galla']);
 
+const VIEW_HINTS = {
+  counter: { example: 'रमेश 200 उधार', english: 'Add credit' },
+  khata: { example: 'किससे पैसे लेने हैं', english: 'Check dues' },
+  stock: { example: 'आज 20 ब्रेड आए', english: 'Receive stock' },
+  requests: { example: 'ग्राहकों के लिए क्या मँगवाना है', english: 'Buy list' },
+  suppliers: { example: 'गुप्ता से क्या लेना बाकी है', english: 'Shortfalls' },
+  galla: { example: 'आज गल्ले में 4200 है', english: 'Count cash' },
+  upi: { example: 'आज यूपीआई से कितना आया', english: 'UPI total' },
+  online: { example: 'दुकान का लिंक दो', english: 'Shop link' },
+  bills: { example: 'कितना हुआ', english: 'Bill total' },
+  activity: { example: 'आज की बिक्री कितनी हुई', english: 'Today’s sales' },
+  settings: { example: 'क्या क्या बोल सकते हैं', english: 'Voice help' },
+};
+
 export function createScreen(ctx, renderSettings) {
   const main = $('#view-root');
   const nav = $('#view-nav');
@@ -11,6 +25,9 @@ export function createScreen(ctx, renderSettings) {
   const moreList = $('#view-more-list');
   const counter = $('#counter-view');
   const commandSurface = $('#command-surface');
+  const hintButton = $('#view-hint');
+  const hintExample = $('#view-hint-example');
+  const hintEnglish = $('#view-hint-english');
   const secondary = $('#secondary-view');
   const content = $('#view-content');
   const storage = $('#view-storage');
@@ -36,6 +53,10 @@ export function createScreen(ctx, renderSettings) {
   const counterPanels = $('#counter-panels');
   let active = 'counter';
   let loadFailed = false;
+  hintButton.addEventListener('click', () => {
+    const hint = VIEW_HINTS[active];
+    if (hint) ctx.send(hint.example, { source: 'chip' });
+  });
   moreButton.prepend(icon('more'));
   moreButton.addEventListener('click', () => {
     more.showModal();
@@ -69,6 +90,10 @@ export function createScreen(ctx, renderSettings) {
     drawNavigation(views, state);
     main.setAttribute('aria-label', view.label);
     chart.toggleAttribute('data-active', active === 'galla');
+    const hint = VIEW_HINTS[active];
+    hintButton.hidden = !hint;
+    hintExample.textContent = hint?.example ?? '';
+    hintEnglish.textContent = hint?.english ?? '';
 
     if (active === 'counter' && view.render === defaults[0].render) {
       if (commandSurface.parentElement !== counter) counter.prepend(commandSurface);
