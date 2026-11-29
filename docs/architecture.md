@@ -312,6 +312,27 @@ excludes repayments reversed by then. For currently closed bills,
 `sales.payments_by_mode(db, shop_id, start, end)` gives `cash_paise`,
 `upi_paise`, `udhaar_paise` and trace entries.
 
+**Home Today** — for the unlocked shop, `state.features.galla.today` is:
+
+```json
+{"basis":"count","sales_paise":580000,"cash_sales_paise":410000,"upi_sales_paise":170000,
+ "udhaar_given_paise":80000,"collected_paise":60000,"expenses_paise":20000,
+ "counted_cash_paise":420000,"expected_cash_paise":null,"bills_count":0,
+ "estimate":true,"updated_at":"2026-11-29T19:00:00+05:30"}
+```
+
+`basis: "count"` and `estimate: true` mean a confirmed count and recorded opening
+float support a cash plus UPI sales estimate. Otherwise `basis: "bills"` and
+`estimate: false` report closed bills, including billed udhaar in `sales_paise`.
+`counted_cash_paise` is null before a count. `expected_cash_paise` is null when
+there are no bills or no opening record for a drawer comparison. `collected_paise`
+includes cash and UPI khata repayments. `updated_at` is the IST reporting cutoff.
+
+`state.features.upi.today` supplies the corresponding UPI receipt detail as
+`{received_paise, khata_paise, unassigned_paise}`. Range traces come from
+`upi.received_entries(ctx, start, end)` and range totals from
+`upi.upi_totals(ctx, start, end)`.
+
 **UPI QR** (Khazanchi) — `GET /api/upi/qr.svg?amount_paise=19100&note=Bill%20b1`
 returns `image/svg+xml` for `upi://pay?...` with the shop's UPI ID (404 with
 `{"error": "upi id not set"}` when none is saved). `state.features.upi =

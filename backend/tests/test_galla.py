@@ -132,7 +132,15 @@ def test_no_bill_close_traces_cash_and_upi_and_rolls_up_the_week(db, monkeypatch
     assert review["state"]["pending"]["kind"] == "confirm"
     assert "andaazi bikri ₹5,800" in review["reply"]["text"]
     assert review["state"]["features"]["galla"]["latest_count"] is None
-    saved = shop.handle("haan")["card"]
+    assert review["state"]["features"]["galla"]["today"]["basis"] == "bills"
+    closed = shop.handle("haan")
+    assert closed["state"]["features"]["galla"]["today"] == {
+        "basis": "count", "sales_paise": 580000, "cash_sales_paise": 410000,
+        "upi_sales_paise": 170000, "udhaar_given_paise": 80000, "collected_paise": 60000,
+        "expenses_paise": 20000, "counted_cash_paise": 420000, "expected_cash_paise": None,
+        "bills_count": 0, "estimate": True, "updated_at": iso(NOW),
+    }
+    saved = closed["card"]
     assert saved["type"] == "galla.count" and saved["show_estimate"]
     estimate = saved["sales_estimate"]
     assert estimate["estimated"]
@@ -169,6 +177,33 @@ def test_no_bill_close_traces_cash_and_upi_and_rolls_up_the_week(db, monkeypatch
     assert week["days"][0]["sales_estimate"]["total_paise"] is None
     assert shop.handle("galat ho gaya")["status"] == "done"
     assert shop.handle("aaj ki bikri kitni hui")["card"]["sales_estimate"]["total_paise"] is None
+
+
+def test_home_today_uses_billed_payments_without_a_drawer_count(db, monkeypatch):
+    monkeypatch.setattr(features, "now", lambda: NOW)
+    shop = Shop(db, 2)
+    db.run("INSERT INTO bills VALUES (1,2,2,'closed',10000,NULL,?,NULL)", (iso(NOW),))
+    db.run("""INSERT INTO bill_payments (shop_id,bill_id,mode,amount_paise)
+        VALUES (2,1,'cash',6000),(2,1,'upi',2500),(2,1,'udhaar',1500)""")
+    credit.record(shop.ctx, 2, "credit", 1500, "Demo bill", bill_id=1, at=NOW)
+    credit.record(shop.ctx, 2, "credit", 2500, "Demo udhaar", at=NOW)
+    credit.record(shop.ctx, 2, "payment", 1200, "Demo cash", at=NOW, pay_mode="cash")
+    credit.record(shop.ctx, 2, "payment", 600, "Demo UPI", at=NOW, pay_mode="upi")
+    galla.register_cash(db, 2, NOW, "opening", 45000)
+    galla.register_cash(db, 2, NOW, "payout", 500)
+    expenses.record_expense(db, 2, NOW, "safai", 450, "upi")
+    payment = shop.handle("You received ₹50.00. UPI Ref: DEMO-HOME1")
+    assert payment["status"] == "done"
+
+    state = payment["state"]
+    assert state["features"]["galla"]["today"] == {
+        "basis": "bills", "sales_paise": 10000, "cash_sales_paise": 6000, "upi_sales_paise": 2500,
+        "udhaar_given_paise": 4000, "collected_paise": 1800, "expenses_paise": 450,
+        "counted_cash_paise": None, "expected_cash_paise": 51700, "bills_count": 1,
+        "estimate": False, "updated_at": iso(NOW),
+    }
+    assert state["features"]["upi"]["today"] == {"received_paise": 8100, "khata_paise": 600,
+                                                 "unassigned_paise": 5000}
 
 
 def test_no_bill_estimate_needs_an_opening_but_accepts_a_recorded_zero(db):
