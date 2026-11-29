@@ -51,3 +51,13 @@ def test_score_uses_stock_movement_history_and_its_undo():
     shop.db.run("INSERT INTO stock_movements (shop_id, product_id, type, qty, ref_type, ref_id, created_at)"
                 " VALUES (?, ?, 'reversal', -3, 'stock_movement', ?, ?)", (shop.shop_id, pid, movement_id, at))
     assert shop.state()["features"]["score"]["today_points"] == 0
+
+
+def test_confirmed_drawer_count_and_undo_update_score():
+    shop = Shop(Database(":memory:"))
+    assert shop.handle("galle mein 900 rupaye hai, hisaab milao")["status"] == "asked"
+    assert shop.state()["features"]["score"]["today_points"] == 0
+    assert shop.handle("haan")["status"] == "done"
+    assert shop.state()["features"]["score"]["today_points"] == 20
+    assert shop.handle("galat ho gaya")["status"] == "done"
+    assert shop.state()["features"]["score"]["today_points"] == 0

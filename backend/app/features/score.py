@@ -248,9 +248,11 @@ class ScoreFeature(Feature):
     def on_event(self, ctx: Ctx, event: str, data: dict) -> None:
         if event in {"payment_recorded", "upi_matched"} and data.get("ledger_id") is not None:
             _store_event(ctx, "payment_time", key=f"ledger:{data['ledger_id']}")
+        if event == "drawer_count_reversed":
+            event = "drawer_counted"
         if event not in {"drawer_counted", "supplier_followed_up", "reminder_sent"}:
             return
-        event_id = data.get("event_id", data.get("count_id"))
+        event_id = data.get("event_id", data.get("entry_id", data.get("count_id")))
         key = f"{event}:{event_id}" if event_id is not None else None
         if data.get("reverses_id") is not None:
             original = f"{event}:{data['reverses_id']}"

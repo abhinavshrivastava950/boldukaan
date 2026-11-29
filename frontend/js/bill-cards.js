@@ -1,6 +1,5 @@
 import { registerCard } from './registry.js';
 import { formatMoney, h, rupees } from './ui.js';
-import { loadQr } from './upi-qr.js';
 
 const paymentLabels = { cash: 'Cash', upi: 'UPI', udhaar: 'Udhaar' };
 
@@ -19,27 +18,3 @@ registerCard('bill.split', (card) => {
     ),
   );
 });
-
-registerCard('upi.qr', (card) => {
-  const qr = h('div', { class: 'upi-qr', hidden: true });
-  const link = upiLink(card.upi_url);
-  const status = h('p', { class: 'card-sub', role: 'status' });
-  loadQr(qr, card.svg_url).then((loaded) => {
-    if (!loaded && !link) status.textContent = 'UPI QR nahi khul paaya.';
-  });
-  return h('section', { class: 'card payment-card', 'aria-label': 'UPI payment' },
-    h('h3', { class: 'card-title' }, 'UPI payment'),
-    h('p', { class: 'num' }, formatMoney(rupees(card.amount_paise))),
-    qr, status,
-    link ? h('a', { class: 'btn', href: link }, 'Open UPI app') : null,
-  );
-});
-
-function upiLink(value) {
-  try {
-    const url = new URL(value);
-    return url.protocol === 'upi:' && url.hostname === 'pay' ? url.href : null;
-  } catch {
-    return null;
-  }
-}

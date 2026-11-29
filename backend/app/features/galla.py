@@ -217,7 +217,12 @@ class GallaFeature(Feature):
     def undo(self, ctx, entry):
         from ..engine import Reply
 
-        if reverse_cash(ctx.db, ctx.shop_id, entry["id"], ctx.now()):
+        undo_id = reverse_cash(ctx.db, ctx.shop_id, entry["id"], ctx.now())
+        if undo_id:
+            original = ctx.db.one("SELECT kind FROM drawer_entries WHERE shop_id = ? AND id = ?",
+                                  (ctx.shop_id, entry["id"]))
+            if original["kind"] == "count":
+                ctx.shop.emit("drawer_count_reversed", entry_id=undo_id, reverses_id=entry["id"])
             return Reply("Galle ki entry hata di.", "गल्ले की एंट्री हटा दी।")
         return super().undo(ctx, entry)
 

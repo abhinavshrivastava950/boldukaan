@@ -13,7 +13,7 @@ import hashlib
 import os
 import re
 from secrets import compare_digest
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 from unicodedata import category
 from urllib.parse import urlencode
 
@@ -439,16 +439,28 @@ def _post_inbox(request: Request, body: _InboxBody, idempotency_key: str | None 
 
 
 @_router.post("/statement")
-def _post_statement(request: Request, body: _StatementBody):
-    try:
-        entries = parse_statement_csv(body.csv)
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
+def _post_statement(request: Request, body: _StatementBody,
+                    idempotency_key: Annotated[str | None, Header(max_length=64)] = None):
     ctx = request.app.state.shop.ctx
-    digest = hashlib.sha256(body.csv.encode("utf-8")).hexdigest()
     with ctx.db.lock, ctx.db.transaction():
+        if idempotency_key is not None:
+            prior = ctx.db.one(
+                "SELECT s.csv FROM upi_statement_requests r"
+                " JOIN upi_statements s ON s.shop_id = r.shop_id AND s.digest = r.digest"
+                " WHERE r.shop_id = ? AND r.request_key = ?", (ctx.shop_id, idempotency_key),
+            )
+            if prior is not None:
+                return _reconciliation_card(ctx, parse_statement_csv(prior["csv"]))
+        try:
+            entries = parse_statement_csv(body.csv)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        digest = hashlib.sha256(body.csv.encode("utf-8")).hexdigest()
         ctx.db.run("INSERT INTO upi_statements (shop_id, digest, csv, created_at) VALUES (?, ?, ?, ?)"
                    " ON CONFLICT (shop_id, digest) DO NOTHING", (ctx.shop_id, digest, body.csv, iso(ctx.now())))
+        if idempotency_key is not None:
+            ctx.db.run("INSERT INTO upi_statement_requests (shop_id, request_key, digest) VALUES (?, ?, ?)",
+                       (ctx.shop_id, idempotency_key, digest))
         return _reconciliation_card(ctx, entries)
 
 
@@ -498,6 +510,13 @@ class UpiFeature(Feature):
         csv TEXT NOT NULL,
         created_at TEXT NOT NULL,
         UNIQUE (shop_id, digest)
+    );
+    CREATE TABLE IF NOT EXISTS upi_statement_requests (
+        shop_id INTEGER NOT NULL REFERENCES shops(id),
+        request_key TEXT NOT NULL,
+        digest TEXT NOT NULL,
+        PRIMARY KEY (shop_id, request_key),
+        FOREIGN KEY (shop_id, digest) REFERENCES upi_statements(shop_id, digest)
     );
     """
 
@@ -629,8 +648,11 @@ class UpiFeature(Feature):
         from_name_hi = f" {ctx.shop.customer(targets.customer_ids[0])['name_hi']} से।" if len(targets.customer_ids) == 1 else "।"
         text = f"{money(amount)} UPI se aaye{from_name}"
         say = f"{money_say(amount)} यूपीआई से आए{from_name_hi}"
-        options = [("customer", cid, ctx.shop.customer(cid)["name"]) for cid in targets.customer_ids]
-        options.extend(("bill", bid, bills[bid]["label"]) for bid in targets.bill_ids)
+        options = [("customer", cid, f"{ctx.shop.customer(cid)['name']} ka khata") for cid in targets.customer_ids]
+        for bid in targets.bill_ids:
+            bill = bills[bid]
+            label = f"{bill['label']} ka bill" if bill["customer_id"] else bill["label"]
+            options.append(("bill", bid, label))
         if not options:
             return Reply(f"{text} Inbox mein rakh diya.", f"{say} इनबॉक्स में रख दिया।",
                          card={"type": "upi.inbox", **self.state(ctx)})
@@ -666,9 +688,21 @@ class UpiFeature(Feature):
         if choice and 1 <= int(choice[1]) <= len(data["options"]):
             return self._select(ctx, entry, data["options"][int(choice[1]) - 1])
         if p.customer and len(p.customer.ids) == 1:
+            cid = p.customer.ids[0]
+            words = set(canonical(p.heard).split())
+            matches = []
             for option in data["options"]:
-                if option[:2] == ["customer", p.customer.ids[0]]:
-                    return self._select(ctx, entry, option)
+                kind, target, _ = option
+                if kind == "customer" and target == cid and not words.intersection({"bill", "bil"}):
+                    matches.append(option)
+                if kind == "bill" and not words.intersection({"khata", "khaate", "khate"}):
+                    bill = _bill_snapshot(ctx, target)
+                    if bill and bill["customer_id"] == cid:
+                        matches.append(option)
+            if len(matches) == 1:
+                return self._select(ctx, entry, matches[0])
+            if matches:
+                return self._offer_match(ctx, entry)
         if choice or p.intent == "confirm":
             return self._offer_match(ctx, entry)
         return None
