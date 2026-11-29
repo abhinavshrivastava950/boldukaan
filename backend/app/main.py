@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI
 from fastapi.responses import FileResponse, JSONResponse
@@ -26,7 +27,24 @@ from .services import InvalidRecord, MissingRecord
 
 FRONTEND = Path(os.environ.get("BOLDUKAAN_FRONTEND", Path(__file__).resolve().parents[2] / "frontend"))
 
+
+def _configured_public_origin(value: str) -> str:
+    if not value.strip():
+        return ""
+    try:
+        parts = urlsplit(value)
+        if (parts.scheme in {"http", "https"} and parts.hostname and parts.username is None
+                and parts.path in {"", "/"} and not any(ch in value for ch in "?#\\")
+                and not any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in value)
+                and parts.port != 0):
+            return f"{parts.scheme}://{parts.netloc}"
+    except ValueError:
+        pass
+    raise ValueError("PUBLIC_ORIGIN must be an HTTP(S) origin without credentials, a path, query or fragment")
+
+
 app = FastAPI(title="BolDukaan", version="0.1.0", docs_url="/api/docs", redoc_url=None)
+app.state.public_origin = _configured_public_origin(os.environ.get("PUBLIC_ORIGIN", ""))
 shop = Shop(Database())
 app.state.db = shop.db
 app.state.shop = AppShop(shop)
@@ -78,7 +96,7 @@ async def missing_record(request, exc):
 @app.middleware("http")
 async def fresh_screen_files(request, call_next):
     """Revalidate screen files so the browser picks up updates; API replies are never cached."""
-    origin = public_origin.set(str(request.base_url).rstrip("/"))
+    origin = public_origin.set(request.app.state.public_origin)
     try:
         response = await call_next(request)
     finally:

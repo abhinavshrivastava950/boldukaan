@@ -79,16 +79,14 @@ def _pay_url(settings: dict, amount_paise: int | None = None, note: str = "") ->
 
 
 def _page(title: str, body: str, *, private: bool = False) -> HTMLResponse:
-    shared_css = escape(_public_url("/styles.css"), quote=True)
-    css_url = escape(_public_url("/css/online.css"), quote=True)
     document = f"""<!doctype html>
 <html lang="hi-Latn">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{escape(title)} · BolDukaan</title>
-  <link rel="stylesheet" href="{shared_css}">
-  <link rel="stylesheet" href="{css_url}">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/css/online.css">
 </head>
 <body class="public-page"><main>{body}</main></body>
 </html>"""
@@ -116,7 +114,7 @@ def _storefront(request: Request, slug: str):
         f'<span><strong>{escape(row["name"])}</strong><small>{escape(qty_label(row["stock"], row["unit"]))} stock mein</small></span>'
         f'<span>{money(row["price_paise"])} / {escape(row["unit"])}</span></label>' for row in catalog
     )
-    order_url = escape(_public_url(_shop_path(slug) + "/order"), quote=True)
+    order_url = escape(_shop_path(slug) + "/order", quote=True)
     order = (f'<form action="{order_url}" method="get">{rows}'
              '<button class="public-button" type="submit">WhatsApp par order karein</button></form>') if rows else '<p>Abhi stock khali hai.</p>'
     body = (f'<header class="public-heading"><h1>{escape(title)}</h1></header>'
@@ -133,7 +131,7 @@ def _order(request: Request, slug: str, item: list[int] = Query(default=[])):
         selected = set(item)
         products = [row for row in _catalog(db, shop["id"]) if row["id"] in selected][:40]
     if not products:
-        return RedirectResponse(_public_url(_shop_path(slug)), status_code=303)
+        return RedirectResponse(_shop_path(slug), status_code=303)
     lines = "\n".join(f"- {row['name']} ({money(row['price_paise'])}/{row['unit']})" for row in products)
     message = f"Namaste, {shop['name']} se yeh saamaan chahiye:\n{lines}"
     return RedirectResponse(_whatsapp(message), status_code=303)

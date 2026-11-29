@@ -284,6 +284,24 @@ customer details are left out of the state.
 
 ---
 
+### Deploying on the internet
+
+Set `PUBLIC_ORIGIN` to the public HTTPS origin used in storefront and khata
+share links. An empty value produces same-origin relative links.
+
+At the public reverse proxy, allow the storefront and order pages under
+`/dukaan/`, customer statement links under `/khata/`, and their static assets.
+Keep the owner screen and `/api/` behind authenticated access or a private
+network. Turn on the owner PIN for each live shop. The PIN protects the
+counter's khata views and payment breakdowns. The proxy controls access to
+the owner API. After five failed unlocks for the same shop and client, the
+API returns `429` with `Retry-After` until a 60-second cooldown ends.
+
+Configure the proxy's allowed hosts and trust forwarded client addresses
+only from that proxy so PIN throttling identifies the client. Uvicorn
+access logs are disabled in Docker. Omit or redact `/khata/` token paths
+from proxy and hosting logs as well.
+
 ## 7. Screen (_binding_)
 
 Plain HTML, CSS and ES modules, no build step.

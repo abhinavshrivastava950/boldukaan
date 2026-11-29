@@ -137,8 +137,8 @@ def bills(shop: SelectedShop, start: date | None = None, end: date | None = None
             for row in rows:
                 if row["customer_id"]:
                     row.update(customer_id=None, label=None)
-                for payment in row["payments"]:
-                    payment.pop("ref", None)
+                # A partial breakdown plus the bill total reveals the omitted amount.
+                row.pop("payments")
         return {"bills": rows}
 
 
@@ -149,8 +149,14 @@ def sales_summary(shop: SelectedShop, days: Annotated[int | None, Query(ge=1, le
         if days is not None:
             if start is not None or end is not None:
                 raise InvalidRecord("choose days or a date range")
-            return {"days": sales.daily(shop.ctx, days)}
-        return sales.summary(shop.ctx, *_period(start, end))
+            rows = sales.daily(shop.ctx, days)
+            if not shop.khata_unlocked:
+                rows = [{key: row[key] for key in ("date", "total_paise", "bills")} for row in rows]
+            return {"days": rows}
+        result = sales.summary(shop.ctx, *_period(start, end))
+        if not shop.khata_unlocked:
+            result.pop("payments_paise")
+        return result
 
 
 @router.get("/customers")
@@ -280,9 +286,14 @@ def change_pin(body: PinInput, request: Request, shop: UnlockedShop, key: Reques
 
 @router.post("/unlock")
 def unlock(body: PinInput, request: Request, shop: SelectedShop) -> JSONResponse:
+    client = request.client.host if request.client else "unknown"
     with shop.db.lock:
-        digest = shops.pin_hash(shop.db, shop.shop_id)
-        if digest and not shops.verify_pin(body.pin or "", digest):
+        with shop.db.transaction():
+            digest, retry_after = shops.check_unlock(shop.db, shop.shop_id, client, body.pin or "")
+        if retry_after:
+            raise HTTPException(429, "Too many PIN attempts. Try again shortly.",
+                                headers={"Retry-After": str(retry_after)})
+        if retry_after == 0:
             raise HTTPException(403, "PIN did not match")
         shop.khata_unlocked = True
         response = JSONResponse(shop.state())

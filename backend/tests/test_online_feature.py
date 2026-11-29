@@ -8,7 +8,7 @@ from fastapi import HTTPException, Request
 from app.db import Database, iso, now
 from app.engine import Shop
 from app.features.online import _catalog_api, _customer_page, _order, _share_khata, _shop_qr, _storefront, public_origin
-from app.main import app
+from app.main import _configured_public_origin, app
 
 
 @pytest.fixture
@@ -36,6 +36,7 @@ def test_catalog_and_whatsapp_order_are_live_and_shop_scoped(online):
     assert card["qr"].startswith("data:image/svg+xml")
     assert card["url"] in parse_qs(urlsplit(card["share_url"]).query)["text"][0]
     demo = _storefront(request, "demo").body.decode()
+    assert 'href="/styles.css"' in demo and 'action="/dukaan/demo/order"' in demo
     assert product["name"] in demo and "Demo UPI ID" in demo and "Second Shop Test Item" not in demo
     assert "Ramesh Kumar" not in demo
     assert "Second Shop Test Item" in _storefront(request, "second").body.decode()
@@ -100,3 +101,26 @@ def test_online_view_creates_only_the_selected_customers_link(online):
     with pytest.raises(HTTPException) as missing:
         _share_khata(request, 2**63)
     assert missing.value.status_code == 404
+
+
+@pytest.mark.parametrize("value", ["//example.com", "https://user@example.com", "https://example.com/path",
+                                   "https://example.com?query", "https://example.com#fragment",
+                                   "https://example.com:bad", "https://example.com\\other"])
+def test_public_origin_rejects_non_origin_values(value):
+    with pytest.raises(ValueError, match="PUBLIC_ORIGIN"):
+        _configured_public_origin(value)
+
+
+def test_public_origin_defaults_to_relative_and_accepts_trusted_https(online):
+    shop, request = online
+    assert _configured_public_origin("https://dukaan.example:8443/") == "https://dukaan.example:8443"
+    token = public_origin.set(_configured_public_origin(""))
+    try:
+        shared = shop.handle("dukaan ka link do")["card"]
+        assert shared["url"] == "/dukaan/demo"
+        cid = shop.customers()[0]["id"]
+        link = _share_khata(request, cid)
+        assert link["url"].startswith("/khata/")
+        assert link["url"] in parse_qs(urlsplit(link["share_url"]).query)["text"][0]
+    finally:
+        public_origin.reset(token)

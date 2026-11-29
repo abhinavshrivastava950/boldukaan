@@ -11,6 +11,7 @@ services:
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
       - OPENAI_MODEL=${OPENAI_MODEL:-gpt-4.1-mini}
       - UPI_WEBHOOK_SECRET=${UPI_WEBHOOK_SECRET:-}
+      - PUBLIC_ORIGIN=${PUBLIC_ORIGIN:-}
     volumes:
       - shop-data:/data
     restart: unless-stopped
