@@ -54,6 +54,7 @@ class Parse:
     full: bool = False             # "poora hisaab chuka diya": the whole balance
     pay_mode: str | None = None    # "cash" or "upi" for a paid bill
     tags: set[str] = field(default_factory=set)
+    extra: dict = field(default_factory=dict)
 
 
 def _ratio(a: str, b: str) -> float:

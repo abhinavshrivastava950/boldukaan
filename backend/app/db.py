@@ -86,9 +86,6 @@ CREATE INDEX IF NOT EXISTS ledger_customer ON ledger(customer_id);
 CREATE INDEX IF NOT EXISTS bills_created ON bills(created_at);
 """
 
-TABLES = ["bill_items", "ledger", "bills", "voice_log", "kv", "customers", "products", "shop"]
-
-
 def now() -> datetime:
     return datetime.now(IST)
 
@@ -112,6 +109,10 @@ class Database:
     """A single SQLite connection guarded by a lock (one shop, one counter)."""
 
     def __init__(self, path: Path | str | None = None):
+        from . import features
+
+        features.load()
+
         self.path = Path(path) if path else default_path()
         if str(self.path) != ":memory:":
             self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -120,6 +121,9 @@ class Database:
         self.conn.execute("PRAGMA foreign_keys = ON")
         self.conn.execute("PRAGMA journal_mode = WAL") if str(self.path) != ":memory:" else None
         self.conn.executescript(SCHEMA)
+        for feature in features.FEATURES:
+            if feature.schema:
+                self.conn.executescript(feature.schema)
         self.lock = threading.RLock()
 
     # -- helpers -------------------------------------------------------------
@@ -141,8 +145,10 @@ class Database:
 
     def wipe(self) -> None:
         with self.transaction():
-            for t in TABLES:
-                self.conn.execute(f"DELETE FROM {t}")
+            self.conn.execute("PRAGMA defer_foreign_keys = ON")
+            for row in self.q("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"):
+                name = row["name"].replace('"', '""')
+                self.conn.execute(f'DELETE FROM "{name}"')
 
     # -- key/value session state -----------------------------------------------
     def get_kv(self, key: str, default=None):

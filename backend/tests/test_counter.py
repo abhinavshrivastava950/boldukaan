@@ -17,7 +17,7 @@ def say(shop, text):
 
 def balance(shop, name):
     row = shop.db.one("SELECT id FROM customers WHERE name = ?", (name,))
-    return shop.balance(row["id"])
+    return shop.balance(row["id"]) / 100
 
 
 def stock(shop, name):
