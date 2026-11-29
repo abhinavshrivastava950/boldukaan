@@ -25,6 +25,73 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
+.home-voice,
+.home-ledger,
+.home-hisaab {
+  min-width: 0;
+}
+
+.home-voice-title {
+  font-size: 1.25rem;
+}
+
+#counter-view .voice-intro,
+#counter-view .voice-settings,
+#counter-view #reply[data-tone="idle"],
+#secondary-view .chips-wrap,
+#sales-chart:not([data-active]) {
+  display: none;
+}
+
+.simple-home .voice-status {
+  white-space: normal;
+  overflow: visible;
+}
+
+.home-hisaab-metric {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding-block: 6px;
+}
+
+.home-hisaab-metric dd {
+  min-width: 0;
+  max-width: 100%;
+  font-size: 1.75rem;
+  overflow-wrap: anywhere;
+}
+
+.detail-stack {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.simple-home .chips {
+  flex-wrap: wrap;
+  overflow: visible;
+}
+
+.simple-home .chips li,
+.simple-home .chip {
+  max-width: 100%;
+}
+
+.simple-home .chip {
+  min-height: 48px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.home-voice .voice-settings .btn,
+.home-voice .voice-settings select,
+.home-voice .send-btn {
+  min-height: 48px;
+}
+
 .feature-panels {
   display: grid;
   gap: 16px;
@@ -58,7 +125,7 @@
   align-items: center;
   justify-content: center;
   gap: 2px;
-  min-height: 44px;
+  min-height: 48px;
   padding: 3px 2px;
   border: 0;
   border-top: 2.5px solid transparent;
@@ -440,14 +507,8 @@ html body .voice-flow-chip {
   .app-shell {
     display: grid;
     grid-template-columns: 116px minmax(0, 1fr);
-    grid-template-rows: auto 1fr;
-    grid-template-areas: "rail voice" "rail content";
+    grid-template-areas: "rail content";
     align-items: start;
-  }
-
-  #voice-root {
-    grid-area: voice;
-    min-width: 0;
   }
 
   #view-root {
@@ -467,16 +528,6 @@ html body .voice-flow-chip {
     padding: 20px 10px;
     border-top: 0;
     border-right: 1px solid var(--line);
-  }
-
-  #voice-root {
-    grid-column: 2;
-    grid-row: 1;
-  }
-
-  #view-root {
-    grid-column: 2;
-    grid-row: 2;
   }
 
   .view-tab {
@@ -522,5 +573,22 @@ html body .voice-flow-chip {
 
   .shell-toast:not(:empty) {
     bottom: 20px;
+  }
+}
+
+@media (max-width: 1023px) {
+  #counter-view.simple-home {
+    padding-bottom: calc(var(--view-nav-h) + 16px);
+  }
+
+  #counter-view .dock {
+    position: static;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas: "mic voice" "form form" "chips chips";
+    padding-inline: 0;
+  }
+
+  #counter-view .voice {
+    align-self: center;
   }
 }

@@ -7,7 +7,7 @@ const weekday = new Intl.DateTimeFormat('en-IN', { weekday: 'short', timeZone: '
 let request;
 let shop;
 
-export async function updateSalesChart(shopId) {
+export async function updateSalesChart(shopId, onToday) {
   request?.abort();
   if (shopId !== shop) clearChart();
   shop = shopId;
@@ -20,9 +20,11 @@ export async function updateSalesChart(shopId) {
     if (controller.signal.aborted) return;
     const days = result?.days;
     if (!Array.isArray(days) || !days.length) {
+      onToday(null);
       clearChart();
       return;
     }
+    onToday(days.at(-1));
     const max = Math.max(1, ...days.map(({ total_paise: total }) => total));
     daysList.replaceChildren(...days.map(({ date, total_paise: total }) => {
       const amount = formatMoney(rupees(total));
@@ -35,7 +37,10 @@ export async function updateSalesChart(shopId) {
     }));
     chart.hidden = false;
   } catch {
-    if (!controller.signal.aborted) clearChart();
+    if (!controller.signal.aborted) {
+      onToday(null);
+      clearChart();
+    }
   }
 }
 

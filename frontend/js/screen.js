@@ -10,10 +10,13 @@ export function createScreen(ctx, renderSettings) {
   const more = $('#view-more');
   const moreList = $('#view-more-list');
   const counter = $('#counter-view');
-  const counterColumn = $('.counter');
+  const commandSurface = $('#command-surface');
   const secondary = $('#secondary-view');
   const content = $('#view-content');
-  const consoleCard = $('#console');
+  const storage = $('#view-storage');
+  const bills = $('#bills-view');
+  const activity = $('#activity-view');
+  const chart = $('#sales-chart');
   const khata = $('#khata');
   const khataAnchor = document.createComment('Khata position on Counter');
   khata.before(khataAnchor);
@@ -25,6 +28,8 @@ export function createScreen(ctx, renderSettings) {
     { id: 'suppliers', label: 'Suppliers', labelHi: 'सप्लायर', icon: 'suppliers', order: 40 },
     { id: 'galla', label: 'Galla', labelHi: 'गल्ला', icon: 'galla', order: 50 },
     { id: 'online', label: 'Online', labelHi: 'ऑनलाइन', icon: 'online', order: 60 },
+    { id: 'bills', label: 'Bills', labelHi: 'बिल', icon: 'khata', order: 65, render: () => bills },
+    { id: 'activity', label: 'Activity', labelHi: 'गतिविधि', icon: 'galla', order: 68, render: () => activity },
     { id: 'settings', label: 'Settings', labelHi: 'सेटिंग्स', icon: 'settings', order: 70, render: renderSettings },
   ];
   const homePanels = $('#home-panels');
@@ -63,24 +68,31 @@ export function createScreen(ctx, renderSettings) {
     const state = ctx.state();
     drawNavigation(views, state);
     main.setAttribute('aria-label', view.label);
+    chart.toggleAttribute('data-active', active === 'galla');
 
     if (active === 'counter' && view.render === defaults[0].render) {
-      if (consoleCard.parentElement !== counterColumn) counterColumn.prepend(consoleCard);
-      if (khata.previousSibling !== khataAnchor) khataAnchor.after(khata);
-      content.replaceChildren();
+      if (commandSurface.parentElement !== counter) counter.prepend(commandSurface);
+      placeView(null);
       counter.hidden = false;
       secondary.hidden = true;
-      drawPanels(homePanels, 'home', state, ctx);
-      drawPanels(counterPanels, 'counter', state, ctx);
       return;
     }
 
-    if (khata.parentElement === content && active !== 'khata') khataAnchor.after(khata);
-    if (consoleCard.parentElement !== secondary) secondary.prepend(consoleCard);
+    if (commandSurface.parentElement !== secondary) secondary.prepend(commandSurface);
     counter.hidden = true;
     secondary.hidden = false;
     const node = active === 'khata' && state?.shop?.locked ? khata : renderView(view, state, ctx, loadFailed);
-    if (content.firstElementChild !== node) content.replaceChildren(node);
+    placeView(node);
+    if (node === bills) drawPanels(counterPanels, 'counter', state, ctx);
+    if (node === activity) drawPanels(homePanels, 'home', state, ctx);
+  }
+
+  function placeView(node) {
+    const previous = content.firstElementChild;
+    if (previous === node) return;
+    if (previous === khata) khataAnchor.after(khata);
+    if (previous === bills || previous === activity) storage.append(previous);
+    content.replaceChildren(...(node ? [node] : []));
   }
 
   function navigate(id) {

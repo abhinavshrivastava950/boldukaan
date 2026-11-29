@@ -1,33 +1,29 @@
-import { $, countLabel, replay, rupees, setMoney } from './ui.js';
+import { $, replay, rupees, setMoney } from './ui.js';
 
-const els = {
-  todayBills: $('#today-bills'),
-  todaySales: $('#today-sales'),
-  todayCash: $('#today-cash'),
-  todayUdhaar: $('#today-udhaar'),
-  todayCollected: $('#today-collected'),
-  lowStock: $('#today-low-stock'),
-  totalUdhaar: $('#today-total-udhaar'),
-};
+const sales = $('#today-sales');
+const cash = $('#today-cash');
+const upi = $('#today-upi');
+const udhaar = $('#today-udhaar');
 
-export function renderToday({ today, khata, low_stock: lowStock, shop }, flashAll, firstPaint) {
-  els.lowStock.parentElement.hidden = !Array.isArray(lowStock);
-  els.lowStock.textContent = lowStock?.length ?? '';
-  const showUdhaar = !shop?.locked && (khata?.total_outstanding_paise != null || khata?.total_outstanding != null);
-  els.totalUdhaar.parentElement.hidden = !showUdhaar;
-  setMoney(els.totalUdhaar, showUdhaar ? rupees(khata?.total_outstanding_paise, khata?.total_outstanding) : 0,
-    showUdhaar && !firstPaint);
-
-  if (!today) return;
-  els.todayBills.textContent = countLabel(today.bills_count ?? 0, 'bill');
-  const tiles = [
-    [els.todaySales, 'sales_total'],
-    [els.todayCash, 'cash_total'],
-    [els.todayUdhaar, 'udhaar_given'],
-    [els.todayCollected, 'collected'],
-  ];
-  for (const [el, key] of tiles) {
-    const changed = setMoney(el, rupees(today[`${key}_paise`], today[key]), !firstPaint);
-    if (!firstPaint && (changed || flashAll)) replay(el.parentElement, 'is-flash');
+export function renderToday({ today, shop }, flashAll, firstPaint) {
+  renderAmount(sales, today?.sales_total_paise, flashAll, firstPaint);
+  renderAmount(udhaar, today?.udhaar_given_paise, flashAll, firstPaint);
+  if (firstPaint || shop?.locked || Number.isInteger(today?.cash_paise) || Number.isInteger(today?.upi_paise)) {
+    renderTodayPayments(today);
   }
+}
+
+export function renderTodayPayments(today, day) {
+  renderAmount(cash, today?.cash_paise ?? day?.cash_paise, false, true);
+  renderAmount(upi, today?.upi_paise ?? day?.upi_paise, false, true);
+}
+
+function renderAmount(el, amount, flashAll, firstPaint) {
+  if (!Number.isInteger(amount)) {
+    setMoney(el, 0, false);
+    el.textContent = '—';
+    return;
+  }
+  const changed = setMoney(el, rupees(amount), !firstPaint);
+  if (!firstPaint && (changed || flashAll)) replay(el.parentElement, 'is-flash');
 }
