@@ -117,6 +117,20 @@ def test_statement_retries_use_the_original_upload(counter):
     assert not counter.db.q("SELECT request_key FROM upi_statement_requests")
 
 
+def test_named_bill_and_khata_are_distinct_inbox_targets(counter):
+    assert counter.handle("Ramesh ka bill")["status"] == "done"
+    counter.handle("ek Maggi")
+    total = counter._bill_total()
+    text = f"You received ₹{total // 100}.{total % 100:02d} from Ramesh Kumar. UPI Ref: DEMO0999"
+    received = counter.handle(text)
+    assert [action["label"] for action in received["actions"]] == ["Ramesh Kumar ka khata", "Ramesh Kumar ka bill"]
+    assert counter.handle("Ramesh Kumar")["actions"] == received["actions"]
+    selected = counter.handle("Ramesh Kumar ka bill")
+    assert selected["status"] == "asked" and "band karun" in selected["reply"]["text"]
+    assert counter.handle("haan")["status"] == "done"
+    assert counter.db.one("SELECT ref FROM bill_payments WHERE mode = 'upi'")["ref"] == "DEMO0999"
+
+
 def test_webhook_without_key(monkeypatch):
     monkeypatch.delenv("UPI_WEBHOOK_SECRET", raising=False)
     with pytest.raises(HTTPException, match="key not set") as missing:

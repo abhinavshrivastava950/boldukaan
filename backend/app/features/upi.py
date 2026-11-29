@@ -648,8 +648,11 @@ class UpiFeature(Feature):
         from_name_hi = f" {ctx.shop.customer(targets.customer_ids[0])['name_hi']} से।" if len(targets.customer_ids) == 1 else "।"
         text = f"{money(amount)} UPI se aaye{from_name}"
         say = f"{money_say(amount)} यूपीआई से आए{from_name_hi}"
-        options = [("customer", cid, ctx.shop.customer(cid)["name"]) for cid in targets.customer_ids]
-        options.extend(("bill", bid, bills[bid]["label"]) for bid in targets.bill_ids)
+        options = [("customer", cid, f"{ctx.shop.customer(cid)['name']} ka khata") for cid in targets.customer_ids]
+        for bid in targets.bill_ids:
+            bill = bills[bid]
+            label = f"{bill['label']} ka bill" if bill["customer_id"] else bill["label"]
+            options.append(("bill", bid, label))
         if not options:
             return Reply(f"{text} Inbox mein rakh diya.", f"{say} इनबॉक्स में रख दिया।",
                          card={"type": "upi.inbox", **self.state(ctx)})
@@ -685,9 +688,21 @@ class UpiFeature(Feature):
         if choice and 1 <= int(choice[1]) <= len(data["options"]):
             return self._select(ctx, entry, data["options"][int(choice[1]) - 1])
         if p.customer and len(p.customer.ids) == 1:
+            cid = p.customer.ids[0]
+            words = set(canonical(p.heard).split())
+            matches = []
             for option in data["options"]:
-                if option[:2] == ["customer", p.customer.ids[0]]:
-                    return self._select(ctx, entry, option)
+                kind, target, _ = option
+                if kind == "customer" and target == cid and not words.intersection({"bill", "bil"}):
+                    matches.append(option)
+                if kind == "bill" and not words.intersection({"khata", "khaate", "khate"}):
+                    bill = _bill_snapshot(ctx, target)
+                    if bill and bill["customer_id"] == cid:
+                        matches.append(option)
+            if len(matches) == 1:
+                return self._select(ctx, entry, matches[0])
+            if matches:
+                return self._offer_match(ctx, entry)
         if choice or p.intent == "confirm":
             return self._offer_match(ctx, entry)
         return None
