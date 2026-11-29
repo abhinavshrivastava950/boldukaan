@@ -24,9 +24,10 @@ def load(path: Path) -> list[dict]:
     for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
         if not line.strip() or line.startswith("#"):
             continue
-        cols = line.split("\t") + [""] * 5
+        cols = line.split("\t") + [""] * 6
         cases.append({"line": n, "phrase": cols[0].strip(), "intent": cols[1].strip(),
-                      "items": cols[2].strip(), "customer": cols[3].strip(), "amount": cols[4].strip()})
+                      "items": cols[2].strip(), "customer": cols[3].strip(), "amount": cols[4].strip(),
+                      "payments": cols[5].strip()})
     return cases
 
 
@@ -64,6 +65,12 @@ def check(shop: Shop, matcher: Matcher, case: dict) -> tuple[bool, str]:
     if case["amount"]:
         if p.amount is None or abs(p.amount - float(case["amount"])) > 0.001:
             problems.append(f"amount {p.amount} (want {case['amount']})")
+    if case.get("payments"):
+        parts = p.extra.get("payments", [])
+        actual = "; ".join(f"{part['mode']} " + (_fmt_qty(part["value"]) if part["kind"] == "amount"
+                                                else part["kind"]) for part in parts)
+        if actual != case["payments"]:
+            problems.append(f"payments {actual} (want {case['payments']})")
     return not problems, "; ".join(problems)
 
 

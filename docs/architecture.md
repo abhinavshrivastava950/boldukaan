@@ -108,6 +108,8 @@ Per shop, in `kv`:
   Spoken: "naya bill" / "agla customer" (open a new bill), "Sunil ka bill" (open
   or switch to Sunil's bill), "pehla bill" / "Ramesh wala bill" (switch),
   "Maggi do se ek kar do" (change one line), "kitna hua" (the running total).
+  State exposes the list as `open_bills` and the current bill as `active_bill`
+  (also available as `bill` for the counter screen).
 * **Split payment** — "dedh sau UPI, baaki Ramesh ke khaate mein" closes the
   active bill with `bill_payments` rows for UPI ₹150 and udhaar for the rest,
   after one read-back. Stock is deducted once.
@@ -143,6 +145,7 @@ class Feature:
     def state(self, ctx: Ctx) -> dict | None: ...                   # -> state["features"][name]
     def on_event(self, ctx: Ctx, event: str, data: dict) -> None: ...   # see events below
     def confirm_notes(self, ctx: Ctx, action: dict) -> list[tuple[str, str]]: ...  # extra read-back lines
+    def line_check(self, ctx: Ctx, product: dict, qty: float) -> tuple[str, str] | None: ...  # warning before adding
     def reminder_extras(self, ctx: Ctx, customer: dict, due_paise: int) -> dict: ...  # {"text": str, "links": [..]}
 ```
 
@@ -159,6 +162,11 @@ bill"), or if the core intent is `unknown`. Every feature must keep
 a core phrase is a bug.
 
 **`Parse.extra`** is a free dict for the feature's own fields.
+
+**Line checks.** Before adding items to an open bill, the engine calls every
+feature's `line_check` with the product row and the quantity being added in its
+own unit. A returned `(text, say)` warning is included in “Phir bhi bill banaun?”
+and the engine waits for confirmation before adding any lines.
 
 **`Ctx`**: `shop` (the engine), `db`, `shop_id`, `now()`.
 

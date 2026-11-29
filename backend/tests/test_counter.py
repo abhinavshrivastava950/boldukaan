@@ -74,7 +74,9 @@ def test_payment_and_undo_are_append_only(shop):
 def test_undo_paid_bill_puts_goods_back_on_counter(shop):
     sales_before = shop.today()["sales_total_paise"]
     say(shop, "do kilo cheeni aur ek Maggi")
-    say(shop, "paise mil gaye")
+    assert say(shop, "paise mil gaye")["status"] == "asked"
+    assert shop.today()["sales_total_paise"] == sales_before
+    say(shop, "haan")
     assert shop.today()["sales_total_paise"] == sales_before + 10200
     r = say(shop, "galat ho gaya")
     assert shop.today()["sales_total_paise"] == sales_before

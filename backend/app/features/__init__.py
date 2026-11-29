@@ -75,6 +75,9 @@ class Feature:
     def confirm_notes(self, ctx: Ctx, action: dict) -> list[tuple[str, str]]:
         return []
 
+    def line_check(self, ctx: Ctx, product: dict, qty: float) -> tuple[str, str] | None:
+        return None
+
     def reminder_extras(self, ctx: Ctx, customer: dict, due_paise: int) -> dict:
         return {}
 
