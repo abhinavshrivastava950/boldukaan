@@ -1,45 +1,23 @@
-import sqlite3
 from datetime import datetime, timedelta
 
 import pytest
 
 from app.db import Database, IST, iso
-from app.features import expenses, galla
+from app.engine import Shop
+from app.features import expenses, galla, insights
 from app.lang.normalize import tokenize
 
 
 NOW = datetime(2026, 11, 29, 19, tzinfo=IST)
 EARLIER = NOW - timedelta(hours=1)
 
-# Minimal v2 core schema from docs/architecture.md until the registry merges.
-CORE_SCHEMA = """
-CREATE TABLE shops (id INTEGER PRIMARY KEY);
-CREATE TABLE customers (id INTEGER PRIMARY KEY, shop_id INTEGER, name TEXT, name_hi TEXT,
-    phone TEXT, credit_limit_paise INTEGER);
-CREATE TABLE bills (id INTEGER PRIMARY KEY, shop_id INTEGER, customer_id INTEGER, status TEXT,
-    total_paise INTEGER, label TEXT, created_at TEXT, voided_at TEXT);
-CREATE TABLE bill_payments (id INTEGER PRIMARY KEY, bill_id INTEGER, mode TEXT,
-    amount_paise INTEGER, ref TEXT);
-CREATE TABLE ledger (id INTEGER PRIMARY KEY, shop_id INTEGER, customer_id INTEGER, type TEXT,
-    amount_paise INTEGER, delta_paise INTEGER, pay_mode TEXT, bill_id INTEGER, note TEXT,
-    reverses_id INTEGER, reversed INTEGER, created_at TEXT);
-CREATE TABLE products (id INTEGER PRIMARY KEY, shop_id INTEGER, name TEXT, name_hi TEXT,
-    cost_paise INTEGER, unit TEXT, stock REAL, reorder_level REAL);
-CREATE TABLE bill_items (id INTEGER PRIMARY KEY, bill_id INTEGER, product_id INTEGER,
-    qty REAL, unit_price_paise INTEGER, line_paise INTEGER);
-CREATE TABLE stock_movements (id INTEGER PRIMARY KEY, shop_id INTEGER, product_id INTEGER,
-    type TEXT, qty REAL, ref_type TEXT, ref_id INTEGER, note TEXT, created_at TEXT);
-INSERT INTO shops VALUES (1), (2);
-"""
-
-
 @pytest.fixture
 def db():
-    db = Database.__new__(Database)
-    db.conn = sqlite3.connect(":memory:", isolation_level=None)
-    db.conn.row_factory = sqlite3.Row
-    db.conn.execute("PRAGMA foreign_keys = ON")
-    db.conn.executescript(CORE_SCHEMA + galla.SCHEMA + expenses.SCHEMA)
+    db = Database(":memory:")
+    db.run("""INSERT INTO shops (id,name,owner,slug,created_at)
+        VALUES (1,'Shop','Owner','one',?), (2,'Other','Owner','two',?)""", (iso(NOW), iso(NOW)))
+    db.run("""INSERT INTO customers (id,shop_id,name,name_hi,created_at)
+        VALUES (1,1,'Demo','डेमो',?), (2,2,'Other','दूसरा',?)""", (iso(NOW), iso(NOW)))
     yield db
     db.conn.close()
 
@@ -95,7 +73,7 @@ def test_drawer_reconciliation_traces_and_undo(db):
     with pytest.raises(ValueError):
         galla.register_cash(db, 1, NOW, "count", None)
     db.run("INSERT INTO bills VALUES (1,1,NULL,'closed',70000,NULL,?,NULL)", (iso(EARLIER),))
-    db.run("INSERT INTO bill_payments VALUES (1,1,'cash',60000,NULL), (2,1,'upi',10000,NULL)")
+    db.run("INSERT INTO bill_payments VALUES (1,1,1,'cash',60000,NULL), (2,1,1,'upi',10000,NULL)")
     db.run("INSERT INTO ledger VALUES (1,1,1,'payment',10000,-10000,'cash',NULL,'',NULL,0,?)",
            (iso(EARLIER),))
     db.run("INSERT INTO ledger VALUES (2,1,1,'payment',1000,-1000,'upi',NULL,'',NULL,0,?)",
@@ -118,3 +96,137 @@ def test_drawer_reconciliation_traces_and_undo(db):
     assert galla.reverse_cash(db, 1, opening, NOW)
     assert galla.register_cash(db, 1, NOW, "opening", 40000)
     assert galla.reverse_cash(db, 1, opening, NOW) is None
+
+
+def test_daily_summary_and_void_bill_trace(db):
+    db.run("""INSERT INTO products (id,shop_id,name,name_hi,unit,price_paise,cost_paise,stock,reorder_level)
+        VALUES (1,1,'Aata','आटा','kg',25000,10000,1,2), (2,2,'Tea','चाय','kg',20000,5000,0,2)""")
+    db.run("INSERT INTO bills VALUES (1,1,1,'closed',50000,NULL,?,NULL)", (iso(EARLIER),))
+    db.run("INSERT INTO bills VALUES (2,2,2,'closed',50000,NULL,?,NULL)", (iso(EARLIER),))
+    db.run("""INSERT INTO bill_payments (shop_id,bill_id,mode,amount_paise)
+        VALUES (1,1,'cash',20000),(1,1,'upi',15000),(1,1,'udhaar',15000),(2,2,'cash',50000)""")
+    db.run("INSERT INTO bill_items VALUES (1,1,1,1,2,25000,50000)")
+    db.run("INSERT INTO ledger VALUES (1,1,1,'credit',15000,15000,'udhaar',1,'',NULL,0,?)", (iso(EARLIER),))
+    db.run("INSERT INTO ledger VALUES (2,1,1,'payment',5000,-5000,'upi',NULL,'',NULL,0,?)", (iso(EARLIER),))
+    db.run("""INSERT INTO stock_movements (shop_id,product_id,type,qty,ref_type,ref_id,created_at)
+        VALUES (1,1,'sale',-2,'bill',1,?)""", (iso(EARLIER),))
+    expense = expenses.record_expense(db, 1, EARLIER, "transport", 10000, "cash")
+    report = insights.day_summary(db, 1, NOW)
+    assert report["sales_paise"] == {"cash": 20000, "upi": 15000, "udhaar": 15000}
+    assert report["total_sales_paise"] == 50000
+    assert report["bill_ids"] == [1]
+    assert report["collected_paise"] == 5000
+    assert report["gross_profit_paise"] == 30000 and report["net_profit_paise"] == 20000
+    assert report["top_items"][0]["name"] == "Aata"
+    assert [row["id"] for row in report["low_stock"]] == [1]
+    assert report["drawer"]["expected_paise"] == 10000
+    assert "आज शाम 7 बजे तक" in insights.summary_message(report, NOW)[1]
+    assert insights.bill_trace(db, 2, 1) is None
+    assert insights.latest_bill_id(db, 1, 1) == 1
+    assert [bill["id"] for bill in insights.bill_by_total(db, 1, EARLIER, NOW, 50000)] == [1]
+
+    assert expenses.reverse_expense(db, 1, expense, NOW)
+    db.run("UPDATE products SET cost_paise = NULL WHERE id = 1")
+    assert insights.day_summary(db, 1, NOW)["gross_profit_paise"] is None
+    db.run("UPDATE bills SET status = 'void', voided_at = ? WHERE id = 1", (iso(NOW),))
+    db.run("INSERT INTO ledger VALUES (3,1,1,'reversal',15000,-15000,NULL,NULL,'',1,0,?)", (iso(NOW),))
+    db.run("""INSERT INTO stock_movements (shop_id,product_id,type,qty,ref_type,ref_id,created_at)
+        VALUES (1,1,'reversal',2,'bill',1,?)""", (iso(NOW),))
+    trace = insights.bill_trace(db, 1, 1)
+    assert trace["bill"]["status"] == "void"
+    assert trace["lines"][0]["line_paise"] == 50000
+    assert [payment["mode"] for payment in trace["payments"]] == ["cash", "udhaar", "upi"]
+    assert [row["type"] for row in trace["ledger"]] == ["credit", "reversal"]
+    assert [row["qty"] for row in trace["stock"]] == [-2, 2]
+    assert insights.day_summary(db, 1, NOW)["total_sales_paise"] == 0
+    assert insights.day_summary(db, 1, EARLIER)["total_sales_paise"] == 50000
+
+
+def test_aged_dues_fifo_and_payment_reversal(db):
+    for days in (70, 60, 30):
+        db.run("""INSERT INTO ledger (shop_id,customer_id,type,amount_paise,delta_paise,created_at)
+            VALUES (1,1,'credit',10000,10000,?)""", (iso(NOW - timedelta(days=days)),))
+    payment = db.run("""INSERT INTO ledger (shop_id,customer_id,type,amount_paise,delta_paise,created_at)
+        VALUES (1,1,'payment',12000,-12000,?)""", (iso(EARLIER),))
+    assert insights.aged_dues(db, 1, NOW)[0]["buckets_paise"] == {"0_30": 10000, "31_60": 8000, "61_plus": 0}
+    db.run("""INSERT INTO ledger (shop_id,customer_id,type,amount_paise,delta_paise,reverses_id,created_at)
+        VALUES (1,1,'reversal',12000,12000,?,?)""", (payment, iso(NOW)))
+    assert insights.aged_dues(db, 1, NOW)[0]["buckets_paise"] == {"0_30": 10000, "31_60": 10000, "61_plus": 10000}
+    assert insights.aged_dues(db, 2, NOW) == []
+
+
+def test_khata_settings_are_scoped_and_reversible(db):
+    assert insights.credit_projection(None, 200000, 1) == (200000, 200001)
+    assert insights.credit_projection(300000, 200000, 100000) is None
+    assert insights.phone_number("+91 ६० ०० ०० ०० १०") == "6000000010"
+    assert insights.phone_number("6000000010 or 6000000011") is None
+    with pytest.raises(ValueError, match="Customer"):
+        insights.change_setting(db, 2, 1, EARLIER, "limit", 500000)
+    first = insights.change_setting(db, 1, 1, EARLIER, "limit", 500000)
+    second = insights.change_setting(db, 1, 1, EARLIER, "limit", 600000)
+    assert insights.reverse_setting(db, 1, first, NOW) is None
+    assert insights.reverse_setting(db, 1, second, NOW)
+    assert db.one("SELECT credit_limit_paise FROM customers WHERE id = 1")[0] == 500000
+    assert insights.reverse_setting(db, 1, first, NOW)
+    assert db.one("SELECT credit_limit_paise FROM customers WHERE id = 1")[0] is None
+    assert db.one("SELECT count(*) FROM khata_settings")[0] == 4
+
+
+@pytest.fixture
+def shop():
+    db = Database(":memory:")
+    try:
+        yield Shop(db)
+    finally:
+        db.conn.close()
+
+
+def test_expense_voice_confirm_undo_and_retry(shop):
+    before = shop.state()["features"]["expenses"]["total_paise"]
+    assert "Nakad ya UPI" in shop.handle("bijli ka bill dedh hazaar")["reply"]["text"]
+    assert "₹1,500" in shop.handle("UPI se bhara")["reply"]["text"]
+    assert shop.state()["features"]["expenses"]["total_paise"] == before
+    result = shop.handle("haan", request_id="expense-confirm")
+    assert result["card"]["pay_mode"] == "upi"
+    assert shop.handle("haan", request_id="expense-confirm") == result
+    assert shop.state()["features"]["expenses"]["total_paise"] == before + 150000
+    shop.handle("galat ho gaya")
+    assert shop.state()["features"]["expenses"]["total_paise"] == before
+
+
+def test_drawer_voice_ambiguous_count_and_undo(shop):
+    assert shop.handle("aaj ka galla 500")["ok"] is False
+    assert shop.handle("galle mein 900 ya 950 rupaye hai")["state"]["pending"]["kind"] == "feature"
+    result = shop.handle("900 rupaye")
+    assert result["state"]["pending"]["kind"] == "confirm"
+    assert result["card"]["counted_paise"] == 90000
+    assert result["state"]["features"]["galla"]["latest_count"] is None
+    assert shop.handle("haan")["state"]["features"]["galla"]["latest_count"]["amount_paise"] == 90000
+    assert shop.handle("galat ho gaya")["state"]["features"]["galla"]["latest_count"] is None
+
+
+def test_insights_voice_limit_phone_reminder_and_links(shop):
+    assert shop.handle("aaj ka hisaab")["card"]["type"] == "insights.day"
+    assert shop.handle("din ka hisaab")["card"]["type"] == "insights.day"
+    assert shop.handle("kisse paise lene hain")["card"]["type"] == "insights.dues"
+    latest = shop.handle("Ramesh ki aakhiri sale dikhao")["card"]
+    assert latest["type"] == "insights.bill"
+    assert shop.handle(f"bill number {latest['bill']['id']} dikhao")["card"] == latest
+    assert shop.handle("Sunil ki limit paanch hazaar kar do")["state"]["pending"]["kind"] == "choose"
+    assert "₹5,000" in shop.handle("Sunil Verma")["reply"]["text"]
+    shop.handle("nahi")
+    warning = shop.handle("Ramesh ko 3000 udhaar likho")
+    assert "₹2,000" in warning["reply"]["text"] and "Phir bhi likhun" in warning["reply"]["text"]
+    shop.handle("nahi")
+    shop.handle("Ramesh ki limit paanch hazaar kar do")
+    shop.handle("haan")
+    assert "Phir bhi likhun" not in shop.handle("Ramesh ko 3000 udhaar likho")["reply"]["text"]
+    shop.handle("nahi")
+    before = shop.handle("Ramesh ko reminder bhej do")["link"]
+    assert shop.handle("Ramesh ka number 600")["state"]["pending"]["kind"] == "feature"
+    result = shop.handle("60 00 00 00 10")
+    assert "60 00 00 00 10" in result["reply"]["text"]
+    shop.handle("haan")
+    assert shop.handle("Ramesh ko reminder bhej do")["link"]["url"].startswith("https://wa.me/916000000010?")
+    shop.handle("galat ho gaya")
+    assert shop.handle("Ramesh ko reminder bhej do")["link"] == before

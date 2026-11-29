@@ -3,9 +3,11 @@
 from dataclasses import replace
 from decimal import Decimal
 
+from .. import fmt
 from ..db import iso
 from ..lang.normalize import tokenize
 from ..lang.numbers import AMBIGUOUS, read_number
+from . import Feature
 
 
 CATEGORIES = {
@@ -51,6 +53,8 @@ def has_phrase(tokens, phrase):
 
 def spoken_amount(tokens):
     """Return one unambiguous amount in paise, or None to ask for it again."""
+    if any(token.roman in {"minus", "negative", "mainas"} for token in tokens):
+        return None
     amounts = []
     i = 0
     while i < len(tokens):
@@ -60,8 +64,8 @@ def spoken_amount(tokens):
             continue
         value, end = hit
         # A final "kar do" is a verb. "do rupaye" is an amount.
-        if not (end == i + 1 and tokens[i].key in AMBIGUOUS and not tokens[i].is_number
-                and end == len(tokens) and tokens[i].roman == "do"):
+        if not (i > 0 and end == i + 1 and tokens[i].key in AMBIGUOUS and tokens[i].roman == "do"
+                and end == len(tokens) and tokens[i - 1].roman in {"kar", "likh", "de", "daal", "dal"}):
             paise = Decimal(str(value)) * 100
             if not paise.is_finite() or not 0 <= paise <= 2**63 - 1 or paise % 1:
                 return None
@@ -122,3 +126,90 @@ def expense_entries(db, shop_id, start, end):
         AND NOT EXISTS (SELECT 1 FROM expenses r
             WHERE r.shop_id = e.shop_id AND r.reverses_id = e.id AND r.created_at <= ?)
         ORDER BY e.created_at, e.id""", (shop_id, iso(start), iso(end), iso(end)))]
+
+
+class ExpensesFeature(Feature):
+    name = "expenses"
+    schema = SCHEMA
+    priority = 75
+
+    def detect(self, u):
+        data = parse_expense(u.tokens)
+        if data is None:
+            return None
+        # An item like "auto" is only a transport expense in context.
+        strong = data["category"] not in (None, "transport") or any(
+            has_phrase(u.tokens, phrase) for phrase in ("auto ka kiraya", "transport kharcha", "bhaada")
+        )
+        return replace(u.core, intent="expenses.record", confidence=1, extra={**data, "strong": strong})
+
+    def handle(self, ctx, p):
+        action = {key: p.extra[key] for key in ("category", "amount_paise", "pay_mode")}
+        return self._review(ctx, {**action, "feature": self.name, "op": "record"})
+
+    def _review(self, ctx, action):
+        category, amount, mode = (action[key] for key in ("category", "amount_paise", "pay_mode"))
+        if not category:
+            return ctx.shop.ask(self.name, "category", "Kis cheez ka kharcha?", "किस चीज़ का खर्चा?", action,
+                                [{"label": names[0], "send": names[0]} for names in CATEGORIES.values()])
+        if not amount:
+            return ctx.shop.ask(self.name, "amount", "Kitne rupaye ka kharcha?", "कितने रुपये का खर्चा?", action)
+        if not mode:
+            return ctx.shop.ask(self.name, "pay_mode", "Nakad ya UPI?", "नकद या यूपीआई?", action,
+                                [{"label": "Nakad", "send": "nakad"}, {"label": "UPI", "send": "upi"}])
+        label, label_hi, *_ = CATEGORIES[category]
+        mode_text, mode_hi = ("nakad", "नकद") if mode == "cash" else ("UPI", "यूपीआई")
+        return ctx.shop.confirm(action, f"{label} ka {fmt.money(amount)} {mode_text} kharcha likhun?",
+                                f"{label_hi} का {fmt.money_say(amount)} {mode_hi} खर्चा लिखूँ?",
+                                {"type": "expenses.entry", "category": category,
+                                 "amount_paise": amount, "pay_mode": mode})
+
+    def answer(self, ctx, pending, p):
+        if "." in p.intent and not p.intent.startswith("expenses."):
+            return None
+        action = pending["data"].copy()
+        tokens = tokenize(p.heard)
+        field = pending["feature_kind"]
+        if field == "category":
+            expense = parse_expense(tokens)
+            if expense:
+                action.update({key: value for key, value in expense.items() if value is not None})
+        elif field == "amount":
+            action["amount_paise"] = spoken_amount(tokens)
+            action["pay_mode"] = payment_mode(tokens) or action["pay_mode"]
+        else:
+            action["pay_mode"] = payment_mode(tokens)
+            if not action["pay_mode"] and p.intent not in ("unknown", "checkout_paid", "confirm"):
+                return None
+        return self._review(ctx, action)
+
+    def confirmed(self, ctx, action):
+        from ..engine import Reply
+
+        entry_id = record_expense(ctx.db, ctx.shop_id, ctx.now(), action["category"],
+                                  action["amount_paise"], action["pay_mode"])
+        ctx.shop.push_undo({"feature": self.name, "label": "kharcha", "id": entry_id})
+        return Reply("Kharcha likh diya.", "खर्चा लिख दिया।",
+                     card={"type": "expenses.entry", "id": entry_id, "category": action["category"],
+                           "amount_paise": action["amount_paise"], "pay_mode": action["pay_mode"]})
+
+    def undo(self, ctx, entry):
+        from ..engine import Reply
+
+        if reverse_expense(ctx.db, ctx.shop_id, entry["id"], ctx.now()):
+            return Reply("Kharcha hata diya.", "खर्चा हटा दिया।")
+        return super().undo(ctx, entry)
+
+    def seed(self, ctx, t0):
+        record_expense(ctx.db, ctx.shop_id, t0, "chai_nashta", 6000, "cash")
+        record_expense(ctx.db, ctx.shop_id, t0, "bijli", 150000, "upi")
+
+    def state(self, ctx):
+        from .galla import day_start
+
+        at = ctx.now()
+        entries = expense_entries(ctx.db, ctx.shop_id, day_start(at), at)
+        return {"entries": entries, "total_paise": sum(row["amount_paise"] for row in entries)}
+
+
+FEATURE = ExpensesFeature()

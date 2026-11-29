@@ -1,9 +1,13 @@
 """Cash drawer entries and traceable daily reconciliation."""
 
 import json
+from dataclasses import replace
 from datetime import timedelta
 
+from .. import fmt
 from ..db import IST, iso
+from ..lang.normalize import tokenize
+from . import Feature
 from .expenses import expense_entries, has_phrase, spoken_amount
 
 
@@ -32,16 +36,16 @@ def day_start(at):
 def parse_drawer(tokens):
     if has_phrase(tokens, "galle se"):
         kind = "payout"
-    elif has_phrase(tokens, "galle mein") and any(
-        has_phrase(tokens, phrase) for phrase in ("hisaab milao", "milaan", "gino", "hai")
-    ):
-        kind = "count"
-    elif has_phrase(tokens, "aaj ka galla") or (
+    elif has_phrase(tokens, "aaj ka galla") or has_phrase(tokens, "आज का गल्ला") or (
         has_phrase(tokens, "galle mein") and any(
             has_phrase(tokens, word) for word in ("shuru", "शुरू", "opening")
         )
     ):
         kind = "opening"
+    elif has_phrase(tokens, "galle mein") and any(
+        has_phrase(tokens, phrase) for phrase in ("hisaab milao", "milaan", "gino", "hai", "हैं")
+    ):
+        kind = "count"
     else:
         return None
     return {"kind": kind, "amount_paise": spoken_amount(tokens)}
@@ -57,7 +61,7 @@ def _active_entries(db, shop_id, at):
 
 def sale_payments(db, shop_id, start, end):
     return [dict(row) for row in db.q("""SELECT p.*, b.created_at FROM bills b
-        JOIN bill_payments p ON p.bill_id = b.id
+        JOIN bill_payments p ON p.bill_id = b.id AND p.shop_id = b.shop_id
         WHERE b.shop_id = ? AND b.created_at BETWEEN ? AND ?
         AND (b.status = 'closed' OR b.voided_at > ?)
         ORDER BY b.created_at, b.id, p.mode""", (shop_id, iso(start), iso(end), iso(end)))]
@@ -133,3 +137,96 @@ def drawer_report(db, shop_id, at):
         latest_count.update(snapshot)
     return {"start": iso(start), "end": iso(at), "lines": lines, "expected_paise": expected,
             "latest_count": latest_count}
+
+
+def count_message(difference_paise):
+    if difference_paise == 0:
+        return "Galla mil gaya.", "गल्ला मिल गया।"
+    label, label_hi = ("kam", "कम") if difference_paise < 0 else ("zyada", "ज़्यादा")
+    difference = abs(difference_paise)
+    return f"{fmt.money(difference)} {label} hai.", f"{fmt.money_say(difference)} {label_hi} हैं।"
+
+
+class GallaFeature(Feature):
+    name = "galla"
+    schema = SCHEMA
+    priority = 65
+
+    def detect(self, u):
+        data = parse_drawer(u.tokens)
+        if data is None:
+            return None
+        return replace(u.core, intent=f"galla.{data['kind']}", confidence=1, extra={**data, "strong": True})
+
+    def handle(self, ctx, p):
+        kind = p.extra["kind"]
+        return self._review(ctx, {"feature": self.name, "op": kind, "amount_paise": p.extra["amount_paise"],
+                                  "note": p.heard if kind == "payout" else ""})
+
+    def _review(self, ctx, action):
+        from ..engine import Reply
+
+        amount, kind = action["amount_paise"], action["op"]
+        if amount is None or (kind == "payout" and amount == 0):
+            return ctx.shop.ask(self.name, "amount", "Kitne rupaye?", "कितने रुपये?", action)
+        card = None
+        if kind == "opening":
+            if any(row["kind"] == "opening" for row in _active_entries(ctx.db, ctx.shop_id, ctx.now())):
+                return Reply("Aaj ka galla pehle hi shuru ho gaya.", "आज का गल्ला पहले ही शुरू हो गया।",
+                             "warn", status="failed")
+            text, say = f"{fmt.money(amount)} se galla shuru karun?", f"{fmt.money_say(amount)} से गल्ला शुरू करूँ?"
+        elif kind == "payout":
+            text, say = f"Galle se {fmt.money(amount)} diye, likhun?", f"गल्ले से {fmt.money_say(amount)} दिए, लिखूँ?"
+        else:
+            report = drawer_report(ctx.db, ctx.shop_id, ctx.now())
+            difference = amount - report["expected_paise"]
+            result, result_hi = count_message(difference)
+            text = f"Galle mein {fmt.money(amount)} gine. {result} Likhun?"
+            say = f"गल्ले में {fmt.money_say(amount)} गिने। {result_hi} लिखूँ?"
+            card = {"type": "galla.count", **report, "counted_paise": amount, "difference_paise": difference}
+        return ctx.shop.confirm(action, text, say, card)
+
+    def answer(self, ctx, pending, p):
+        if "." in p.intent and not p.intent.startswith("galla."):
+            return None
+        action = {**pending["data"], "amount_paise": spoken_amount(tokenize(p.heard))}
+        if action["amount_paise"] is None and p.intent not in ("unknown", "confirm", "choose"):
+            return None
+        return self._review(ctx, action)
+
+    def confirmed(self, ctx, action):
+        from ..engine import Reply
+
+        at, kind = ctx.now(), action["op"]
+        entry_id = register_cash(ctx.db, ctx.shop_id, at, kind, action["amount_paise"], action["note"])
+        if entry_id is None:
+            return Reply("Aaj ka galla pehle hi shuru ho gaya.", "आज का गल्ला पहले ही शुरू हो गया।",
+                         "warn", status="failed")
+        ctx.shop.push_undo({"feature": self.name, "label": "galla", "id": entry_id})
+        report = drawer_report(ctx.db, ctx.shop_id, at)
+        if kind == "count":
+            count = report["latest_count"]
+            result, result_hi = count_message(count["difference_paise"])
+            ctx.shop.emit("drawer_counted", entry_id=entry_id, counted_paise=count["amount_paise"],
+                          difference_paise=count["difference_paise"])
+            return Reply(f"Ginti likh di. {result}", f"गिनती लिख दी। {result_hi}",
+                         card={"type": "galla.count", **report, "counted_paise": count["amount_paise"],
+                               "difference_paise": count["difference_paise"]})
+        return Reply("Galle mein likh diya.", "गल्ले में लिख दिया।", card={"type": "galla.drawer", **report})
+
+    def undo(self, ctx, entry):
+        from ..engine import Reply
+
+        if reverse_cash(ctx.db, ctx.shop_id, entry["id"], ctx.now()):
+            return Reply("Galle ki entry hata di.", "गल्ले की एंट्री हटा दी।")
+        return super().undo(ctx, entry)
+
+    def seed(self, ctx, t0):
+        register_cash(ctx.db, ctx.shop_id, day_start(t0), "opening", 50000)
+        register_cash(ctx.db, ctx.shop_id, t0, "payout", 20000, "Doodh wale ko")
+
+    def state(self, ctx):
+        return drawer_report(ctx.db, ctx.shop_id, ctx.now())
+
+
+FEATURE = GallaFeature()
