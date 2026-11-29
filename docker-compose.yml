@@ -1,7 +1,6 @@
 # One command starts everything:  docker compose up
 # Then open http://localhost:8000 in Chrome or Edge (voice needs one of these).
-# No API keys are needed. OPENAI_API_KEY is optional and only helps with
-# unusual phrasings; leave it empty and the built-in parser does all the work.
+# OPENAI_API_KEY optionally helps with unusual phrasings and paper khata photos.
 services:
   boldukaan:
     build: .
@@ -10,6 +9,7 @@ services:
     environment:
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
       - OPENAI_MODEL=${OPENAI_MODEL:-gpt-4.1-mini}
+      - OPENAI_BASE_URL=${OPENAI_BASE_URL:-https://api.openai.com/v1}
       - UPI_WEBHOOK_SECRET=${UPI_WEBHOOK_SECRET:-}
     volumes:
       - shop-data:/data

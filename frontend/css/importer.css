@@ -1,0 +1,103 @@
+.importer,
+.importer-fields {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.importer-fields {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  justify-items: start;
+}
+
+.importer label {
+  display: grid;
+  gap: 4px;
+}
+
+.importer textarea,
+.importer input[type="text"],
+.importer select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: 6px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+}
+
+.importer label:has(textarea) {
+  width: min(100%, 36rem);
+}
+
+.importer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.importer-photo {
+  min-width: 0;
+}
+
+.importer-table {
+  table-layout: fixed;
+  width: 100%;
+}
+
+.importer-table td,
+.importer-table th {
+  padding-inline: 4px;
+}
+
+.importer-table th:last-child {
+  width: 72px;
+}
+
+.importer-mobile-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.importer-status:empty {
+  display: none;
+}
+
+@media (max-width: 620px) {
+  .importer-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .importer-table,
+  .importer-table tbody,
+  .importer-table td {
+    display: block;
+  }
+
+  .importer-table tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding-block: 6px;
+  }
+
+  .importer-mobile-label {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+  }
+}
