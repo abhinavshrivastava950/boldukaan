@@ -4,6 +4,11 @@ from __future__ import annotations
 
 import re
 
+from .items import lookup
+from .lexicon import FUNCTION_KEYS, UNIT_KEYS
+from .normalize import pkey, tokenize
+from .numbers import is_numberish, read_number
+
 
 def _pattern(expression: str) -> re.Pattern[str]:
     # Unicode word boundaries split Devanagari combining marks. Anchor on the
@@ -27,7 +32,8 @@ _NAMED_HELPER = _pattern(rf"(?:{_CALLOUT}\s+)?{_HELPER_NAME}(?!\s+(?:ko|ne|क�
 _DATIVE = _pattern(r"ko|ne|को|ने")
 _ADDRESS = rf"(?:{_HELPER_NAME}|{_CALLOUT}(?:\s+{_HELPER_NAME})?)"
 _HELPER = _pattern(rf"{_ADDRESS}\s+(?!(?:ko|ne|को|ने)\s)(?:{_PRODUCT}\s+){{0,4}}?(?:de\s+de|de\s+do|le\s+aa(?:o)?|la\s+de|laa\s+de|de\s+ja|utha\s+le|दे\s+दे|दे\s+दो|ले\s+आओ?|ला\s+दे|उठा\s+ले)(?:\s+(?:jaldi|abhi|जल्दी|अभी))?")
-_ATTENTION = _pattern(rf"{_ADDRESS}\s+(?:dhyan\s+kidhar\s+hai(?:\s+tera)?|idhar\s+aa(?:o)?|dhyaan\s+do|ध्यान\s+किधर\s+है(?:\s+तेरा)?|इधर\s+आओ?)")
+_ATTENTION = _pattern(rf"{_ADDRESS}\s+(?:dhyan\s+kidhar\s+hai(?:\s+tera)?|idhar\s+aa(?:o)?|dhyaan\s+do|jaldi\s+kar(?:o)?|ध्यान\s+किधर\s+है(?:\s+तेरा)?|इधर\s+आओ?|जल्दी\s+कर(?:ो)?)")
+_DOUBLE_CALLOUT = _pattern(r"(?:are|arre|अरे)\s+(?:sun|suno|सुन|सुनो)")
 _TIME = _pattern(rf"(?:kal|parso|कल|परसों)\s+(?:aana|aa jaana|le lena|ले लेना|आना|आ जाना)|{_DEPLETED}")
 _STOCK_ASIDE = _pattern(rf"(?:{_NUMBER}\s+{_UNIT}\s+)?{_PRODUCT}\s+{_DEPLETED}")
 _CHANGE = _pattern(rf"(?:wo|woh|vo|वो|वह)\s+{_NUMBER}\s+{_RUPEES}\s+(?:ki|ke|ka|की|के|का)\s+{_IS}")
@@ -37,6 +43,7 @@ _PRICE_QUESTION = _pattern(rf"(?:(?:bhaiya|bhaiyya|भैया)\s+)?{_PRODUCT}\
 _WAIT_PRICE = _pattern(rf"(?:are|arre|अरे)\s+(?:ruko|रुको)\s+{_NUMBER}\s+(?:ka|ki|का|की)\s+{_IS}")
 _RESUME = _pattern(r"(?:ha|haan|han|हाँ|हां)\s+(?:to|तो|kaha\s+tha\s+(?:me|main|mein)|कहाँ\s+था\s+मैं)|(?:kaha\s+tha\s+(?:me|main|mein)|कहाँ\s+था\s+मैं)")
 _REPEAT_JAMA = _pattern(rf"(?:ha|haan|han|हाँ|हां)\s+((?:{_NUMBER}\s+){{1,3}})(?:jama|जमा)\s*[.।!?]*$")
+_TIME_WORDS = {pkey(word) for word in "minute minutes min second seconds din day days baje ghanta ghante hour hours hafta kal parso ab abhi".split()}
 
 
 def _subtract(text: str, spans: list[tuple[int, int]]) -> tuple[str, list[str]]:
@@ -54,12 +61,35 @@ def _subtract(text: str, spans: list[tuple[int, int]]) -> tuple[str, list[str]]:
     return clean, fragments
 
 
+def _starts_with_item(text: str) -> bool:
+    tokens = tokenize(text.strip(" ,.;!?।"))
+    clause = tokens[:next((i for i, token in enumerate(tokens) if token.sep), len(tokens))]
+    if not clause:
+        return False
+    if lookup(clause):
+        return True
+    quantity = read_number(clause, 0)
+    if quantity is None or quantity[0] <= 0 or quantity[1] >= len(clause):
+        return False
+    index = quantity[1]
+    if clause[index].key in UNIT_KEYS:
+        index += 1
+    if index == len(clause):
+        return False
+    item = clause[index]
+    return bool(item.key and not is_numberish(item) and item.key not in FUNCTION_KEYS
+                and item.key not in UNIT_KEYS and item.key not in _TIME_WORDS)
+
+
 def split_chatter(text: str) -> tuple[str, list[str], bool]:
     """Return the remaining command, exact removed fragments, and a noise flag."""
     helpers = [match for match in _HELPER.finditer(text)
                if _NAMED_HELPER.match(match[0])
                or not (_ACCOUNT.search(match[0]) or _ORDER.search(match[0]) or _DATIVE.search(match[0]))]
     helpers += list(_ATTENTION.finditer(text))
+    helpers += [match for match in _DOUBLE_CALLOUT.finditer(text)
+                if _starts_with_item(text[match.end():])
+                and not any(other.start() <= match.start() < other.end() for other in helpers)]
     quotes = list(_PRICE_QUOTE.finditer(text))
     resuming = list(_RESUME.finditer(text))
     accounting = bool(_ACCOUNT.search(text))
@@ -90,6 +120,7 @@ def split_chatter(text: str) -> tuple[str, list[str], bool]:
             spans.append(repeat.span())
 
     clean, fragments = _subtract(text, spans)
-    if not clean or ((helpers or quotes) and not (_ACCOUNT.search(clean) or _ORDER.search(clean) or _REQUEST.search(clean))):
+    has_command = _ACCOUNT.search(clean) or _ORDER.search(clean) or _REQUEST.search(clean) or (helpers and _starts_with_item(clean))
+    if not clean or ((helpers or quotes) and not has_command):
         return "", [text.strip()] if text.strip() else [], True
     return clean, fragments, False

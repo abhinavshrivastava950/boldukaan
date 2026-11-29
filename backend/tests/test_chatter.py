@@ -33,6 +33,12 @@ NOISE = "Chhotu baraf le aa jaldi are Sunita bhabhi kal aana doodh khatam ho gay
     ("sun thaili la de aaj ka hisaab dikhao", "aaj ka hisaab dikhao", ["sun thaili la de"]),
     ("Ramesh ko are thaili utha le do kilo cheeni udhaar likho",
      "Ramesh ko do kilo cheeni udhaar likho", ["are thaili utha le"]),
+    ("chhotu thaili le aa, ek Maggi", "ek Maggi", ["chhotu thaili le aa"]),
+    ("are sun do Parle-G aur ek doodh", "do Parle-G aur ek doodh", ["are sun"]),
+    ("are sun ek packet Maggi", "ek packet Maggi", ["are sun"]),
+    ("chhotu jaldi kar, aadha kilo cheeni", "aadha kilo cheeni", ["chhotu jaldi kar"]),
+    ("chhotu thaili le aa, Maggi", "Maggi", ["chhotu thaili le aa"]),
+    ("छोटू थैली ले आ, एक मैगी", "एक मैगी", ["छोटू थैली ले आ"]),
 ])
 def test_contextual_asides_preserve_quantities_and_exact_text(heard, command, filtered):
     assert split_chatter(heard) == (command, filtered, False)
@@ -41,6 +47,7 @@ def test_contextual_asides_preserve_quantities_and_exact_text(heard, command, fi
 @pytest.mark.parametrize("heard", [
     NOISE, "chhotu thaili le aa", "kal aana", "छोटू बर्फ़ ले आ जल्दी",
     "Chhotu baraf le aa jaldi are Sunita bhabhi kal aana do kilo cheeni khatam ho gaya",
+    "chhotu thaili le aa, ek minute",
 ])
 def test_conversation_only(heard):
     assert split_chatter(heard) == ("", [heard], True)
@@ -53,6 +60,19 @@ def test_conversation_only(heard):
 ])
 def test_intent_without_chatter_stays_intact(heard):
     assert split_chatter(heard) == (heard, [], False)
+
+
+@pytest.mark.parametrize(("heard", "quantities"), [
+    ("chhotu thaili le aa, ek Maggi", {"Maggi": 1}),
+    ("are sun do Parle-G aur ek doodh", {"Parle-G": 2, "Doodh": 1}),
+    ("chhotu jaldi kar, aadha kilo cheeni", {"Cheeni": 0.5}),
+])
+def test_orders_after_helpers_reach_the_open_bill(heard, quantities):
+    shop = Shop(Database(":memory:"))
+    result = shop.handle(heard, source="voice")
+    assert result["intent"] == "add_items" and result["status"] == "done"
+    assert {row["name"]: row["qty"] for row in result["state"]["bill"]["items"]} == quantities
+    assert result["filtered"] == split_chatter(heard)[1]
 
 
 @pytest.mark.parametrize(("heard", "name", "items"), [
