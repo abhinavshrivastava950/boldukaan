@@ -1,13 +1,21 @@
 """Shop-scoped inventory operations. Writes run inside the caller's transaction."""
 
+from __future__ import annotations
+
 from datetime import timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from math import isfinite
 from urllib.parse import urlencode
 
+from . import Feature
 from ..db import iso
+from .. import fmt
 from ..fmt import qty_label, qty_say
-from ..lang.normalize import tokenize
+from ..lang.lexicon import UNIT_KEYS
+from ..lang.normalize import pkey, tokenize
+from ..lang.numbers import read_number
+from ..lang.parse import Parse, pretty_name
+from ..lang.translit import has_devanagari
 
 
 SCHEMA = """
@@ -48,7 +56,7 @@ CREATE TABLE IF NOT EXISTS stock_reorder_changes (
 
 
 def name_key(name):
-    return tuple(token.key for token in tokenize(name) if token.key and not token.sep)
+    return tuple(token.key for token in tokenize(name.replace("-", " ")) if token.key and not token.sep)
 
 
 def matching_products(products, name):
@@ -57,7 +65,7 @@ def matching_products(products, name):
     return [
         p["id"] for p in products if key and any(
             name_key(alias) == key
-            for alias in [p["name"], p.get("name_hi") or "", *p.get("aliases", [])]
+            for alias in [p["name"], p.get("name_hi") or "", *(p.get("aliases") or [])]
         )
     ]
 
@@ -279,7 +287,7 @@ def reorder_groups(db, shop_id, at, suppliers=None):
         " AND x.supplier IS NOT NULL AND x.reverses_id IS NULL AND NOT EXISTS"
         " (SELECT 1 FROM purchases r WHERE r.shop_id = x.shop_id AND r.reverses_id = x.id)"
         " ORDER BY x.created_at DESC, x.id DESC LIMIT 1) AS supplier"
-        " FROM products p LEFT JOIN bill_items i ON i.product_id = p.id"
+        " FROM products p LEFT JOIN bill_items i ON i.product_id = p.id AND i.shop_id = p.shop_id"
         " LEFT JOIN bills b ON b.id = i.bill_id AND b.shop_id = p.shop_id"
         " AND b.status = 'closed' AND b.created_at BETWEEN ? AND ?"
         " WHERE p.shop_id = ? AND p.stock <= p.reorder_level GROUP BY p.id ORDER BY p.name",
@@ -308,7 +316,7 @@ def sales_by_product(db, shop_id, start, end):
     return [dict(row) for row in db.q(
         "SELECT p.id, p.name, p.name_hi, p.unit, SUM(i.qty) AS qty,"
         " SUM(i.line_paise) AS sales_paise"
-        " FROM bills b JOIN bill_items i ON i.bill_id = b.id"
+        " FROM bills b JOIN bill_items i ON i.bill_id = b.id AND i.shop_id = b.shop_id"
         " JOIN products p ON p.id = i.product_id AND p.shop_id = b.shop_id"
         " WHERE b.shop_id = ? AND b.status = 'closed' AND b.created_at >= ? AND b.created_at < ?"
         " GROUP BY p.id ORDER BY qty DESC, p.name, p.id", (shop_id, iso(start), iso(end)),
@@ -319,7 +327,7 @@ def estimate_profit(db, shop_id, start, end):
     """Estimate using current average cost. Count sales lines without a recorded cost."""
     rows = db.q(
         "SELECT i.qty, i.unit_price_paise, p.cost_paise"
-        " FROM bills b JOIN bill_items i ON i.bill_id = b.id"
+        " FROM bills b JOIN bill_items i ON i.bill_id = b.id AND i.shop_id = b.shop_id"
         " JOIN products p ON p.id = i.product_id AND p.shop_id = b.shop_id"
         " WHERE b.shop_id = ? AND b.status = 'closed' AND b.created_at >= ? AND b.created_at < ?",
         (shop_id, iso(start), iso(end)),
@@ -331,6 +339,16 @@ def estimate_profit(db, shop_id, start, end):
     return {"profit_paise": rounded_paise(profit), "missing_cost_lines": sum(
         row["cost_paise"] is None for row in rows
     )}
+
+
+def recent_purchases(db, shop_id):
+    return [dict(row) for row in db.q(
+        "SELECT r.id, p.name, p.unit, r.qty, r.supplier, r.total_paise, r.unit_cost_paise,"
+        " r.created_at FROM purchases r JOIN products p ON p.shop_id = r.shop_id AND p.id = r.product_id"
+        " WHERE r.shop_id = ? AND r.reverses_id IS NULL AND NOT EXISTS (SELECT 1 FROM purchases v"
+        " WHERE v.shop_id = r.shop_id AND v.reverses_id = r.id)"
+        " ORDER BY r.created_at DESC, r.id DESC LIMIT 20", (shop_id,),
+    )]
 
 
 def seed_stock(db, shop_id, at):
@@ -349,3 +367,363 @@ def seed_stock(db, shop_id, at):
                 (shop_id, row["id"], qty, rounded_paise(Decimal(str(qty)) * cost), cost, cost,
                  iso(at - timedelta(days=days))),
             )
+
+
+def keys(text):
+    return set(name_key(text))
+
+
+SACK_KEYS = keys("bori boriyaan boriyan sack sacks बोरी बोरियाँ")
+ARRIVAL_KEYS = keys("aaya aaye aayi aain received आया आए आई आईं")
+DAMAGE_KEYS = keys("toot toote tooti damaged expired टूट टूटे टूटी")
+SET_KEYS = keys("kar rakho rakh set karo कर रखो रख करो")
+CURRENCY_KEYS = keys("rupaye rupees rupay rs inr रुपए रुपये")
+BILL_KEYS = keys("bill बिल")
+FILLER_KEYS = keys("aaj abhi kal gaye gaya gayi hua hui आज अभी कल गए गया गयी हुआ हुई")
+LINKER_KEYS = keys("ka ke ki ko का के की को")
+LIMIT_KEYS = keys("limit reorder लिमिट")
+STOCK_KEYS = keys("stock stok स्टॉक")
+
+
+def read_measure(tokens, index):
+    number = read_number(tokens, index)
+    if not number:
+        return None
+    value, end = number
+    if end < len(tokens):
+        key = tokens[end].key
+        if key in SACK_KEYS:
+            return value, "bori", end + 1
+        if key in UNIT_KEYS:
+            unit, factor = UNIT_KEYS[key]
+            return value * factor, unit, end + 1
+    return value, None, end
+
+
+def split_item(tokens, ignored):
+    """Extract an explicit measure and preserve the complete spoken product name."""
+    item = []
+    measures = []
+    i = 0
+    while i < len(tokens):
+        token = tokens[i]
+        if token.sep or token.key in ignored:
+            i += 1
+            continue
+        if token.key in LINKER_KEYS and (i + 1 == len(tokens) or tokens[i + 1].key in ignored):
+            i += 1
+            continue
+        measure = read_measure(tokens, i)
+        if measure:
+            value, unit, i = measure
+            measures.append((value, unit))
+        else:
+            item.append(token)
+            i += 1
+    value, unit = measures[0] if len(measures) == 1 else (None, None)
+    return {"item": " ".join(t.raw for t in item), "qty": value, "unit": unit}
+
+
+def parse_receipt(tokens, marker):
+    head, tail = tokens[:marker], tokens[marker + 1:]
+    supplier = None
+    supplier_raw = ""
+    source = next((i for i, t in enumerate(head) if t.key == pkey("se") and i), None)
+    if source is not None:
+        name = [t for t in head[:source] if t.key not in FILLER_KEYS and not t.sep]
+        supplier = pretty_name(name) or None
+        supplier_raw = " ".join(t.raw for t in name)
+        head = head[source + 1:]
+    action = split_item(head, FILLER_KEYS)
+    tail = [t for t in tail if not t.sep and t.key not in FILLER_KEYS | LINKER_KEYS]
+    number = read_number(tail, 0)
+    amount = None
+    if number and all(t.key in CURRENCY_KEYS | BILL_KEYS for t in tail[number[1]:]):
+        amount = fmt.to_paise(number[0]) if isfinite(number[0]) else None
+    return dict(action, supplier=supplier, supplier_raw=supplier_raw,
+                amount_paise=amount, ask_amount=bool(tail and amount is None))
+
+
+def report_periods(at):
+    today = at.replace(hour=0, minute=0, second=0, microsecond=0)
+    week = today - timedelta(days=today.weekday())
+    return today, week, week - timedelta(days=7), at + timedelta(seconds=1)
+
+
+def money_labels(paise):
+    return fmt.money(paise), fmt.money_say(paise)
+
+
+class StockFeature(Feature):
+    name = "stock"
+    schema = SCHEMA
+
+    def detect(self, u):
+        words = {t.key for t in u.words}
+        op = None
+        data = {}
+        if words & keys("mangwana mangana order मँगवाना मंगवाना") and words & keys("kya what क्या"):
+            if words & keys("customer customers grahak ग्राहक"):
+                return None
+            op = "reorder"
+        elif words & keys("munafa profit kamaya मुनाफ़ा कमाया"):
+            op = "profit"
+            data["week"] = bool(words & keys("hafte hafta week हफ़्ते"))
+        elif words & keys("hafte hafta week हफ़्ते") and words & keys("vs versus mukable मुकाबले"):
+            op = "trend"
+        elif (words & keys("zyada jyaada ज़्यादा ज्यादा") and words & keys("bik bika बिक बिका")
+              or words >= keys("best sellers")):
+            op = "best"
+        elif words & SET_KEYS and words & (STOCK_KEYS | LIMIT_KEYS):
+            op = "limit" if words & LIMIT_KEYS else "count"
+            tokens = u.tokens
+            if len(tokens) >= 2 and tokens[-2].key in SET_KEYS and tokens[-1].key in keys("do दो"):
+                tokens = tokens[:-1]
+            data = split_item(tokens, FILLER_KEYS | SET_KEYS | STOCK_KEYS | LIMIT_KEYS)
+        elif words & DAMAGE_KEYS:
+            marker = next(i for i, t in enumerate(u.tokens) if t.key in DAMAGE_KEYS)
+            op = "damage"
+            data = split_item(u.tokens[:marker], FILLER_KEYS)
+        elif words & ARRIVAL_KEYS:
+            marker = next(i for i, t in enumerate(u.tokens) if t.key in ARRIVAL_KEYS)
+            if not marker:
+                return None
+            op = "receive"
+            data = parse_receipt(u.tokens, marker)
+        if op:
+            strong = (op != "receive" or bool(matching_products(u.m.products.values(), data["item"]))
+                      or (u.core.intent == "add_items" and data["qty"] is not None and bool(data["item"])))
+            return Parse(f"stock.{op}", 1, u.text, extra=dict(data, strong=strong))
+        return None
+
+    def handle(self, ctx, p):
+        op = p.intent.partition(".")[2]
+        if op == "reorder":
+            return self.reorder_reply(ctx)
+        if op in ("profit", "best", "trend"):
+            return self.report_reply(ctx, op, p.extra.get("week"))
+        action = {k: v for k, v in p.extra.items() if k != "strong"}
+        return self.prepare(ctx, dict(action, feature=self.name, op=op))
+
+    def prepare(self, ctx, action):
+        if "product_id" not in action:
+            items = ctx.shop.products()
+            ids = matching_products(items, action.get("item", ""))
+            if len(ids) != 1:
+                action["product_choices"] = ids
+                return ctx.shop.ask(
+                    self.name, "product", "Kaunsa saamaan?", "कौन सा सामान?", action,
+                    options=[{"label": p["name"], "send": str(ids.index(p["id"]) + 1)}
+                             for p in items if p["id"] in ids],
+                )
+            action["product_id"] = ids[0]
+        row = product(ctx.db, ctx.shop_id, action["product_id"])
+        op = action["op"]
+        try:
+            value = quantity(action.get("qty"), allow_zero=op in ("count", "limit"))
+        except ValueError:
+            return ctx.shop.ask(self.name, "qty", "Kitna saamaan?", "कितना सामान?", action)
+        try:
+            qty = in_product_unit(row, value, action.get("unit"), action.get("sack_size"))
+            if qty is not None:
+                quantity(qty, allow_zero=op in ("count", "limit"))
+        except ValueError:
+            return ctx.shop.ask(self.name, "qty", f"Kitna {row['unit']}?", "कितना सामान?", action)
+        if qty is None:
+            return ctx.shop.ask(self.name, "sack", "Ek bori kitne kilo ki?", "एक बोरी कितने किलो की?", action)
+        if action.get("ask_amount"):
+            return ctx.shop.ask(self.name, "amount", "Bill kitne ka hai?", "बिल कितने का है?", action)
+        if op == "damage" and qty > row["stock"]:
+            return ctx.shop.ask(self.name, "qty", "Stock mein isse kam hai. Kitna kharab hua?",
+                                "स्टॉक में इससे कम है। कितना ख़राब हुआ?", action)
+        action["product_qty"] = qty
+        label = f"{qty_label(qty, row['unit'])} {row['name']}" if qty else f"0 {row['name']}"
+        say_label = f"{qty_say(qty, row['unit'])} {row['name_hi']}" if qty else f"शून्य {row['name_hi']}"
+        prompts = {
+            "receive": (f"{label} stock mein jodun?", f"{say_label} स्टॉक में जोड़ूँ?"),
+            "damage": (f"{label} kharab likhun?", f"{say_label} ख़राब लिखूँ?"),
+            "count": (f"{row['name']} ka stock {qty_label(qty, row['unit'])} karun?",
+                      f"{row['name_hi']} का स्टॉक {qty_say(qty, row['unit'])} करूँ?"),
+            "limit": (f"{row['name']} ka limit {qty_label(qty, row['unit'])} rakhun?",
+                      f"{row['name_hi']} की लिमिट {qty_say(qty, row['unit'])} रखूँ?"),
+        }
+        text, say = prompts[op]
+        if action.get("supplier"):
+            text += f" {action['supplier']} se."
+            if has_devanagari(action["supplier_raw"]):
+                say += f" {action['supplier_raw']} से।"
+        if action.get("amount_paise") is not None:
+            amount, spoken = money_labels(action["amount_paise"])
+            text += f" Bill {amount} ka."
+            say += f" बिल {spoken} का।"
+        return ctx.shop.confirm(action, text, say, card={
+            "type": "stock.confirm", "op": op, "item": row["name"], "qty": qty, "unit": row["unit"],
+            "amount_paise": action.get("amount_paise"), "supplier": action.get("supplier"),
+        })
+
+    def answer(self, ctx, pending, p):
+        action = pending["data"].copy()
+        kind = pending["feature_kind"]
+        if "." in p.intent:
+            return None
+        if kind == "product":
+            choices = action["product_choices"]
+            tokens = tokenize(p.heard)
+            number = read_number(tokens, 0)
+            index = p.ordinal or (number[0] if number and number[1] == len(tokens) else 0)
+            if 1 <= index <= len(choices) and index == int(index):
+                action["product_id"] = choices[int(index) - 1]
+            else:
+                action["item"] = p.heard
+        else:
+            tokens = tokenize(p.heard)
+            measure = read_measure(tokens, 0)
+            if kind == "amount":
+                if measure and all(t.key in CURRENCY_KEYS | BILL_KEYS | FILLER_KEYS | LINKER_KEYS
+                                   for t in tokens[measure[2]:]):
+                    value, unit, _ = measure
+                    if unit is None and isfinite(value) and value >= 0:
+                        action.update(amount_paise=fmt.to_paise(value), ask_amount=False)
+            elif measure and measure[2] == len(tokens):
+                value, unit, _ = measure
+                if kind == "qty":
+                    action.update(qty=value, unit=unit)
+                elif unit in (None, "kg") and isfinite(value) and value > 0:
+                    action["sack_size"] = value
+        return self.prepare(ctx, action)
+
+    def confirmed(self, ctx, action):
+        from ..engine import Reply
+        from . import get
+        from .requests import list_requests
+
+        op = action["op"]
+        db, shop_id, pid, qty, at = ctx.db, ctx.shop_id, action["product_id"], action["product_qty"], ctx.now()
+        alert_requests = op == "receive" and get("requests") is not None
+        before = {r["id"] for r in list_requests(db, shop_id, "ready")} if alert_requests else set()
+        try:
+            if op == "limit":
+                entry_id = set_reorder_level(db, shop_id, pid, qty, at)
+            elif op == "receive":
+                entry_id = receive_stock(db, shop_id, pid, qty, at, total_paise=action.get("amount_paise"),
+                                         supplier=action.get("supplier"), sack_size=action.get("sack_size"))
+            else:
+                entry_id = adjust_stock(db, shop_id, pid, qty, at, damage=op == "damage")
+        except ValueError:
+            return Reply("Stock badal gaya. Dobara dekhein?", "स्टॉक बदल गया। दोबारा देखें?",
+                         "warn", status="failed")
+        if entry_id is not None:
+            ctx.shop.push_undo({"feature": self.name, "label": action["item"], "op": op, "id": entry_id})
+        if op == "limit":
+            return Reply("Mangwane ka limit rakh diya.", "मँगवाने की लिमिट रख दी।")
+        if entry_id is not None:
+            change = db.one("SELECT qty FROM stock_movements WHERE shop_id = ? AND id = ?",
+                            (shop_id, entry_id))["qty"]
+            ctx.shop.emit("stock_changed", product_id=pid, qty=change,
+                          type="stock_in" if op == "receive" else "adjust", movement_id=entry_id)
+        if op != "receive":
+            return Reply("Stock theek kar diya.", "स्टॉक ठीक कर दिया।")
+        ready = ([r for r in list_requests(db, shop_id, "ready") if r["id"] not in before]
+                 if alert_requests else [])
+        text, say = "Stock jod diya.", "स्टॉक जोड़ दिया।"
+        if ready:
+            text += f" {len(ready)} grahak ko khabar de sakte hain."
+            say += f" {len(ready)} ग्राहक को ख़बर दे सकते हैं।"
+        return Reply(text, say, card={"type": "stock.received", "ready": ready},
+                     link={"label": "WhatsApp draft", "url": ready[0]["draft"]} if ready else None)
+
+    def undo(self, ctx, entry):
+        from ..engine import Reply
+
+        mid = None
+        try:
+            if entry["op"] == "limit":
+                reverse_reorder_level(ctx.db, ctx.shop_id, entry["id"], ctx.now())
+            else:
+                mid = reverse_movement(ctx.db, ctx.shop_id, entry["id"], ctx.now())
+        except ValueError:
+            ctx.shop.push_undo(entry)
+            return Reply("Stock badal gaya hai. Pehle stock gin lijiye.", "स्टॉक बदल गया है। पहले स्टॉक गिन लीजिए।",
+                         "warn", status="failed")
+        if mid is not None:
+            row = ctx.db.one("SELECT product_id, qty FROM stock_movements WHERE shop_id = ? AND id = ?",
+                             (ctx.shop_id, mid))
+            ctx.shop.emit("stock_changed", product_id=row["product_id"], qty=row["qty"],
+                          type="reversal", movement_id=mid)
+        return Reply("Pichhli stock entry palat di.", "पिछली स्टॉक एंट्री पलट दी।")
+
+    def line_check(self, ctx, product, qty):
+        return stock_check(ctx, product, qty)
+
+    def on_event(self, ctx, event, data):
+        if event == "supplier_replacement":
+            pid, qty = data["product_id"], data["qty"]
+            mid = record_replacement(ctx.db, ctx.shop_id, pid, qty, ctx.now(), data["resolution_id"])
+            if mid is not None:
+                ctx.shop.emit("stock_changed", product_id=pid, qty=qty, type="stock_in", movement_id=mid)
+
+    def reorder_reply(self, ctx):
+        from ..engine import Reply
+
+        groups = reorder_groups(ctx.db, ctx.shop_id, ctx.now())
+        if not groups:
+            return Reply("Abhi mangwane ki zarurat nahi hai.", "अभी मँगवाने की ज़रूरत नहीं है।")
+        items = [item for group in groups for item in group["items"]]
+        text = ", ".join(f"{item['name']} ({qty_label(item['stock'], item['unit'])} bacha)"
+                         for item in items)
+        say = ", ".join(item["name_hi"] for item in items)
+        draft = next((group["draft"] for group in groups if group["draft"]), None)
+        return Reply(f"Kam stock mein {text}.", f"कम स्टॉक में {say}।",
+                     card={"type": "stock.reorder", "groups": groups},
+                     link={"label": "WhatsApp order", "url": draft} if draft else None)
+
+    def report_reply(self, ctx, op, weekly):
+        from ..engine import Reply
+
+        today, week, previous, end = report_periods(ctx.now())
+        period, spoken_period, start = ("Is hafte", "इस हफ़्ते", week) if weekly or op != "profit" else (
+            "Aaj", "आज", today
+        )
+        card = {"type": f"stock.{op}", "period": period, "from": iso(start), "until": iso(end)}
+        if op == "profit":
+            totals = estimate_profit(ctx.db, ctx.shop_id, start, end)
+            amount, say = money_labels(totals["profit_paise"])
+            text = f"{period} ka munafa andaaza {amount}."
+            spoken = f"{spoken_period} का मुनाफ़ा, अंदाज़ा {say}।"
+            if totals["missing_cost_lines"]:
+                text += " Kuch saamaan ka khareed daam baaki hai."
+                spoken += " कुछ सामान का ख़रीद दाम बाक़ी है।"
+            return Reply(text, spoken, card=dict(card, **totals, estimated=True))
+        items = sales_by_product(ctx.db, ctx.shop_id, start, end)
+        if op == "trend":
+            prior = sales_by_product(ctx.db, ctx.shop_id, previous, week)
+            total = sum(i["sales_paise"] for i in items)
+            prior_total = sum(i["sales_paise"] for i in prior)
+            amount, say = money_labels(total)
+            last_amount, last_say = money_labels(prior_total)
+            return Reply(f"Is hafte bikri {amount}. Pichhle hafte {last_amount}.",
+                         f"इस हफ़्ते बिक्री {say}। पिछले हफ़्ते {last_say}।",
+                         card=dict(card, items=items, previous=prior, sales_paise=total,
+                                   previous_sales_paise=prior_total, previous_from=iso(previous),
+                                   previous_until=iso(week)))
+        if not items:
+            return Reply(f"{period} abhi bikri nahi hui.", f"{spoken_period} अभी बिक्री नहीं हुई।",
+                         card=dict(card, items=[]))
+        top_by_unit = {}
+        for item in items:
+            top_by_unit.setdefault(item["unit"], item)
+        top = list(top_by_unit.values())
+        labels = ", ".join(f"{i['name']} {qty_label(i['qty'], i['unit'])}" for i in top)
+        spoken = ", ".join(f"{i['name_hi']} {qty_say(i['qty'], i['unit'])}" for i in top)
+        return Reply(f"{period} sabse zyada bika: {labels}.", f"{spoken_period} सबसे ज़्यादा बिका, {spoken}।",
+                     card=dict(card, items=items))
+
+    def seed(self, ctx, t0):
+        seed_stock(ctx.db, ctx.shop_id, t0)
+
+    def state(self, ctx):
+        return {"reorder": reorder_groups(ctx.db, ctx.shop_id, ctx.now()),
+                "purchases": recent_purchases(ctx.db, ctx.shop_id)}
+
+
+FEATURE = StockFeature()

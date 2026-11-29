@@ -1,3 +1,4 @@
+import sqlite3
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
@@ -5,7 +6,11 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from app.db import Database, IST, iso
+from app.features import Utterance
 from app.features import requests, stock
+from app.lang.lexicon import tags_for
+from app.lang.normalize import tokenize
+from app.lang.parse import Matcher, parse
 
 
 AT = datetime(2026, 11, 29, 16, tzinfo=IST)
@@ -15,8 +20,6 @@ AT = datetime(2026, 11, 29, 16, tzinfo=IST)
 def db():
     # The standalone functions use the architecture's v2 schema contract.
     db = Database.__new__(Database)
-    import sqlite3
-
     db.conn = sqlite3.connect(":memory:")
     db.conn.row_factory = sqlite3.Row
     db.conn.executescript("""
@@ -30,7 +33,7 @@ def db():
         CREATE TABLE customers (id INTEGER PRIMARY KEY, shop_id INTEGER, name TEXT, phone TEXT);
         CREATE TABLE bills (id INTEGER PRIMARY KEY, shop_id INTEGER, status TEXT, created_at TEXT);
         CREATE TABLE bill_items (
-            bill_id INTEGER, product_id INTEGER, qty REAL, unit_price_paise INTEGER, line_paise INTEGER
+            shop_id INTEGER, bill_id INTEGER, product_id INTEGER, qty REAL, unit_price_paise INTEGER, line_paise INTEGER
         );
         CREATE TABLE stock_movements (
             id INTEGER PRIMARY KEY, shop_id INTEGER, product_id INTEGER, type TEXT, qty REAL,
@@ -122,8 +125,8 @@ def test_reorder_profit_and_product_sales(db):
         (4, 1, "void", 1, 100), (5, 2, "closed", 1, 100),
     ):
         db.run("INSERT INTO bills VALUES (?, ?, ?, ?)", (bill_id, shop, status, iso(AT - timedelta(days=days))))
-        db.run("INSERT INTO bill_items VALUES (?, 1, ?, 5000, ?)", (bill_id, qty, qty * 5000))
-    db.run("INSERT INTO bill_items VALUES (1, 2, 3, 700, 2100)")
+        db.run("INSERT INTO bill_items VALUES (?, ?, 1, ?, 5000, ?)", (shop, bill_id, qty, qty * 5000))
+    db.run("INSERT INTO bill_items VALUES (1, 1, 2, 3, 700, 2100)")
     groups = stock.reorder_groups(db, 1, AT, {stock.name_key("Sharma"): {"name": "Sharma"}})
     assert groups[0]["supplier"] == "Sharma"
     assert groups[0]["items"][0]["suggested_qty"] == 10
@@ -176,3 +179,33 @@ def test_request_validation_and_demo_seed(db):
     assert db.one("SELECT COUNT(*) AS n FROM purchases WHERE shop_id = 1")["n"] == 4
     assert stock.product(db, 1, 1)["cost_paise"] == 4000
     assert len(requests.list_requests(db, 1, "open")) == 2
+
+
+@pytest.mark.parametrize(("line", "intent", "extra"), [
+    ("aaj 20 bread aaye", "stock.receive", {"qty": 20, "item": "bread"}),
+    ("Sharma se 12 Surf aaye, 780 ka bill", "stock.receive", {"qty": 12, "amount_paise": 78000}),
+    ("mandi se das bori aata aaya, bara sau ka", "stock.receive",
+     {"qty": 10, "unit": "bori", "amount_paise": 120000}),
+    ("मंडी से दस बोरी आटा आया, बारह सौ का", "stock.receive", {"qty": 10, "unit": "bori", "amount_paise": 120000}),
+    ("दो अंडे टूट गए", "stock.damage", {"qty": 2, "item": "अंडे"}),
+    ("aata ka stock 30 kilo kar do", "stock.count", {"qty": 30, "unit": "kg"}),
+    ("aata ka limit 10 kilo rakho", "stock.limit", {"qty": 10, "unit": "kg"}),
+    ("kal kya mangwana hai", "stock.reorder", {}),
+    ("aaj ka munafa", "stock.profit", {"week": False}),
+    ("is hafte kitna kamaya", "stock.profit", {"week": True}),
+    ("sabse zyada kya bik raha hai", "stock.best", {}),
+    ("is hafte vs pichhle hafte", "stock.trend", {}),
+    ("Seema ko gluten-free aata aate hi batana", "requests.add", {"customer": "Seema"}),
+    ("सीमा को ग्लूटेन-फ्री आटा आते ही बताना", "requests.add", {"customer_raw": "सीमा"}),
+    ("customers ke liye kya mangwana hai", "requests.list", {}),
+])
+def test_voice_detection(line, intent, extra):
+    matcher = Matcher([], [])
+    tokens = tokenize(line)
+    words = [t for t in tokens if not t.sep]
+    tags = set().union(*(tags_for(t.key) for t in words))
+    utterance = Utterance(line, tokens, words, tags, parse(line, matcher), matcher)
+    feature = stock.FEATURE if intent.startswith("stock.") else requests.FEATURE
+    result = feature.detect(utterance)
+    assert result.intent == intent
+    assert all(result.extra[key] == value for key, value in extra.items())

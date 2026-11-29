@@ -3,8 +3,13 @@
 import json
 from datetime import timedelta
 
+from . import Feature
 from ..db import iso
-from .stock import matching_products, name_key, product, whatsapp_draft
+from ..lang.normalize import pkey, tokenize
+from ..lang.numbers import read_number
+from ..lang.parse import Parse, pretty_name
+from ..lang.translit import has_devanagari
+from .stock import keys, matching_products, name_key, product, whatsapp_draft
 
 
 SCHEMA = """
@@ -126,3 +131,167 @@ def record_arrival(db, shop_id, movement_id):
 def seed_requests(db, shop_id, at):
     add_request(db, shop_id, "Seema", "Gluten-free aata", at - timedelta(days=2))
     add_request(db, shop_id, "Raju", "Jowar ka aata", at - timedelta(days=1))
+
+
+NOTIFY_KEYS = keys("batana batao batayein inform notify बताना बताओ बताएँ")
+ARRIVING_KEYS = keys("aate aati aane aajaye aaye arrives arriving आते आती आने आए")
+CUSTOMER_KEYS = keys("customer customers grahak ग्राहक")
+REQUEST_KEYS = keys("request requests रिक्वेस्ट")
+
+
+def display_name(tokens):
+    raw = " ".join(t.raw for t in tokens)
+    return (pretty_name(tokens) if has_devanagari(raw) else raw), raw
+
+
+def customer_matches(customers, spoken):
+    key = name_key(spoken)
+    if not key:
+        return []
+    full, first = [], []
+    for customer in customers:
+        names = [name_key(customer["name"]), name_key(customer.get("name_hi") or "")]
+        if key in names:
+            full.append(customer)
+        elif len(key) == 1 and any(name[:1] == key for name in names):
+            first.append(customer)
+    return full or first
+
+
+class RequestsFeature(Feature):
+    name = "requests"
+    schema = SCHEMA
+    priority = 90
+
+    def detect(self, u):
+        words = {t.key for t in u.words}
+        if words & CUSTOMER_KEYS and words & keys("mangwana mangana order मँगवाना मंगवाना"):
+            return Parse("requests.list", 1, u.text, extra={"strong": True})
+        if words & REQUEST_KEYS and words & keys("ready taiyar tayyar तैयार"):
+            return Parse("requests.ready", 1, u.text, extra={"strong": True})
+        if not (words & NOTIFY_KEYS and words & ARRIVING_KEYS and pkey("ko") in words):
+            return None
+        tokens = u.words
+        ko = next(i for i, t in enumerate(tokens) if t.key == pkey("ko"))
+        arrival = next((i for i in range(ko + 1, len(tokens)) if tokens[i].key in ARRIVING_KEYS), None)
+        if arrival is None or not any(t.key in NOTIFY_KEYS for t in tokens[arrival + 1:]):
+            return None
+        customer, customer_raw = display_name(tokens[:ko])
+        item, item_raw = display_name(tokens[ko + 1:arrival])
+        return Parse("requests.add", 1, u.text, extra={
+            "strong": True, "customer": customer, "item": item,
+            "customer_raw": customer_raw, "item_raw": item_raw,
+        })
+
+    def handle(self, ctx, p):
+        if p.intent == "requests.add":
+            action = {k: v for k, v in p.extra.items() if k != "strong"}
+            return self.prepare(ctx, dict(action, feature=self.name, op="add"))
+        return self.request_list(ctx, status="ready" if p.intent == "requests.ready" else "open")
+
+    def prepare(self, ctx, action):
+        if not name_key(action["customer_raw"]):
+            return ctx.shop.ask(self.name, "customer", "Kisko batana hai?", "किसको बताना है?", action)
+        if not name_key(action["item_raw"]):
+            return ctx.shop.ask(self.name, "item", "Kaunsa saamaan chahiye?", "कौन सा सामान चाहिए?", action)
+        if "customer_id" not in action:
+            customers = customer_matches(ctx.shop.customers(), action["customer_raw"])
+            if len(customers) > 1:
+                action["customer_choices"] = [c["id"] for c in customers]
+                return ctx.shop.ask(
+                    self.name, "customer", "Kaun se grahak?", "कौन से ग्राहक?", action,
+                    options=[{"label": c["name"], "send": str(i)} for i, c in enumerate(customers, 1)],
+                )
+            action["customer_id"] = customers[0]["id"] if customers else None
+        if "product_id" not in action:
+            products = ctx.shop.products()
+            ids = matching_products(products, action["item_raw"])
+            if len(ids) > 1:
+                action["item_choices"] = ids
+                return ctx.shop.ask(
+                    self.name, "item", "Kaunsa saamaan chahiye?", "कौन सा सामान चाहिए?", action,
+                    options=[{"label": p["name"], "send": str(ids.index(p["id"]) + 1)}
+                             for p in products if p["id"] in ids],
+                )
+            action["product_id"] = ids[0] if ids else None
+        customer = ctx.shop.customer(action["customer_id"]) if action["customer_id"] is not None else None
+        row = (product(ctx.db, ctx.shop_id, action["product_id"]) if action["product_id"] is not None else None)
+        name = customer["name"] if customer else action["customer"]
+        item = row["name"] if row else action["item"]
+        customer_hi = (customer["name_hi"] if customer else
+                       action["customer_raw"] if has_devanagari(action["customer_raw"]) else "")
+        item_hi = row["name_hi"] if row else action["item_raw"] if has_devanagari(action["item_raw"]) else "सामान"
+        text = f"{name} ke liye {item} likhun?"
+        say = f"{customer_hi + ' के लिए ' if customer_hi else ''}{item_hi} लिखूँ?"
+        return ctx.shop.confirm(action, text, say, card={
+            "type": "requests.confirm", "customer": name, "item": item,
+        })
+
+    def answer(self, ctx, pending, p):
+        if "." in p.intent:
+            return None
+        kind = pending["feature_kind"]
+        action = pending["data"].copy()
+        choices = action.get(f"{kind}_choices")
+        tokens = [t for t in tokenize(p.heard) if not t.sep]
+        number = read_number(tokens, 0)
+        index = p.ordinal or (number[0] if number and number[1] == len(tokens) else 0)
+        if choices and index:
+            if 1 <= index <= len(choices) and index == int(index):
+                action["customer_id" if kind == "customer" else "product_id"] = choices[int(index) - 1]
+        elif choices:
+            if kind == "customer":
+                labels = [c for c in ctx.shop.customers() if c["id"] in choices]
+                matches = [c["id"] for c in customer_matches(labels, p.heard)]
+            else:
+                labels = [r for r in ctx.shop.products() if r["id"] in choices]
+                matches = matching_products(labels, p.heard)
+            if len(matches) == 1:
+                action["customer_id" if kind == "customer" else "product_id"] = matches[0]
+        else:
+            action[kind], action[f"{kind}_raw"] = display_name(tokens)
+        return self.prepare(ctx, action)
+
+    def confirmed(self, ctx, action):
+        from ..engine import Reply
+
+        rid = add_request(ctx.db, ctx.shop_id, action["customer"], action["item"], ctx.now(),
+                          customer_id=action["customer_id"], product_id=action["product_id"])
+        ctx.shop.push_undo({"feature": self.name, "label": action["item"], "id": rid})
+        return Reply("Likh liya. Saamaan aayega toh yaad dila denge.",
+                     "लिख लिया। सामान आएगा तो याद दिला देंगे।")
+
+    def undo(self, ctx, entry):
+        from ..engine import Reply
+
+        cancel_request(ctx.db, ctx.shop_id, entry["id"], ctx.now())
+        return Reply("Grahak ki request hata di.", "ग्राहक की रिक्वेस्ट हटा दी।")
+
+    def on_event(self, ctx, event, data):
+        if event == "stock_changed" and data["type"] == "stock_in" and data.get("movement_id") is not None:
+            record_arrival(ctx.db, ctx.shop_id, data["movement_id"])
+
+    def request_list(self, ctx, status):
+        from ..engine import Reply
+
+        entries = list_requests(ctx.db, ctx.shop_id, status)
+        card = {"type": f"requests.{status}", "items": entries}
+        if not entries:
+            return Reply("Abhi koi request baaki nahi hai.", "अभी कोई रिक्वेस्ट बाक़ी नहीं है।", card=card)
+        count = len(entries)
+        if status == "ready":
+            return Reply(f"{count} grahak ka saamaan aa gaya.", f"{count} ग्राहक का सामान आ गया।",
+                         card=card, link={"label": "WhatsApp draft", "url": entries[0]["draft"]})
+        labels = ", ".join(f"{r['item_name']} ({r['customer_name']})" for r in entries)
+        return Reply(f"Grahakon ke liye mangwana hai: {labels}.",
+                     f"{count} ग्राहकों के लिए सामान मँगवाना है।", card=card)
+
+    def seed(self, ctx, t0):
+        seed_requests(ctx.db, ctx.shop_id, t0)
+
+    def state(self, ctx):
+        entries = list_requests(ctx.db, ctx.shop_id)
+        return {status: [r for r in entries if r["status"] == status] for status in ("open", "ready")}
+
+
+FEATURE = RequestsFeature()

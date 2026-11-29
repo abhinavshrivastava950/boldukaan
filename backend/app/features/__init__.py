@@ -98,6 +98,8 @@ def get(name: str) -> Feature | None:
 # Built-in feature modules, one per line. Each module is
 # backend/app/features/<name>.py and exposes FEATURE = <its Feature instance>.
 BUILTIN: tuple[str, ...] = (
+    "stock",
+    "requests",
 )
 
 _loaded = False
