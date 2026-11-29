@@ -1,0 +1,158 @@
+"""Offline, dictionary-based normalization of shop-counter speech."""
+
+import re
+from collections import Counter, defaultdict
+from unicodedata import decimal, normalize
+
+from ..indic import romanize, script
+from ..lexicon import FUNCTION_KEYS, UNIT_KEYS
+from ..normalize import pkey
+from ..numbers import FRACTION_WORDS, SCALE_WORDS, UNIT_WORDS
+from . import bn, gu, kn, ml, mr, pa, ta, te
+
+PACKS = {pack.__name__.rsplit(".", 1)[-1]: pack for pack in (kn, ta, te, mr, bn, gu, pa, ml)}
+LANGUAGES = [
+    {"code": f"{code}-IN", "label": label, "name": name, "tts": f"{code}-IN"}
+    for code, label, name in (
+        ("hi", "हिन्दी", "Hindi"), ("en", "English", "English"),
+        ("kn", "ಕನ್ನಡ", "Kannada"), ("ta", "தமிழ்", "Tamil"),
+        ("te", "తెలుగు", "Telugu"), ("mr", "मराठी", "Marathi"),
+        ("bn", "বাংলা", "Bengali"), ("gu", "ગુજરાતી", "Gujarati"),
+        ("pa", "ਪੰਜਾਬੀ", "Punjabi"), ("ml", "മലയാളം", "Malayalam"),
+    )
+]
+
+_WORD = re.compile(r"[A-Za-z]+|[\u0900-\u0D7F\u200C\u200D]+")
+_CORE_KEYS = FUNCTION_KEYS | UNIT_KEYS.keys() | UNIT_WORDS.keys() | SCALE_WORDS.keys() | FRACTION_WORDS.keys()
+_SHARED_ROMAN = {"be", "she", "so", "go", "ace", "and", "are", "din", "aam", "aata", "atta", "oil",
+                 "taka", "ate", "ari", "dim", "lot", "ten", "bar", "bad", "date", "don", "sol", "nav"}
+
+
+def _key(word):
+    return re.sub(r"(aa|ee|ii|oo|uu)", lambda m: {"ee": "i", "oo": "u"}.get(m[0], m[0][0]), word.casefold())
+
+
+def _spellings(word):
+    yield tuple(_key(part) for part in word.split())
+    if not word.isascii():
+        yield tuple(_key(part) for part in romanize(word).split())
+
+
+def _vocabulary(pack):
+    entries = [(spelling, "sau" if number == "100" else number)
+               for spelling, number in pack.NUMBERS.items()]
+    entries.extend((spelling, replacement) for replacement, variants in pack.WORDS.items()
+                   for spelling in variants.split("|"))
+    # Explicit transcriptions take precedence over automatically romanized forms.
+    lookup = defaultdict(set)
+    for spelling, replacement in entries:
+        for key in _spellings(spelling):
+            lookup[key].add(replacement)
+    table = {key: values.pop() for key, values in lookup.items() if len(values) == 1}
+    table.update({tuple(_key(part) for part in spelling.split()): replacement
+                  for spelling, replacement in entries})
+    return table
+
+
+_VOCABULARY = {code: _vocabulary(pack) for code, pack in PACKS.items()}
+_PRODUCTS = {code: {key: name
+                    for name, variants in pack.PRODUCTS.items()
+                    for spelling in variants.split("|") for key in _spellings(spelling)}
+             for code, pack in PACKS.items()}
+_MAX_SPAN = max(map(len, (key for table in [*_VOCABULARY.values(), *_PRODUCTS.values()] for key in table)))
+
+
+def _spans(text, matches, start):
+    end = min(len(matches), start + _MAX_SPAN)
+    for i in range(start + 1, end):
+        if not text[matches[i - 1].end():matches[i].start()].isspace():
+            end = i
+            break
+    return range(end, start, -1)
+
+
+def _detect(text, matches, keys, hint):
+    scripts = Counter(code for word in matches for ch in word[0] if (code := script(ch)))
+    scripts.pop("mr", None)  # Marathi and Hindi share Devanagari.
+    if scripts:
+        return scripts.most_common(1)[0][0]
+    if hint in PACKS:
+        return hint
+
+    scores = Counter()
+    i = 0
+    while i < len(keys):
+        for end in _spans(text, matches, i):
+            key = tuple(keys[i:end])
+            if len(key) == 1 and key[0].isascii() and (
+                pkey(key[0]) in _CORE_KEYS or key[0] in _SHARED_ROMAN
+            ):
+                continue
+            hits = [code for code in PACKS if key in _VOCABULARY[code] or key in _PRODUCTS[code]]
+            if not hits:
+                continue
+            for code in hits:
+                replacement = _VOCABULARY[code].get(key)
+                if key in _PRODUCTS[code]:
+                    scores[code] += 1
+                elif replacement in {"haan", "nahi"} and len(keys) == len(key):
+                    scores[code] += 2
+                elif replacement not in {"kg", "gram", "litre", "packet", "dozen", "aur"}:
+                    scores[code] += 2 if len(key) > 1 or replacement in {
+                        "de do", "hatao", "undo", "remind", "chuka diya", "aaj ki bikri", "khata mein likho",
+                    } else 1
+            i = end - 1
+            break
+        i += 1
+    best = scores.most_common(2)
+    if best and best[0][1] >= 2 and (len(best) == 1 or best[0][1] > best[1][1]):
+        return best[0][0]
+    return None
+
+
+def rewrite(text: str, language: str | None = None) -> str:
+    """Translate counter vocabulary into the core parser's shared tokens."""
+    text = normalize("NFC", text)
+    # Digits are handled independently of the language and of adjacent words.
+    text = "".join(str(decimal(ch, ch)) for ch in text)
+    matches = list(_WORD.finditer(text))
+    keys = [_key(match[0]) for match in matches]
+    hint = (language or "").replace("_", "-").split("-")[0].lower()
+    code = _detect(text, matches, keys, hint)
+    if code not in PACKS:
+        return romanize(text, devanagari=False)
+
+    words = _VOCABULARY[code]
+    products = _PRODUCTS[code]
+    out = []
+    cursor = i = 0
+    while i < len(matches):
+        start = matches[i].start()
+        out.append(text[cursor:start])
+        for end in _spans(text, matches, i):
+            key = tuple(keys[i:end])
+            replacement = products.get(key) or words.get(key)
+            # Roman 'do' is both a Punjabi number and the core give verb.
+            if key == ("do",) and code == "pa":
+                replacement = None
+            if replacement is not None:
+                out.append("dedo" if replacement == "de do" else replacement)
+                cursor = matches[end - 1].end()
+                i = end
+                break
+        else:
+            out.append(romanize(matches[i][0], devanagari=False))
+            cursor = matches[i].end()
+            i += 1
+    out.append(text[cursor:])
+    return "".join(out)
+
+
+def extra_aliases() -> dict[str, list[str]]:
+    """Return each demo product's native and Roman spellings."""
+    aliases = defaultdict(set)
+    for pack in PACKS.values():
+        for name, variants in pack.PRODUCTS.items():
+            for variant in variants.split("|"):
+                aliases[name].update((variant, romanize(variant, devanagari=False)))
+    return {name: sorted(variants) for name, variants in aliases.items()}

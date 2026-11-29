@@ -275,13 +275,14 @@ class Shop:
     # =====================================================================
     # The command entry point
     # =====================================================================
-    def handle(self, text: str, source: str = "text", request_id: str | None = None) -> dict:
+    def handle(self, text: str, source: str = "text", request_id: str | None = None,
+               language: str | None = None) -> dict:
         with self.db.lock:
             if request_id and request_id in self._recent:
                 return self._recent[request_id]
             text = (text or "").strip()[:500]
             matcher = Matcher(self.products(), self.customers())
-            p = parse(text, matcher)
+            p = parse(text, matcher, language)
             used_ai = False
             if p.intent == "unknown" and ai.enabled():
                 rewritten = ai.rewrite(text, self.products(), self.customers())

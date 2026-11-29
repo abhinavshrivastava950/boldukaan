@@ -1,0 +1,34 @@
+from ._pack import cardinals
+
+NUMBERS = cardinals("""
+શૂન્ય|shunya એક|ek બે|be ત્રણ|tran ચાર|chaar પાંચ|panch છ|chh સાત|saat આઠ|aath નવ|nav
+દસ|das અગિયાર|agiyar બાર|baar તેર|ter ચૌદ|chaud પંદર|pandar સોળ|sol સત્તર|sattar અઢાર|adhaar ઓગણીસ|oganis
+વીસ|vees એકવીસ|ekvis બાવીસ|bavis તેવીસ|tevis ચોવીસ|chovis પચ્ચીસ|pachis છવ્વીસ|chhavvis સત્તાવીસ|sattavis અઠ્ઠાવીસ|atthavis ઓગણત્રીસ|ogantris
+ત્રીસ|tris એકત્રીસ બત્રીસ તેત્રીસ ચોત્રીસ પાંત્રીસ છત્રીસ સાડત્રીસ આડત્રીસ ઓગણચાલીસ
+ચાલીસ|chalis એકતાલીસ બેતાલીસ ત્રેતાલીસ ચુંમાલીસ પિસ્તાલીસ છેતાલીસ સુડતાલીસ અડતાલીસ ઓગણપચાસ
+પચાસ|pachas એકાવન બાવન ત્રેપન ચોપન પંચાવન છપ્પન સત્તાવન અઠ્ઠાવન ઓગણસાઠ
+સાઠ|saath એકસઠ બાસઠ ત્રેસઠ ચોસઠ પાંસઠ છાસઠ સડસઠ અડસઠ ઓગણસિત્તેર
+સિત્તેર|sitter એકોતેર બોતેર તોતેર ચુમોતેર પંચોતેર છોતેર સિત્યોતેર ઇઠ્યોતેર ઓગણએંસી
+એંસી|ensi એક્યાસી બ્યાસી ત્ર્યાસી ચોર્યાસી પંચ્યાસી છ્યાસી સિત્યાસી ઇઠ્યાસી નેવ્યાસી
+નેવું|nevu એકાણું બાણું ત્રાણું ચોરાણું પંચાણું છન્નું સત્તાણું અઠ્ઠાણું નવ્વાણું
+સો|so
+""")
+
+WORDS = {
+    "sau": "સોનું|sonu", "hazaar": "હજાર|hajaar|hajar", "0.5": "અડધું|અડધો|અડધી|adadhu|adadho|adadhi",
+    "0.25": "પા|paa", "rupaye": "રૂપિયા|રૂપિયો|રૂપિયાનું|rupiya|rupiyo",
+    "kg": "કિલો", "gram": "ગ્રામ|graam", "litre": "લિટર|લીટર", "packet": "પેકેટ|પૅકેટ|peket", "dozen": "ડઝન|dazan",
+    "de do": "આપો|આપી દો|aapo|aapi do", "khata mein likho": "ખાતામાં લખો|ખાતામાં નાખો|khatama lakho|khatama nakho|ઉધારમાં લખો",
+    "chuka diya": "ચૂકવ્યા|ભર્યા|chukavya|bharya", "paid": "પૈસા આપ્યા|paisa aapya",
+    "kitna": "કેટલું|કેટલા|કેટલી|ketlu|ketla|ketli", "baaki": "બાકી|baaki",
+    "remind": "યાદ કરાવો|યાદ અપાવો|yaad karavo|yaad apavo", "hatao": "કાઢી નાખો|કાઢો|kaadhi nakho|kaadho",
+    "aaj ki bikri": "આજનું વેચાણ|આજનું વેચાણ કેટલું|aajnu vechaan", "undo": "રદ કરો|પાછું લો|rad karo|paachhu lo",
+    "haan": "હા|haa", "nahi": "ના|નહીં|nahi", "aur": "અને|ane",
+}
+
+PRODUCTS = {
+    "Chawal": "ચોખા|chokha", "Cheeni": "ખાંડ|khaand", "Doodh": "દૂધ|dudh",
+    "Namak": "મીઠું|mithu", "Ande": "ઈંડાં|ઇંડા|inda", "Sabun": "સાબુ|saabu",
+    "Sarson Tel": "રાઈનું તેલ|rainu tel", "Toor Dal": "તુવેરની દાળ|tuverni daal", "Moong Dal": "મગની દાળ|magni daal",
+    "Aata": "ઘઉંનો લોટ|ghauno lot", "Ghee": "ઘી|ghi",
+}

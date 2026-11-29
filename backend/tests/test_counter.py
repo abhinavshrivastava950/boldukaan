@@ -124,7 +124,7 @@ def test_optional_ai_only_rewrites_text_and_still_goes_through_checks(shop, monk
     from app import ai
     monkeypatch.setattr(ai, "enabled", lambda: True)
     monkeypatch.setattr(ai, "rewrite", lambda text, products, customers: "do kilo aata")
-    r = say(shop, "ರಮೇಶ್‌ಗೆ ಎರಡು ಕಿಲೋ ಹಿಟ್ಟು")  # Kannada, unknown to the built-in parser
+    r = say(shop, "ಅಂಗಡಿಯ ಲೆಕ್ಕದ ವಿಚಾರ")  # Outside the built-in counter vocabulary
     assert r["intent"] == "add_items" and r["state"]["bill"]["total"] == 90
     assert "AI se samjha" in r["reply"]["text"]
     monkeypatch.setattr(ai, "rewrite", lambda text, products, customers: None)

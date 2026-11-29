@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from .db import Database
 from .engine import Shop
+from .lang.langs import LANGUAGES
 
 FRONTEND = Path(os.environ.get("BOLDUKAAN_FRONTEND", Path(__file__).resolve().parents[2] / "frontend"))
 
@@ -26,6 +27,7 @@ shop = Shop(Database())
 class Command(BaseModel):
     text: str = Field(..., max_length=500)
     source: str = Field("text", pattern="^(voice|text|chip|button)$")
+    language: str | None = Field(None, max_length=32)
     id: str | None = Field(None, max_length=64, description="optional request id; a retry with the same id is not applied twice")
 
 
@@ -36,7 +38,7 @@ def health() -> dict:
 
 @app.get("/api/config")
 def config() -> dict:
-    return shop.config()
+    return {**shop.config(), "languages": LANGUAGES}
 
 
 @app.get("/api/state")
@@ -47,7 +49,7 @@ def state() -> dict:
 
 @app.post("/api/command")
 def command(cmd: Command) -> dict:
-    return shop.handle(cmd.text, cmd.source, cmd.id)
+    return shop.handle(cmd.text, cmd.source, cmd.id, language=cmd.language)
 
 
 @app.post("/api/reset")
