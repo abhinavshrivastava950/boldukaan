@@ -112,14 +112,23 @@ export function renderBill(bill, shop, highlight, firstPaint, asking) {
   if (newest) scrollWithin(els.billItems, newest);
 }
 
+export function applyMemoEvents(events) {
+  if (!Array.isArray(events)) return;
+  for (const event of events) {
+    if (event.type === 'bill_closed') showClosedMemo(event);
+    else if (event.type === 'bill_voided' && els.closed.dataset.billId === String(event.bill_id)) showClosedMemo();
+  }
+}
+
 export function showClosedMemo(receipt) {
-  const label = Object.hasOwn(paymentLabels, receipt?.payment) ? paymentLabels[receipt.payment] : null;
+  const payment = receipt?.status;
+  const label = Object.hasOwn(paymentLabels, payment) ? paymentLabels[payment] : null;
   els.closed.hidden = !label;
   els.stamp.classList.remove('bill-stamp--paid', 'bill-stamp--udhaar', 'bill-stamp--split');
   if (label) {
     els.closed.dataset.billId = receipt.bill_id;
-    els.stamp.dataset.payment = receipt.payment;
-    els.stamp.classList.add(`bill-stamp--${receipt.payment}`);
+    els.stamp.dataset.payment = payment;
+    els.stamp.classList.add(`bill-stamp--${payment}`);
     els.closedLabel.textContent = `Bill ${receipt.bill_id}`;
   } else {
     delete els.closed.dataset.billId;

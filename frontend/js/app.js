@@ -1,11 +1,12 @@
 import { api, endpoints, post } from './api.js';
-import { renderOpenBills, showClosedMemo } from './bill.js';
+import { renderOpenBills, applyMemoEvents, showClosedMemo } from './bill.js';
 import './bill-cards.js';
 import { renderCounter } from './counter.js';
 import { clearCustomerDrawer, renderKhata, wireKhata } from './khata.js';
 import { renderCard } from './registry.js';
 import { createScreen } from './screen.js';
 import { updateSalesChart } from './sales-chart.js';
+import { renderTodayPayments } from './today.js';
 import { createShopControls } from './shops.js';
 import { prefs, ui } from './state.js';
 import { $, desktop, errorText, finePointer, h, icon, langOf, replay, safeUrl, scrollBehavior, setLang } from './ui.js';
@@ -16,23 +17,14 @@ import './features/index.js';
 
 // Example phrases, sent exactly as a shopkeeper would say them.
 const EXAMPLES = [
-  'do kilo aata, ek Surf aur aadha kilo cheeni',
-  'aur ek Maggi',
-  'Ramesh ke khaate mein daal do',
-  'Ramesh ka kitna baaki hai',
-  'Ramesh ne 200 diye',
-  'Ramesh ko reminder bhej do',
-  'Sunil ko 300 udhaar likho', // two Sunils: shows the "which one?" question
-  'aaj kitni sale hui',
-  'galat ho gaya',
-  'दो किलो चीनी और एक मैगी',
-  'paise mil gaye',
-  'kya kya bol sakte hain',
+  'Ramesh ko 200 udhaar likho',
+  'Sita ne 150 diye',
+  'aaj galle mein 4200 hai',
 ];
 
 const STATUS = {
-  idle: 'Tap the mic or hold Space, then speak',
-  idleTouch: 'Tap the mic and speak',
+  idle: 'Tap the mic or hold Space',
+  idleTouch: 'Tap the mic to speak',
   pending: 'Jawab boliye, ya button dabaiye',
   listening: 'Listening… boliye',
   thinking: 'Samajh raha hoon…',
@@ -196,8 +188,7 @@ async function sendCommand(text, { source = 'text', language = voice.language, i
 
 function showCommandResult(result, source, language = voice.language) {
   applyState(result.state, result.reply?.highlight ?? result.highlight);
-  const card = result.reply?.card ?? result.card;
-  if (result.ok && result.status === 'done' && card?.type === 'bill.closed') showClosedMemo(card);
+  if (result.ok && result.status === 'done') applyMemoEvents(result.events);
   paintResult(result, source);
   const reply = result.reply;
   const english = speaker.voice?.lang.startsWith('en') || (!speaker.voice && language.startsWith('en'));
@@ -455,7 +446,7 @@ function paintWelcome() {
     return;
   }
   const owner = (ui.state?.shop?.owner ?? '').split(/\s+/)[0];
-  paintReply({ tone: 'idle', text: `Namaste${owner ? ` ${owner} ji` : ''}! Saamaan boliye, bill apne aap banega.` });
+  paintReply({ tone: 'idle', text: `Namaste${owner ? ` ${owner} ji` : ''}! Udhaar, jama ya aaj ka hisaab boliye.` });
 }
 
 function mergeButtons(actions = [], options = []) {
@@ -579,7 +570,7 @@ function applyState(state, highlight = null) {
   renderCounter(state, highlight, firstPaint);
   renderKhata(state.khata, highlight?.type === 'customer' ? highlight.id : null, ctx, firstPaint);
   screen.render();
-  updateSalesChart(state.shop?.id);
+  updateSalesChart(state.shop?.id, (day) => renderTodayPayments(state.today, day));
   updateVoiceStatus();
 }
 

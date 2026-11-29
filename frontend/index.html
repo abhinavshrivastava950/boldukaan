@@ -64,25 +64,10 @@
     <button type="button" class="view-tab view-more-button" id="view-more-btn" aria-haspopup="dialog"
       aria-controls="view-more" aria-expanded="false" hidden>More</button>
   </nav>
-  <div id="voice-root"></div>
   <main id="view-root" tabindex="-1" aria-label="Counter">
-  <div class="layout" id="counter-view">
-    <!-- The counter: voice in, reply, current bill -->
-    <section class="counter" aria-label="Counter">
+  <div class="layout simple-home" id="counter-view">
+    <section class="home-voice" id="command-surface" aria-label="Voice commands">
       <div class="console card" id="console">
-        <div class="reply" id="reply" data-tone="idle" aria-live="polite">
-          <p class="reply-heard" id="reply-heard" hidden><span class="reply-heard-label">Suna</span> <q id="reply-heard-text"></q></p>
-          <div class="reply-main">
-            <span class="reply-icon" id="reply-icon" aria-hidden="true"></span>
-            <p class="reply-text" id="reply-text">Namaste! Saamaan boliye, bill apne aap banega.</p>
-            <span class="speaking" aria-hidden="true"><i></i><i></i><i></i></span>
-          </div>
-          <div class="reply-meta" id="reply-meta" hidden></div>
-          <div class="reply-card" id="reply-card" hidden></div>
-          <div class="reply-actions" id="reply-actions" hidden></div>
-        </div>
-
-        <!-- On phones this group docks to the bottom of the screen -->
         <div class="dock" id="dock">
           <button type="button" class="mic" id="mic" aria-pressed="false" aria-label="Speak a command" aria-describedby="voice-status">
             <span class="mic-halo" aria-hidden="true"></span>
@@ -93,13 +78,14 @@
           </button>
 
           <div class="voice">
+            <h2 class="home-voice-title"><span lang="hi">बोलो</span> <span class="card-title-en">Speak</span></h2>
             <p class="voice-status" id="voice-status" role="status">Tap the mic and speak, or hold Space</p>
             <p class="voice-transcript" id="voice-transcript"></p>
           </div>
 
           <form class="composer" id="composer" autocomplete="off">
             <label class="sr-only" for="cmd-input">Type a command</label>
-            <input id="cmd-input" name="text" type="text" maxlength="500" enterkeyhint="send" spellcheck="false" placeholder="Ya yahan likhiye, e.g. do kilo aata">
+            <input id="cmd-input" name="text" type="text" maxlength="500" enterkeyhint="send" spellcheck="false" placeholder="Ya yahan likhiye">
             <button type="submit" class="send-btn" id="send-btn">
               <span>Send</span>
               <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6.5l5.5 5.5-5.5 5.5"/></svg>
@@ -111,8 +97,61 @@
             <ul class="chips" id="chips" aria-labelledby="chips-label"></ul>
           </div>
         </div>
-      </div>
 
+        <div class="reply" id="reply" data-tone="idle" aria-live="polite">
+          <p class="reply-heard" id="reply-heard" hidden><span class="reply-heard-label">Suna</span> <q id="reply-heard-text"></q></p>
+          <div class="reply-main">
+            <span class="reply-icon" id="reply-icon" aria-hidden="true"></span>
+            <p class="reply-text" id="reply-text">Namaste! Udhaar, jama ya aaj ka hisaab boliye.</p>
+            <span class="speaking" aria-hidden="true"><i></i><i></i><i></i></span>
+          </div>
+          <div class="reply-meta" id="reply-meta" hidden></div>
+          <div class="reply-card" id="reply-card" hidden></div>
+          <div class="reply-actions" id="reply-actions" hidden></div>
+        </div>
+      </div>
+      <div id="voice-root"></div>
+    </section>
+
+    <div class="ledger home-ledger">
+      <section class="card home-hisaab" id="today" aria-labelledby="today-title">
+        <header class="card-head">
+          <h2 class="card-title" id="today-title"><span lang="hi">आज का हिसाब</span> <span class="card-title-en">Today</span></h2>
+        </header>
+        <dl class="home-hisaab-metrics">
+          <div class="home-hisaab-metric"><dt><span lang="hi">बिक्री</span> <small>Sales</small></dt><dd class="num" id="today-sales">—</dd></div>
+          <div class="home-hisaab-metric"><dt><span lang="hi">नकद</span> <small>Cash</small></dt><dd class="num" id="today-cash">—</dd></div>
+          <div class="home-hisaab-metric"><dt><span lang="hi">यूपीआई</span> <small>UPI</small></dt><dd class="num" id="today-upi">—</dd></div>
+          <div class="home-hisaab-metric"><dt><span lang="hi">उधार</span> <small>Credit</small></dt><dd class="num" id="today-udhaar">—</dd></div>
+        </dl>
+      </section>
+
+      <section class="card khata home-dues" id="khata" aria-labelledby="khata-title">
+        <header class="card-head">
+          <div>
+            <h2 class="card-title" id="khata-title" tabindex="-1"><span lang="hi">खाता बाकी</span> <span class="card-title-en">Khata dues</span></h2>
+            <p class="card-sub">Kiska kitna baaki</p>
+          </div>
+          <div class="khata-total">
+            <span class="khata-total-label">Total baaki</span>
+            <span class="khata-total-value num" id="khata-total">₹0</span>
+          </div>
+        </header>
+        <ul class="khata-list" id="khata-list"></ul>
+        <p class="empty" id="khata-empty" hidden>Sab hisaab saaf. Kisi ka udhaar baaki nahi.</p>
+        <div id="khata-unlock" hidden></div>
+      </section>
+    </div>
+  </div>
+  <div class="layout secondary-view" id="secondary-view" hidden>
+    <div id="view-content"></div>
+    <section class="card sales-chart" id="sales-chart" aria-labelledby="sales-chart-title" hidden>
+      <h3 id="sales-chart-title"><span lang="hi">सात दिन की बिक्री</span> <span class="card-title-en">Weekly sales</span></h3>
+      <ol id="sales-chart-days" class="sales-chart-days"></ol>
+    </section>
+  </div>
+  <div id="view-storage" hidden>
+    <div id="bills-view" class="detail-stack">
       <section class="card bill" id="bill" aria-labelledby="bill-title">
         <header class="card-head cash-memo-head">
           <div>
@@ -146,52 +185,8 @@
         </footer>
       </section>
       <div class="feature-panels" id="counter-panels" hidden></div>
-    </section>
-
-    <!-- The books: today, khata, low stock, activity -->
-    <div class="ledger">
-      <section class="card today" id="today" aria-labelledby="today-title">
-        <header class="card-head">
-          <h2 class="card-title" id="today-title">Aaj <span class="card-title-en">Today</span></h2>
-          <span class="pill" id="today-bills">0 bills</span>
-        </header>
-        <dl class="tiles">
-          <div class="tile"><dt>Sales</dt><dd class="num" id="today-sales">₹0</dd></div>
-          <div class="tile"><dt>Cash</dt><dd class="num" id="today-cash">₹0</dd></div>
-          <div class="tile tile--red"><dt>Udhaar diya</dt><dd class="num" id="today-udhaar">₹0</dd></div>
-          <div class="tile tile--green"><dt>Wapas aaya</dt><dd class="num" id="today-collected">₹0</dd></div>
-          <div class="tile" hidden><dt>Low stock</dt><dd class="num" id="today-low-stock"></dd></div>
-          <div class="tile tile--red" hidden><dt>Total udhaar</dt><dd class="num" id="today-total-udhaar"></dd></div>
-        </dl>
-        <section class="sales-chart" id="sales-chart" aria-labelledby="sales-chart-title" hidden>
-          <h3 id="sales-chart-title">Sales · Last 7 days</h3>
-          <ol id="sales-chart-days" class="sales-chart-days"></ol>
-        </section>
-      </section>
-
-      <section class="card khata" id="khata" aria-labelledby="khata-title">
-        <header class="card-head">
-          <div>
-            <h2 class="card-title" id="khata-title" tabindex="-1">Khata</h2>
-            <p class="card-sub">Kiska kitna baaki</p>
-          </div>
-          <div class="khata-total">
-            <span class="khata-total-label">Total baaki</span>
-            <span class="khata-total-value num" id="khata-total">₹0</span>
-          </div>
-        </header>
-        <ul class="khata-list" id="khata-list"></ul>
-        <p class="empty" id="khata-empty" hidden>Sab hisaab saaf. Kisi ka udhaar baaki nahi.</p>
-        <div id="khata-unlock" hidden></div>
-      </section>
-
-      <section class="card stock" id="stock" aria-labelledby="stock-title" hidden>
-        <header class="card-head">
-          <h2 class="card-title" id="stock-title">Kam stock <span class="card-title-en">Low stock</span></h2>
-        </header>
-        <ul class="stock-list" id="stock-list"></ul>
-      </section>
-
+    </div>
+    <div id="activity-view" class="detail-stack">
       <section class="card activity" id="activity" aria-labelledby="activity-title">
         <header class="card-head">
           <div>
@@ -204,9 +199,6 @@
       </section>
       <div class="feature-panels" id="home-panels" hidden></div>
     </div>
-  </div>
-  <div class="layout secondary-view" id="secondary-view" hidden>
-    <div id="view-content"></div>
   </div>
   </main>
   </div>
