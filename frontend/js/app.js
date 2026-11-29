@@ -398,6 +398,7 @@ async function resetDemo({ forTour = false } = {}) {
 function paintReply({ tone = 'idle', heard = '', text = '', intent = '', confidence = null, buttons = [], choose = false, link = null, card = null, source }) {
   const { reply } = els;
   reply.dataset.tone = TONES[tone] ? tone : 'ok';
+  reply.dataset.source = source ?? '';
 
   els.replyHeard.hidden = !heard;
   els.replyHeardText.textContent = heard;
