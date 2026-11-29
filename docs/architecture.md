@@ -262,7 +262,9 @@ commands keep their usual replies.
 
 **Voice prices and clarification** — a `set_price` command reads back the
 item, price and unit before saving. A named price can answer an outstanding
-price question and add the original quantity to the bill after confirmation.
+price question. A bare answer such as “30 rupaye kilo” also works when that
+question is open. The read-back states the original quantity and line total
+before adding it to the bill. An unclear answer keeps the price question open.
 Undo appends a reversal and restores the prior price or archives a newly
 priced item. Unclear utterances echo the transcript and offer contextual
 `actions` for the shopkeeper to choose from.

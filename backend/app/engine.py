@@ -27,9 +27,18 @@ from .lang.lexicon import tags_for
 from .lang.navigation import SCREENS
 from .lang.numbers import read_number
 from .lang.translit import has_devanagari
-from .lang.parse import CustomerRef, ItemReq, Matcher, Parse, parse, pretty_name
+from .lang.parse import CustomerRef, ItemReq, Matcher, Parse, parse, parse_price_answer, pretty_name
 from .services import InvalidRecord, MissingRecord, analytics, credit, inventory, sales
 from .services.inventory import MAX_PAISE, MAX_QTY
+
+try:
+    from .lang.chatter import split_chatter
+except ModuleNotFoundError as exc:
+    if exc.name != f"{__package__}.lang.chatter":
+        raise
+
+    def split_chatter(text: str) -> tuple[str, list[str], bool]:
+        return text, [], False
 
 VERSION = "0.1.0"
 ResetMode = Literal["default", "no_bills"]
@@ -377,6 +386,7 @@ class Shop:
                     result = json.loads(prior["result_json"])
                     protected = result.pop("_requires_khata", True)
                     result.setdefault("events", [])
+                    result.setdefault("filtered", [])
                     if not self.khata_unlocked:
                         if protected:
                             return self._result(Parse("locked", 1, ""), "", _locked_reply())
@@ -384,8 +394,13 @@ class Shop:
                         result["events"] = _locked_events(result["events"])
                     return result
             text = (text or "").strip()[:500]
+            clean, filtered, noise_only = split_chatter(text)
+            if noise_only:
+                return self._result(Parse("chatter_noise", 1, clean), text, Reply(
+                    "Yeh baat-cheet lagi, kuch nahi likha.", "यह बातचीत लगी, कुछ नहीं लिखा।", "warn", status="failed",
+                ), filtered=filtered)
             events = []
-            pending = self._pending() if pending_id is not None else None
+            pending = self._pending()
             if pending_id is not None and (pending or {}).get("action", {}).get("confirmation_id") != pending_id:
                 protected = True
                 p = Parse("stale_confirmation", 1, text)
@@ -393,17 +408,18 @@ class Shop:
                               "सवाल बदल गया। नया सवाल देख लीजिए।", "warn", status="failed")
             else:
                 matcher = Matcher(self.products(), self.customers())
-                p = self.parse_command(text, matcher, language)
+                p = self.parse_command(clean, matcher, language)
                 used_ai = False
-                if p.intent == "unknown" and self.khata_unlocked and ai.enabled():
-                    rewritten = ai.rewrite(text, self.products(), self.customers())
+                if (p.intent == "unknown" and (pending or {}).get("kind") != "price"
+                        and self.khata_unlocked and ai.enabled()):
+                    rewritten = ai.rewrite(clean, self.products(), self.customers())
                     if rewritten:
                         p2 = parse(rewritten, matcher)
                         if p2.intent != "unknown":
                             p, used_ai = p2, True
                             p.confidence = round(min(p.confidence, 0.8), 2)
                 protected = self._requires_khata(p)
-                p.transcript = text
+                p.transcript = clean
                 reply = (_locked_reply() if protected and not self.khata_unlocked
                          else self._respond_with_events(p, events))
                 if used_ai and reply.status != "failed":
@@ -414,14 +430,15 @@ class Shop:
                 (self.shop_id, request_id, text or "—", source, language, p.intent, p.confidence,
                  reply.status, reply.text, iso(now())),
             )
-            result = self._result(p, text, reply, events)
+            result = self._result(p, text, reply, events, filtered=filtered)
             if request_id is not None:
                 self.db.run("UPDATE voice_commands SET result_json = ? WHERE shop_id = ? AND id = ?",
                             (json.dumps(dict(result, _requires_khata=protected), ensure_ascii=False),
                              self.shop_id, command_id))
             return result
 
-    def _result(self, p: Parse, text: str, reply: Reply, events: list[dict] | None = None) -> dict:
+    def _result(self, p: Parse, text: str, reply: Reply, events: list[dict] | None = None, *,
+                filtered: list[str] | None = None) -> dict:
         events = events or []
         public_reply = {"text": reply.text, "say": reply.say, "tone": reply.tone}
         if reply.navigate is not None:
@@ -430,6 +447,7 @@ class Shop:
             "ok": reply.status != "failed", "intent": p.intent, "confidence": p.confidence, "heard": text,
             "status": reply.status, "reply": public_reply,
             "actions": reply.actions, "link": reply.link, "highlight": reply.highlight, "card": reply.card,
+            "filtered": filtered or [],
             "events": events if self.khata_unlocked else _locked_events(events),
             "state": self.state(),
         }
@@ -521,13 +539,15 @@ class Shop:
                 if item.name.casefold() == draft["name"].casefold():
                     return self._confirm_price(item, p.amount, draft=draft)
                 return None
-            if p.intent != "unknown":
+            if p.intent not in {"unknown", "confirm", "empty"}:
                 return None
-            price = _spoken_price(p.heard)
-            if price is None:
-                return Reply(f"{draft['name']} ka daam rupaye mein boliye.",
-                             f"{draft['name_hi']} का दाम रुपये में बोलिए।", "ask", status="asked")
-            item = ItemReq(None, draft["name"], draft["name_hi"], unit=draft.get("price_unit") or draft.get("unit"),
+            quote = parse_price_answer(p.heard)
+            if quote is None:
+                return Reply(pending["prompt"], f"{draft['name_hi']} का दाम रुपये में बोलिए।",
+                             "ask", status="asked")
+            price, unit, factor = quote
+            item = ItemReq(None, draft["name"], draft["name_hi"],
+                           unit=unit or draft.get("price_unit") or draft.get("unit"), factor=factor,
                            catalog=draft.get("catalog"))
             return self._confirm_price(item, price, draft=draft)
         return None
@@ -941,8 +961,18 @@ class Shop:
         text = f"{item.name} ka daam {money(price)} ek {unit_en} rakhun?"
         say = f"{action['name_hi']} का दाम {money_say(price)} एक {unit_hi} रखूँ?"
         if draft:
-            text += " Saamaan bill mein bhi jodun?"
-            say += " सामान बिल में भी जोड़ूँ?"
+            quoted_product = {"pack_size": None, "pack_unit": None,
+                              **(product or (catalog if unit == "packet" else {})),
+                              "unit": unit, "price_paise": price}
+            req = ItemReq(item.product_id, draft["name"], draft["name_hi"], draft.get("value"),
+                          draft.get("unit"), draft.get("factor") or 1.0)
+            qty = self._qty_for(req, quoted_product)
+            if not 0 < qty <= MAX_QTY:
+                return Reply("Bill mein kitna saamaan jodun?", "बिल में कितना सामान जोड़ूँ?", "ask", status="asked")
+            total = line_amount(qty, price)
+            text = f"{item.name} {money(price)} ek {unit_en}, {qty_label(qty, unit)} = {money(total)} bill mein jodun?"
+            say = (f"{action['name_hi']} {money_say(price)} एक {unit_hi}। {qty_say(qty, unit)}, "
+                   f"{money_say(total)} बिल में जोड़ूँ?")
         return self.confirm(action, text, say)
 
     def _apply_price(self, action: dict) -> Reply:
