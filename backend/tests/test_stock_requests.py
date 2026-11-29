@@ -198,6 +198,7 @@ def test_request_validation_and_demo_seed(db):
     ("Seema ko gluten-free aata aate hi batana", "requests.add", {"customer": "Seema"}),
     ("सीमा को ग्लूटेन-फ्री आटा आते ही बताना", "requests.add", {"customer_raw": "सीमा"}),
     ("customers ke liye kya mangwana hai", "requests.list", {}),
+    ("ग्राहकों के लिए क्या मँगवाना है", "requests.list", {}),
 ])
 def test_voice_detection(line, intent, extra):
     matcher = Matcher([], [])

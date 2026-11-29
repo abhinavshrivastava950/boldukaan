@@ -136,7 +136,7 @@ def seed_requests(db, shop_id, at):
 
 NOTIFY_KEYS = keys("batana batao batayein inform notify बताना बताओ बताएँ")
 ARRIVING_KEYS = keys("aate aati aane aajaye aaye arrives arriving आते आती आने आए")
-CUSTOMER_KEYS = keys("customer customers grahak ग्राहक")
+CUSTOMER_KEYS = keys("customer customers grahak grahakon ग्राहक ग्राहकों")
 REQUEST_KEYS = keys("request requests रिक्वेस्ट")
 
 

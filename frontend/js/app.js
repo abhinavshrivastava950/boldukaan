@@ -17,9 +17,8 @@ import { mountSharedCommand } from './voice/share.js';
 import { mountReplySheet } from './voice/reply-sheet.js';
 import './features/index.js';
 
-// Example phrases, sent exactly as a shopkeeper would say them.
+// Additional Counter examples beside its primary voice hint.
 const EXAMPLES = [
-  'Ramesh ko 200 udhaar likho',
   'Sita ne 150 diye',
   'aaj galle mein 4200 hai',
 ];
