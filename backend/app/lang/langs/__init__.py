@@ -29,6 +29,16 @@ _SHARED_ROMAN = {"be", "she", "so", "go", "ace", "and", "are", "din", "aam", "aa
                  "taka", "ate", "ari", "dim", "lot", "ten", "bar", "bad", "date", "don", "sol", "nav"}
 _ACTIONS = {"de do", "hatao", "undo", "remind", "chuka diya", "aaj ki bikri", "khata mein likho"}
 _YES_NO = {"haan", "nahi"}
+_NAV_COMMANDS = {
+    "khata": "khata dikhao",
+    "stock": "stock dikhao",
+    "galla": "galla kholo",
+    "supplier": "supplier dikhao",
+    "upi": "UPI dikhao",
+    "online": "dukaan online",
+    "settings": "settings",
+    "home": "home",
+}
 
 
 def _key(word):
@@ -40,6 +50,43 @@ def _spellings(word):
     yield tuple(_key(part) for part in word.split())
     if not word.isascii():
         yield tuple(_key(part) for part in romanize(word).split())
+
+
+def _navigation_keys(variants):
+    return {key for spelling in variants.split("|") for key in _spellings(spelling)}
+
+
+def _navigation_vocabulary(pack):
+    verbs = _navigation_keys(pack.NAVIGATION["show"] + "|" + pack.NAVIGATION["open"])
+    shared_verbs = _navigation_keys("show|open|dikhao|kholo")
+    result = defaultdict(set)
+    for view, command in _NAV_COMMANDS.items():
+        names = _navigation_keys(pack.NAVIGATION[view])
+        shared_names = _navigation_keys(f"{view}|{command}" if view == "online" else view)
+        for name in names:
+            result[name].add(command)
+        for screen_names, actions in ((names, verbs | shared_verbs), (shared_names, verbs)):
+            for screen in screen_names:
+                for action in actions:
+                    result[screen + action].add(command)
+                    result[action + screen].add(command)
+    return result
+
+
+_NAVIGATION = {code: _navigation_vocabulary(pack) for code, pack in PACKS.items()}
+
+
+def rewrite_navigation(text: str, language: str | None = None) -> str | None:
+    """Normalize a whole screen command, if it matches a regional vocabulary."""
+    # Match only the complete command. A customer name, amount or extra
+    # instruction belongs to the regular parser, even beside a screen name.
+    words = normalize("NFC", text).strip(" \t\r\n,.!?।॥").split()
+    key = tuple(_key(word) for word in words)
+    hint = (language or "").replace("_", "-").split("-")[0].lower()
+    if hint in _NAVIGATION and len(hinted := _NAVIGATION[hint].get(key, ())) == 1:
+        return next(iter(hinted))
+    candidates = set().union(*(table.get(key, ()) for table in _NAVIGATION.values()))
+    return candidates.pop() if len(candidates) == 1 else None
 
 
 def _vocabulary(pack):

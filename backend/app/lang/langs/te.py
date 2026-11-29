@@ -37,6 +37,19 @@ WORDS = {
     "undo": "రద్దు చేయండి|raddu cheyandi", "haan": "అవును|avunu", "nahi": "కాదు|వద్దు|kaadu|vaddu", "aur": "మరియు|mariyu",
 }
 
+NAVIGATION = {
+    "show": "చూపించండి|చూపండి|choopinchandi|chupinchandi|choopandi",
+    "open": "తెరవండి|teravandi|theravandi",
+    "home": "వెనక్కి వెళ్లండి|వెనక్కి వెళ్ళండి|ముఖ్య పేజీ|venakki vellandi|mukhya peji",
+    "khata": "ఖాతా|లెక్కల పుస్తకం|khaata|lekkala pustakam",
+    "stock": "స్టాక్|నిల్వలు|staak|nilvalu",
+    "galla": "గల్లా|నగదు పెట్టె|gallaa|nagadu pette",
+    "supplier": "సరఫరాదారు|సప్లయర్|sarapharadaaru|sarafaradaaru|saplayar",
+    "upi": "యూపీఐ|యుపిఐ|yupiai",
+    "online": "ఆన్‌లైన్|ఆన్లైన్|aanlain",
+    "settings": "సెట్టింగ్స్|అమరికలు|amarikalu",
+}
+
 PRODUCTS = {
     "Chawal": "బియ్యం|biyyam", "Cheeni": "చక్కెర|chakkera|పంచదార|panchadaara",
     "Doodh": "పాలు|paalu", "Namak": "ఉప్పు|uppu", "Ande": "గుడ్డు|గుడ్లు|guddu|gudlu",

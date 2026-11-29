@@ -36,6 +36,19 @@ WORDS = {
     "aur": "ಮತ್ತು|mattu",
 }
 
+NAVIGATION = {
+    "show": "ತೋರಿಸಿ|torisi|thorisi",
+    "open": "ತೆರೆಯಿರಿ|ತೆರೆಯಿ|tereyiri|tereyi",
+    "home": "ಹಿಂದೆ ಹೋಗಿ|ಮುಖ್ಯ ಪುಟ|ಮುಖಪುಟಕ್ಕೆ ಹೋಗಿ|hinde hogi|mukhaputakke hogi",
+    "khata": "ಖಾತೆ|ಖಾತಾಪುಸ್ತಕ|khaate|khate",
+    "stock": "ದಾಸ್ತಾನು|ಸ್ಟಾಕ್|dastaanu|staak",
+    "galla": "ಗಲ್ಲಾ|ನಗದು ಪೆಟ್ಟಿಗೆ|gallaa|nagadu pettige",
+    "supplier": "ಪೂರೈಕೆದಾರ|ಸಪ್ಲೈಯರ್|pooraikedara|saplaiyar",
+    "upi": "ಯುಪಿಐ|ಯುಪಿಐ ಪುಟ|yupi ai",
+    "online": "ಆನ್‌ಲೈನ್|aanlain",
+    "settings": "ಸೆಟ್ಟಿಂಗ್‌ಗಳು|ಸೆಟ್ಟಿಂಗ್ಸ್|settingsgalu",
+}
+
 PRODUCTS = {
     "Chawal": "ಅಕ್ಕಿ|akki", "Cheeni": "ಸಕ್ಕರೆ|sakkare", "Sarson Tel": "ಸಾಸಿವೆ ಎಣ್ಣೆ|saasive enne|ಎಣ್ಣೆ|enne",
     "Doodh": "ಹಾಲು|haalu|halu", "Namak": "ಉಪ್ಪು|uppu", "Ande": "ಮೊಟ್ಟೆ|motte|ಮೊಟ್ಟೆಗಳು|mottegalu",

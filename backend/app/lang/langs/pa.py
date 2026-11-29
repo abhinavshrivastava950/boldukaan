@@ -27,6 +27,19 @@ WORDS = {
     "haan": "ਹਾਂ|hanji|ਹਾਂਜੀ", "nahi": "ਨਹੀਂ|ਨਹੀ|nahi", "aur": "ਅਤੇ|ate",
 }
 
+NAVIGATION = {
+    "show": "ਦਿਖਾਓ|ਵਿਖਾਓ|dikhao|vikhao",
+    "open": "ਖੋਲ੍ਹੋ|ਖੋਲੋ|kholho|kholo",
+    "home": "ਪਿੱਛੇ ਜਾਓ|ਵਾਪਸ ਜਾਓ|ਮੁੱਖ ਸਫ਼ੇ ਤੇ ਜਾਓ|pichhe jao|wapas jao|mukh safe te jao",
+    "khata": "ਖਾਤਾ|ਖਾਤਾ ਬਹੀ|khaata|khata bahi",
+    "stock": "ਸਟਾਕ|ਭੰਡਾਰ|staak|bhandaar",
+    "galla": "ਗੱਲਾ|ਨਕਦੀ ਦਾ ਡੱਬਾ|gallaa|nakdi da dabba",
+    "supplier": "ਸਪਲਾਇਰ|ਸਪਲਾਇਰਾਂ|saplaair",
+    "upi": "ਯੂਪੀਆਈ|yupiai",
+    "online": "ਆਨਲਾਈਨ|aanlain",
+    "settings": "ਸੈਟਿੰਗਾਂ|ਸੈਟਿੰਗਜ਼|settingan|settingz",
+}
+
 PRODUCTS = {
     "Chawal": "ਚੌਲ|chaul|ਚਾਵਲ|chawal", "Cheeni": "ਖੰਡ|khand|ਚੀਨੀ|chini", "Doodh": "ਦੁੱਧ|dudh|duddh",
     "Namak": "ਲੂਣ|loon|ਨਮਕ|namak", "Ande": "ਅੰਡੇ|ande", "Sabun": "ਸਾਬਣ|saban",
