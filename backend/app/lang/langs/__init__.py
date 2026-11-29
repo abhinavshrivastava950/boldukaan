@@ -161,6 +161,8 @@ def _detect(text, matches, keys, hint):
 
 def rewrite(text: str, language: str | None = None) -> str:
     """Translate counter vocabulary into the core parser's shared tokens."""
+    if navigation := rewrite_navigation(text, language):
+        return navigation
     text = normalize("NFC", text)
     # Digits are handled independently of the language and of adjacent words.
     text = "".join(str(decimal(ch, ch)) for ch in text)
