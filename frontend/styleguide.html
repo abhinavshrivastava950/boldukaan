@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>BolDukaan · Design System &amp; Style Guide (Round 2b)</title>
+  <title>BolDukaan · Design System &amp; Style Guide (Round 3)</title>
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./css/shell.css">
   <link rel="stylesheet" href="./css/supplier.css">
@@ -23,10 +23,10 @@
     }
 
     .sg-h1 {
-      font-family: var(--font-display);
-      font-size: clamp(30px, 4.5vw, 46px);
-      font-weight: 400;
-      line-height: 1.05;
+      font-family: var(--font-sans);
+      font-size: clamp(2rem, 4.5vw, 2.75rem);
+      font-weight: 780;
+      line-height: 1.08;
       color: var(--brand);
     }
 
@@ -34,7 +34,7 @@
       margin-top: 8px;
       max-width: 64ch;
       color: var(--ink-2);
-      font-size: 16px;
+      font-size: 1.0625rem;
     }
 
     .sg-grid-2 {
@@ -56,13 +56,13 @@
     }
 
     .sg-section-title {
-      font-family: var(--font-display);
-      font-size: 22px;
-      font-weight: 400;
+      font-family: var(--font-sans);
+      font-size: 1.375rem;
+      font-weight: 740;
     }
 
     .sg-section-sub {
-      font-size: 13.5px;
+      font-size: 0.95rem;
       color: var(--ink-3);
     }
 
@@ -120,56 +120,7 @@
 
     .sg-more-preview .more-sheet {
       position: static;
-      width: min(260px, 100%);
-    }
-
-    .sg-halftone-strip {
-      position: relative;
-      height: 68px;
-      border: 1px solid var(--brand);
-      background: var(--paper);
-      overflow: hidden;
-      display: flex;
-      align-items: center;
-      padding-inline: 16px;
-    }
-
-    .sg-halftone-strip::before,
-    .sg-halftone-strip::after {
-      content: "";
-      position: absolute;
-      inset: 0 0 0 auto;
-      width: min(960px, 85%);
-      -webkit-mask-image: url("./patterns/halftone-band.svg");
-      mask-image: url("./patterns/halftone-band.svg");
-      -webkit-mask-size: auto 100%;
-      mask-size: auto 100%;
-      -webkit-mask-repeat: no-repeat;
-      mask-repeat: no-repeat;
-    }
-
-    .sg-halftone-strip::before {
-      background-color: var(--brand);
-      opacity: 0.78;
-      -webkit-mask-position: right center;
-      mask-position: right center;
-    }
-
-    .sg-halftone-strip::after {
-      background-color: var(--voice-bright);
-      opacity: 0.65;
-      mix-blend-mode: multiply;
-      -webkit-mask-position: calc(100% - 5px) 3px;
-      mask-position: calc(100% - 5px) 3px;
-    }
-
-    .sg-halftone-label {
-      position: relative;
-      z-index: 1;
-      padding: 3px 10px 3px 0;
-      background: var(--paper);
-      font-weight: 650;
-      font-size: 14px;
+      width: min(280px, 100%);
     }
 
     .sg-row {
@@ -192,8 +143,8 @@
       flex-direction: column;
       align-items: center;
       gap: 10px;
-      font-size: 13px;
-      color: var(--ink-3);
+      font-size: 0.9375rem;
+      color: var(--ink-2);
     }
 
     @media (max-width: 600px) {
@@ -214,7 +165,7 @@
         </svg>
         <div class="brand-text">
           <span class="wordmark"><span class="wordmark-bol">Bol</span>Dukaan</span>
-          <span class="shop-name">Style Guide · Lemon-Cream × Peacock × Lavender × Marigold</span>
+          <span class="shop-name">Style Guide · Round 3 · UPI-Familiar &amp; Accessible</span>
         </div>
       </div>
 
@@ -230,55 +181,57 @@
 
   <main class="sg-wrap">
     <section class="sg-hero">
-      <h1 class="sg-h1">BolDukaan · बही-खाता × Wispr Flow</h1>
+      <h1 class="sg-h1">BolDukaan · सरल बही-खाता × Wispr Flow</h1>
       <p class="sg-lead">
-        Lemon-cream rag paper (#FFFDEB), deep peacock green (#04473F) for brand ink and cash-memo totals,
-        electric lavender (#6C35EB / #EBD9FF) for every voice and Wispr Flow moment, hot marigold (#FF9F1C / #A34E00)
-        for dues and warmth, and two-colour risograph halftone overprints (no gradients).
+        Warm white surface (#FFFDF7), AAA near-black ink (#111315), deep peacock green (#04473F) as the single primary colour,
+        electric lavender (#5B26D6) strictly for voice and Wispr Flow, marigold (#F59E0B / #823A00) strictly for udhaar dues.
+        Zero halftone, 17px+ body text, 28px+ amounts, and 48px+ touch targets.
       </p>
     </section>
 
     <!-- 1. Colour Palette -->
     <section>
       <div class="sg-section-head">
-        <h2 class="sg-section-title">Spot Inks &amp; Paper</h2>
-        <span class="sg-section-sub">Flat ink palette — light paper default; dark only via toggle</span>
+        <h2 class="sg-section-title">Accessible Inks &amp; Warm White Surface</h2>
+        <span class="sg-section-sub">AAA contrast body text, warm light default, zero halftone or gradients</span>
       </div>
 
       <div class="sg-swatches">
-        <div class="sg-swatch"><div class="sg-swatch-chip" style="background: var(--paper)"></div><div class="sg-swatch-meta"><span class="sg-swatch-name">--paper</span><span class="sg-swatch-role">Lemon-cream ground</span></div></div>
-        <div class="sg-swatch"><div class="sg-swatch-chip" style="background: var(--brand)"></div><div class="sg-swatch-meta"><span class="sg-swatch-name">--brand</span><span class="sg-swatch-role">Peacock green: ink &amp; totals</span></div></div>
-        <div class="sg-swatch"><div class="sg-swatch-chip" style="background: var(--voice)"></div><div class="sg-swatch-meta"><span class="sg-swatch-name">--voice</span><span class="sg-swatch-role">Electric lavender: Flow &amp; mic</span></div></div>
-        <div class="sg-swatch"><div class="sg-swatch-chip" style="background: var(--voice-soft)"></div><div class="sg-swatch-meta"><span class="sg-swatch-name">--voice-soft</span><span class="sg-swatch-role">Lavender voice wash</span></div></div>
-        <div class="sg-swatch"><div class="sg-swatch-chip" style="background: var(--marigold)"></div><div class="sg-swatch-meta"><span class="sg-swatch-name">--marigold</span><span class="sg-swatch-role">Marigold: money due &amp; stamp</span></div></div>
+        <div class="sg-swatch"><div class="sg-swatch-chip" style="background: var(--paper)"></div><div class="sg-swatch-meta"><span class="sg-swatch-name">--paper</span><span class="sg-swatch-role">Warm white ground</span></div></div>
+        <div class="sg-swatch"><div class="sg-swatch-chip" style="background: var(--brand)"></div><div class="sg-swatch-meta"><span class="sg-swatch-name">--brand</span><span class="sg-swatch-role">Peacock green: primary</span></div></div>
+        <div class="sg-swatch"><div class="sg-swatch-chip" style="background: var(--voice)"></div><div class="sg-swatch-meta"><span class="sg-swatch-name">--voice</span><span class="sg-swatch-role">Lavender: voice &amp; Flow</span></div></div>
+        <div class="sg-swatch"><div class="sg-swatch-chip" style="background: var(--voice-soft)"></div><div class="sg-swatch-meta"><span class="sg-swatch-name">--voice-soft</span><span class="sg-swatch-role">Voice readback wash</span></div></div>
+        <div class="sg-swatch"><div class="sg-swatch-chip" style="background: var(--marigold)"></div><div class="sg-swatch-meta"><span class="sg-swatch-name">--marigold</span><span class="sg-swatch-role">Money owed (udhaar)</span></div></div>
         <div class="sg-swatch"><div class="sg-swatch-chip" style="background: var(--green)"></div><div class="sg-swatch-meta"><span class="sg-swatch-name">--green</span><span class="sg-swatch-role">Leaf green: jama &amp; PAID</span></div></div>
-        <div class="sg-swatch"><div class="sg-swatch-chip" style="background: var(--red)"></div><div class="sg-swatch-meta"><span class="sg-swatch-name">--red</span><span class="sg-swatch-role">Sindoor: errors &amp; undo only</span></div></div>
+        <div class="sg-swatch"><div class="sg-swatch-chip" style="background: var(--red)"></div><div class="sg-swatch-meta"><span class="sg-swatch-name">--red</span><span class="sg-swatch-role">Errors &amp; undo only</span></div></div>
       </div>
     </section>
 
-    <!-- 2. Two-Colour Risograph Halftone Overprint -->
+    <!-- 2. Three Example Phrases -->
     <section>
       <div class="sg-section-head">
-        <h2 class="sg-section-title">Two-Colour Risograph Overprint</h2>
-        <span class="sg-section-sub">Peacock green × Electric lavender multiply overprint (zero gradients)</span>
+        <h2 class="sg-section-title">Three Voice Phrases (48px+ Chips)</h2>
+        <span class="sg-section-sub">Wraps cleanly from 320px phones to 200% zoomed desktop</span>
       </div>
 
-      <div class="sg-halftone-strip">
-        <span class="sg-halftone-label">halftone-band.svg · Peacock green plate + offset lavender plate</span>
-      </div>
+      <ul class="chips">
+        <li><button type="button" class="chip">Ramesh 200 udhaar</button></li>
+        <li><button type="button" class="chip">Sita ne 150 diye</button></li>
+        <li><button type="button" class="chip">aaj galle mein 4,200 hai</button></li>
+      </ul>
     </section>
 
-    <!-- 3. Typography (Tiro Devanagari Hindi + Anek 10 Scripts) -->
+    <!-- 3. Typography (Anek 10 Scripts + Tiro for Big Rupee Totals) -->
     <section>
       <div class="sg-section-head">
-        <h2 class="sg-section-title">Typography · Tiro Devanagari Hindi + Anek (10 Scripts)</h2>
-        <span class="sg-section-sub">Editorial serif display + variable weight/width Indian sans (zero monospace in UI)</span>
+        <h2 class="sg-section-title">Typography · Anek (10 Scripts, 17px+) + Tiro Rupee Amounts (28px+)</h2>
+        <span class="sg-section-sub">Anek primary UI + serif reserved for large amounts</span>
       </div>
 
       <div class="card">
         <div class="sg-type-row">
-          <span class="sg-type-label">Editorial Display (Tiro)</span>
-          <span class="num" style="font-family: var(--font-display); font-size: 46px; line-height: 1; color: var(--brand);">₹1,485 · गुप्ता जनरल स्टोर</span>
+          <span class="sg-type-label">Hero Amounts (Tiro, 28px+)</span>
+          <span class="num" style="font-family: var(--font-display); font-size: 44px; line-height: 1; color: var(--brand);">₹1,485 · ₹28</span>
         </div>
         <div class="sg-type-row">
           <span class="sg-type-label">Devanagari (hi / mr)</span>
@@ -309,16 +262,24 @@
     <div class="sg-grid-2">
       <div>
         <div class="sg-section-head">
-          <h2 class="sg-section-title">Printed Cash Memo</h2>
-          <span class="sg-section-sub">Serrated edges, .cash-memo-head masthead, [data-payment] stamps</span>
+          <h2 class="sg-section-title">Cash Memo Slip (Optional Bill Mode)</h2>
+          <span class="sg-section-sub">Clean receipt card, .cash-memo-head, [data-payment] status badges</span>
         </div>
 
         <section class="card bill">
           <header class="card-head cash-memo-head">
-            <span class="cash-memo-label">Cash memo · कैश मेमो</span>
-            <h3 class="cash-memo-shop">Gupta General Store</h3>
-            <span class="cash-memo-date">29 Nov 2026</span>
+            <div>
+              <p class="cash-memo-shop">Gupta General Store</p>
+              <h3 class="card-title cash-memo-label">Bill 1 · कैश मेमो</h3>
+              <time class="card-sub cash-memo-date">29 Nov 2026</time>
+            </div>
+            <span class="pill">3 items</span>
           </header>
+
+          <p class="cash-memo-closed">
+            <span class="cash-memo-closed-label">Bill closed · Ramesh Kumar</span>
+            <strong class="cash-memo-stamp" data-payment="paid">PAID</strong>
+          </p>
 
           <ol class="bill-items">
             <li class="bill-row">
@@ -351,7 +312,6 @@
           </ol>
 
           <footer class="bill-foot">
-            <span class="cash-memo-stamp" data-payment="paid">PAID</span>
             <div class="bill-total-row">
               <span class="bill-total-label">Total</span>
               <span class="bill-total num">₹177</span>
@@ -372,24 +332,24 @@
 
       <div>
         <div class="sg-section-head">
-          <h2 class="sg-section-title">Aaj Sentence &amp; Ruled Khata</h2>
-          <span class="sg-section-sub">Inline tally + marigold margin rule, zero avatars</span>
+          <h2 class="sg-section-title">Today&rsquo;s Hisaab &amp; Khata Dues</h2>
+          <span class="sg-section-sub">2&times;2 UPI-style summary + 28px+ amounts, zero avatars</span>
         </div>
 
-        <section class="today" style="margin-bottom: 18px;">
+        <section class="today home-hisaab" style="margin-bottom: 18px;">
           <header class="card-head">
-            <h3 class="card-title">Aaj <span class="card-title-en">Today</span></h3>
+            <h3 class="card-title">Aaj ka hisaab <span class="card-title-en">Today</span></h3>
             <span class="pill">5 bills</span>
           </header>
-          <dl class="tiles">
-            <div class="tile"><dt>Sales</dt><dd class="num">₹1,265</dd></div>
-            <div class="tile"><dt>Cash</dt><dd class="num">₹1,265</dd></div>
-            <div class="tile tile--red"><dt>Udhaar diya</dt><dd class="num">₹0</dd></div>
-            <div class="tile tile--green"><dt>Wapas aaya</dt><dd class="num">₹0</dd></div>
+          <dl class="tiles home-hisaab-metrics">
+            <div class="tile home-hisaab-metric"><dt>Sales</dt><dd class="num">₹1,265</dd></div>
+            <div class="tile home-hisaab-metric tile--green"><dt>UPI / Cash</dt><dd class="num">₹1,265</dd></div>
+            <div class="tile home-hisaab-metric tile--red"><dt>Udhaar diya</dt><dd class="num">₹450</dd></div>
+            <div class="tile home-hisaab-metric tile--green"><dt>Wapas aaya</dt><dd class="num">₹200</dd></div>
           </dl>
         </section>
 
-        <section class="card khata">
+        <section class="card khata home-dues">
           <header class="card-head">
             <div>
               <h3 class="card-title">Khata</h3>
@@ -427,35 +387,33 @@
       </div>
     </div>
 
-    <!-- 5. Lavender Voice & Mic Stamp + Supplier Audit Slip -->
+    <!-- 5. Voice / Wispr Flow Mic & Supplier Audit Card -->
     <div class="sg-grid-2">
       <section>
         <div class="sg-section-head">
-          <h2 class="sg-section-title">Lavender Voice &amp; Mic Riso Stamp</h2>
-          <span class="sg-section-sub">Electric lavender links every voice/Wispr Flow moment</span>
+          <h2 class="sg-section-title">Voice / Wispr Flow Mic &amp; Readback</h2>
+          <span class="sg-section-sub">Electric lavender strictly for voice &amp; Flow states</span>
         </div>
 
         <div class="sg-mic-stage">
           <div class="sg-mic-slot">
             <button type="button" class="mic" id="demo-mic" aria-pressed="false" aria-label="Toggle demo mic">
-              <span class="mic-halo" aria-hidden="true"></span>
               <span class="mic-ring" aria-hidden="true"></span>
               <span class="mic-ring mic-ring--late" aria-hidden="true"></span>
               <svg class="mic-glyph mic-glyph--mic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11.5" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg>
               <svg class="mic-glyph mic-glyph--stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2.6"/></svg>
             </button>
-            <span>Idle (peacock cap)</span>
+            <span>Idle (peacock primary)</span>
           </div>
 
           <div class="sg-mic-slot">
             <button type="button" class="mic" aria-pressed="true" aria-label="Listening demo">
-              <span class="mic-halo" aria-hidden="true"></span>
               <span class="mic-ring" aria-hidden="true"></span>
               <span class="mic-ring mic-ring--late" aria-hidden="true"></span>
               <svg class="mic-glyph mic-glyph--mic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11.5" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg>
               <svg class="mic-glyph mic-glyph--stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2.6"/></svg>
             </button>
-            <span>Listening (lavender riso ring)</span>
+            <span>Listening (lavender voice ring)</span>
           </div>
         </div>
 

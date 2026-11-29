@@ -1,64 +1,63 @@
-# BolDukaan Design System (Round 2b) — Wispr Flow × Indian Kirana Print Craft
+# BolDukaan Design System (Round 3) — Familiar, Accessible, Easy UPI-Craft
 
-**Direction:** A printed kirana counter on pale lemon-cream paper that connects visually to **Wispr Flow** without losing its Indian shopkeeper soul. Deep peacock green carries the shop ink and cash-memo totals, electric lavender marks every voice and Flow moment, hot marigold highlights money due and warmth, and a two-colour risograph halftone overprint anchors the header and listening mic.
-
----
-
-## 1. Concept & Identity
-
-- **Swappability test (*impeccable*):** Swap out the logo and name, and the screen still reads immediately as an Indian kirana counter built for voice: the peacock-and-lavender risograph halftone fascia band, the serrated cash-memo bill slip with its `Cash memo · कैश मेमो` masthead and `PAID` / `UDHAAR` rubber stamps, and the marigold-margined *bahi-khata* ledger in dual script.
-- **Light paper is the default:** Pale lemon-cream paper (`#FFFDEB`) and white-ivory memo stock (`#FFFFFF`) are always the default (no automatic OS dark-mode switch). Explicit dark mode (`[data-theme="dark"]`) is reserved for an intentional Settings toggle.
-- **Zero AI-slop tells:** Flat inks with zero CSS gradients, zero monospace UI labels (only `<kbd>`), zero uppercase tracked headers, zero 4-tile KPI grids, zero pill chips on numbers or example phrases, zero initials-in-a-box avatars, zero coloured stripes on cards, zero glowing orbs, zero arrows on buttons, zero full-page dot wallpaper.
+**Direction:** Designed for a busy kirana owner on a phone in a bright shop — familiar like PhonePe / GPay, effortless with voice and UPI, and readable without squinting. Warm white paper surface (`#FFFDF7`), AAA near-black ink (`#111315`), deep peacock green (`#04473F`) as the single primary colour, electric lavender (`#5B26D6`) strictly for voice / Wispr Flow, and marigold (`#F59E0B` / `#823A00`) strictly for money owed. **Zero halftone, zero risograph patterns, zero gradients.**
 
 ---
 
-## 2. Colour Tokens (WCAG AA Checked)
+## 1. Wave 3 Principles (Familiar · Accessible · Easy)
 
-| Token | Light (Default) | Dark (`[data-theme="dark"]`) | Purpose |
+- **Familiar like their UPI app:** Clean warm-white paper, crisp `1.5px`-bordered white cards, one strong peacock-green primary colour, oversized rupee amounts (`>= 28px`), simple contact-style lists without avatars, bottom tabs on phones (`Counter`, `Khata`, `Stock`, `Galla` + `More`), and one clear round primary mic button (`Bolo`).
+- **Accessible:**
+  - Body text **`>= 17px`** (`1.0625rem`, line-height `1.5`), readable secondary captions (`>= 15px`), large touch targets (**`>= 48px`** across buttons, nav tabs, composer, chips, khata rows, drawer toggles, selects, and `<summary>` headers).
+  - Hero and ledger amounts **`>= 28px`** (`1.75rem`+ on `.today`/`.home-hisaab` tiles, `.khata-total-value`, `.khata-amount`, `#bill-total`, `.ledger-sum-value`, `.galla-detail summary .num`, `.upi-entries li > .num`, `.supplier-costs strong`).
+  - **WCAG AAA body text contrast** (`>= 7:1`) across light paper tokens; AA+ everywhere else.
+  - Visible **`3px solid var(--focus)`** keyboard focus ring, no state encoded by colour alone (explicit Hindi/English labels + badges/borders), `prefers-reduced-motion` honoured.
+  - **200% zoom & 320px–430px safe:** Zero horizontal overflow (`scrollWidth <= innerWidth`), `.voice-intro` stacks cleanly on narrow viewports, example chips wrap cleanly, and on short 200%-zoomed desktop viewports (`max-height: 620px`) the mobile bottom voice dock unfixes automatically so content remains unobstructed.
+- **Easy home:** Home shows at most **voice/mic (`Bolo`), today's hisaab (`Sales`, `Cash`, `UPI`/`Wapas aaya`, `Udhaar`), and khata dues**, with **3 example phrases** and **no charts on home** (`.sales-chart` hidden inside `#counter-view` / `.simple-home`, visible on Galla). Bills (`#bill`), Activity, Suppliers, Online, and Settings stay one tap away under tabs / More.
+
+---
+
+## 2. Colour Tokens (Light Default, AAA Contrast)
+
+| Token | Light (Default) | Dark (`[data-theme="dark"]`) | Contrast & Role |
 |---|---|---|---|
-| `--paper` | `#FFFDEB` | `#0F1917` | Pale lemon-cream rag paper (Flow nod) |
-| `--paper-2` | `#F4F0D0` | `#172623` | Ledger fold / inactive tab wash |
-| `--card` | `#FFFEF7` | `#13201E` | Ledger sheet paper |
-| `--memo` | `#FFFFFF` | `#162421` | Cash-memo receipt paper |
-| `--ink` | `#17181A` | `#FFFDEB` | Near-black carbon ink (> 16:1 on paper) |
-| `--ink-2` | `#3A3D42` | `#D2D8D3` | Secondary copy (> 10:1) |
-| `--ink-3` | `#595E66` | `#9BA59F` | Captions, rates, inline counts (≥ 6.1:1 AA) |
-| `--brand` | `#04473F` | `#39B9A6` | **Deep peacock / neem green:** header halftone plate 1, wordmark, giant bill total, primary buttons, active nav mark (> 10:1 AA) |
-| `--voice` / `--voice-bright` / `--voice-soft` | `#6C35EB` / `#8E5CFF` / `#EBD9FF` | `#A984FF` / `#BFA3FF` / `#2A1D4D` | **Electric lavender:** every voice / Wispr Flow moment (listening mic cap & riso ring, `Suna` heard bar, live transcript, Ctrl+Space voice bubble, Flow intro card) |
-| `--marigold` / `--marigold-ink` | `#FF9F1C` / `#A34E00` | `#FF9F1C` / `#FFB54C` | **Hot marigold-saffron:** money due, khata vertical rule, low stock, `UDHAAR` cash-memo stamp (`#A34E00` text achieves > 5.7:1 AA on `#FFFDEB`) |
-| `--green` | `#147041` | `#45C682` | **Leaf green:** money coming in (`Wapas aaya`, `Jama`, `PAID` stamp, WhatsApp link) |
-| `--red` | `#B42818` | `#EB6552` | **Sindoor red:** errors and undo (`error` tone, `Reset demo`, reversals) only |
+| `--paper` | `#FFFDF7` | `#0F1917` | Warm white shop ground |
+| `--paper-2` | `#F4F1DF` | `#172623` | Subtle table header / active wash |
+| `--card` / `--memo` | `#FFFFFF` | `#13201E` | Clean card & cash-memo receipt surface |
+| `--ink` | `#111315` | `#FFFDF7` | Primary near-black ink (> 18:1 AAA on paper/card) |
+| `--ink-2` | `#2A2F35` | `#E4E8E5` | Secondary text & labels (> 12.5:1 AAA) |
+| `--ink-3` | `#434952` | `#BCC4BF` | Hindi/English hints & dates (> 8.5:1 AAA) |
+| `--brand` | `#04473F` | `#48CBB8` | **Single primary colour (deep peacock green):** primary buttons, mic idle cap, active nav tab, big received totals (> 10:1 AAA) |
+| `--voice` / `--voice-soft` | `#5B26D6` / `#EFE6FF` | `#B595FF` / `#2A1D4D` | **Electric lavender (voice / Wispr Flow only):** mic listening state, `Suna` heard bar, live transcript, Flow onboarding banner, voice bubble (> 7.3:1 AAA) |
+| `--marigold` / `--marigold-ink` | `#F59E0B` / `#823A00` | `#FFB54C` / `#FFC466` | **Marigold (money owed only):** udhaar dues, khata amounts, low-stock warning, `UDHAAR` stamp (`#823A00` > 7.4:1 AAA) |
+| `--green` / `--green-soft` | `#0E5E35` / `#E3F3EA` | `#5AD896` / `#133322` | **Leaf green:** money collected / `PAID` stamp (> 7.8:1 AAA) |
+| `--red` / `--red-soft` | `#9E1F12` / `#FCEBE8` | `#FF7B6B` / `#3B1C18` | **Sindoor red:** errors and undo only (> 8.0:1 AAA) |
 
 ---
 
-## 3. Typography (Indian Editorial Serif + Anek, Offline OFL)
+## 3. Typography (Anek Primary + Tiro for Big Amounts, Offline OFL)
 
-- **Editorial Display (`--font-display`):** **Tiro Devanagari Hindi** (OFL) — echoes Wispr Flow's editorial serif for the wordmark, card titles, and the giant `₹` Bill Total while supporting Devanagari natively.
-- **UI & 10-Script Body (`--font-sans`):** **Anek** variable (`wght 100..800`, `wdth 75%..125%`, Ek Type, Mumbai, OFL), vendored offline in `frontend/fonts/` across Latin, Devanagari, Bangla, Gujarati, Gurmukhi, Kannada, Malayalam, Odia, Tamil, and Telugu.
+- **Primary UI (`--font-sans`):** **Anek** variable (`wght 100..800`, `wdth 75%..125%`, Ek Type, Mumbai, OFL) across Latin, Devanagari, Bangla, Gujarati, Gurmukhi, Kannada, Malayalam, Odia, Tamil, and Telugu. Base size **`17px` (`1.0625rem`)**.
+- **Large Rupee Amounts (`--font-display`):** **Tiro Devanagari Hindi** (OFL) reserved strictly for hero rupee totals (`>= 28px`) where its numeral and `₹` forms read cleanly at a glance.
 - **Monospace:** Used **only** on `<kbd>`.
 
 ---
 
-## 4. Two-Colour Risograph Halftone System (Purpose-Gate, Zero Gradients)
+## 4. Coordinated Markup & View Contracts
 
-1. **Shop Fascia Header Band (`halftone-band.svg` on `.topbar::before` + `.topbar::after`):** Two flat ink plates — deep peacock green (`#04473F`) and offset electric lavender (`#8E5CFF`, shifted `5px, 3px` with `mix-blend-mode: multiply`) — ramping smoothly from sparse pinpoints into dense cinema-poster dots across the header. Purpose: gives every screen an unmistakable Indian risograph print-poster signature and introduces the peacock × lavender visual pairing without gradients or page wallpaper.
-2. **Listening Mic Rubber-Stamp Ring (`halftone-stamp.svg` on `.mic-halo::before` + `.mic-halo::after`):** Quiet (`0.28`) at rest; expands to `0.95` two-colour lavender × peacock overprint when `aria-pressed="true"`. Purpose: replaces blurred glow with a tactile riso print ring when listening.
-3. **Printed Cash-Memo Teeth & Stamps (`conic-gradient` serrated edges on `.bill::before`/`.bill::after`, `perforation.svg` tear line, `.cash-memo-head`, `.cash-memo-stamp`):** Physically frames the live bill as a paper cash-memo slip using `.cash-memo-head` (`.cash-memo-label`, `.cash-memo-shop`, `.cash-memo-date`) and `.cash-memo-stamp` with halftone rubber-stamp impressions keyed on `[data-payment="paid"]` (leaf green), `[data-payment="udhaar"]` (marigold), and `[data-payment="split"]` (peacock brand) when a bill closes.
-
----
-
-## 5. Views, Feature CSS & Mobile Navigation Contract
-
-- **All views restyled:** `styles.css`, `css/shell.css`, `css/supplier.css`, `css/galla.css`, `css/online.css`, `css/stock.css`, `css/requests.css`, `css/score.css`, `css/upi.css`, `styleguide.html`, plus `#voice-root` / `.voice-bubble` overrides.
-- **Phone `'More'` sheet (`css/shell.css`):** Keep the `< 1024px` bottom tab bar to primary tabs (`Counter`, `Khata`, `Stock`, `Galla`/`Requests` + `More`), opening `.view-more-sheet` / `.more-sheet` anchored directly above `--view-nav-h` with 46px `.view-tab` / `.more-sheet-item` rows for `Suppliers`, `Online`, and `Settings` (supports both `[hidden]` and `[popover]`).
-- **Cash-memo hooks (`styles.css`):** `.cash-memo-head` (with `.cash-memo-label`, `.cash-memo-shop`, `.cash-memo-date`) for the printed header inside `#bill`, and `.cash-memo-stamp[data-payment="paid"|"udhaar"|"split"]` inside `.bill-foot` (rendered when a bill closes; `:empty` stays hidden).
+- **Simple home (`styles.css`, `css/shell.css`):**
+  - `#counter-view.simple-home`, `.home-voice`, `.home-ledger`
+  - `#today.home-hisaab` with `.home-hisaab-metrics` / `.home-hisaab-metric` (plus `.today .tiles` / `.tile`) in a responsive 2-column UPI grid (`1fr` below `350px`), hiding `.sales-chart` on home.
+  - `#khata.home-dues` with `.khata-list` / `.khata-row` / `.khata-amount` (`28px`, clean 2-line grid without avatars).
+- **Cash-memo hooks (`styles.css`):** `#bill`, `.cash-memo-head` (`.cash-memo-shop`, `.cash-memo-label`, `.cash-memo-date`), `.cash-memo-closed` (`.cash-memo-closed-label`), and `.cash-memo-stamp[data-payment="paid"|"udhaar"|"split"]`.
+- **Phone `'More'` navigation (`css/shell.css`):** `<nav class="view-nav">` 5-tab bar (`Counter`, `Khata`, `Stock`, `Galla`, `More`) opening `<dialog class="drawer view-more">` / `.view-more-sheet` / `.more-sheet` (`50px+` `.view-tab` / `.more-sheet-item` rows for `Bills`, `Suppliers`, `Online`, `Settings`).
+- **All secondary views restyled:** `styles.css`, `css/shell.css`, `css/galla.css`, `css/stock.css`, `css/upi.css`, `css/online.css`, `css/requests.css`, `css/score.css`, `css/supplier.css`, `css/importer.css`, `styleguide.html`.
 
 ---
 
-## 6. Asset Sources & Licences
+## 5. Offline Font Licences
 
 | Asset | Source | Licence |
 |---|---|---|
 | `anek-*-wdth-normal.woff2` (10 scripts) | `@fontsource-variable/anek-*` (Ek Type) | SIL OFL 1.1 (`frontend/fonts/anek-*.OFL.txt`) |
 | `tiro-devanagari-hindi-*.woff2` | `@fontsource/tiro-devanagari-hindi` (Tiro Typeworks) | SIL OFL 1.1 (`frontend/fonts/tiro-devanagari-hindi.OFL.txt`) |
-| `halftone-band.svg`, `halftone-stamp.svg`, `perforation.svg` | Original BolDukaan SVG patterns | MIT (repo `LICENSE`) |

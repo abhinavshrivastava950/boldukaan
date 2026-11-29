@@ -1,8 +1,10 @@
-/* Customer Requests — Quiet Shop Notebook List */
+/* Customer Requests — Clean Shop Notebook List (Round 3) */
 
 .requests-view {
   display: grid;
-  gap: 0.75rem;
+  gap: 14px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .request-list {
@@ -16,8 +18,9 @@
   flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: 0.5rem;
-  padding-block: 0.65rem;
+  gap: 10px;
+  padding-block: 12px;
+  font-size: 1.0625rem;
 }
 
 .request-row + .request-row {
@@ -26,5 +29,6 @@
 
 .request-details {
   display: block;
+  font-size: 0.95rem;
   color: var(--ink-2);
 }

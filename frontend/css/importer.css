@@ -1,20 +1,25 @@
+/* Importer (Paste/Photo Khata & Stock Import) — Accessible UPI Form (Round 3) */
+
 .importer,
 .importer-fields {
   display: grid;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
+  max-width: 100%;
 }
 
 .importer-fields {
   border: 0;
   padding: 0;
   margin: 0;
-  justify-items: start;
+  justify-items: stretch;
 }
 
 .importer label {
   display: grid;
-  gap: 4px;
+  gap: 6px;
+  font-size: 1.0625rem;
+  font-weight: 600;
 }
 
 .importer textarea,
@@ -23,12 +28,14 @@
   display: block;
   width: 100%;
   min-width: 0;
-  padding: 6px;
-  border: 1px solid var(--line-2);
-  border-radius: 8px;
+  min-height: 48px;
+  padding: 10px 12px;
+  border: 1.5px solid var(--line-2);
+  border-radius: var(--radius);
   background: var(--card);
   color: var(--ink);
   font: inherit;
+  font-size: 1.0625rem;
 }
 
 .importer label:has(textarea) {
@@ -39,21 +46,23 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 
 .importer-photo {
   min-width: 0;
+  max-width: 100%;
 }
 
 .importer-table {
   table-layout: fixed;
   width: 100%;
+  font-size: 1.0625rem;
 }
 
 .importer-table td,
 .importer-table th {
-  padding-inline: 4px;
+  padding: 10px 6px;
 }
 
 .importer-table th:last-child {

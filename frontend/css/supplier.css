@@ -1,32 +1,33 @@
-/* Supplier Discrepancies & Resolution — Printed Audit Slip */
+/* Supplier Discrepancies & Resolution — Accessible UPI Audit Card (Round 3) */
 
 .supplier-view,
 .supplier-review,
 .supplier-home {
   min-width: 0;
+  max-width: 100%;
   overflow-wrap: anywhere;
 }
 
 .supplier-review {
-  background: var(--memo);
-  border: 1px solid var(--line-2);
-  border-radius: 2px;
-  box-shadow: none;
+  background: var(--card);
+  border: 1.5px solid var(--line-2);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
 }
 
 .supplier-review .card-sub,
 .supplier-history .card-sub {
-  margin-block: 3px;
+  margin-block: 4px;
 }
 
-/* Ruled 3-column comparison strip (not 3 boxed KPI tiles) */
+/* Comparison strip with >= 28px counts, responsive without 320px collision */
 .supplier-counts {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px 14px;
-  margin-bottom: 12px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--line);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr));
+  gap: 10px 14px;
+  margin-bottom: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1.5px solid var(--line);
 }
 
 .supplier-counts[data-single="true"] {
@@ -35,24 +36,25 @@
 
 .supplier-counts .tile {
   display: block;
-  padding: 0;
-  border: 0;
-  background: transparent;
-}
-
-.supplier-counts .tile + .tile::before {
-  display: none;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
 }
 
 .supplier-counts .tile dt {
-  font-size: 12.5px;
-  color: var(--ink-3);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--ink-2);
 }
 
 .supplier-counts .tile dd {
   margin-top: 2px;
-  font-size: 20px;
-  font-weight: 720;
+  font-family: var(--font-display);
+  font-size: clamp(1.75rem, 4vw, 2rem);
+  font-weight: 400;
+  line-height: 1.1;
+  color: var(--ink);
 }
 
 .supplier-counts .tile dt,
@@ -60,79 +62,93 @@
   white-space: normal;
 }
 
+.supplier-counts .supplier-pending-tile {
+  border-color: var(--marigold);
+  background: var(--marigold-soft);
+}
+
 .supplier-pending-tile dt,
 .supplier-pending-tile dd,
 .supplier-home-overdue {
-  color: var(--amber);
+  color: var(--marigold-ink);
 }
 
-/* Crisp rubber-stamp status tags instead of rounded soft pills */
+/* Crisp status badges (icon/border + clear label) */
 .supplier-status {
-  padding: 1px 7px;
-  border: 1px solid currentColor;
-  border-radius: 3px;
-  font-size: 12px;
-  font-weight: 650;
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border: 1.5px solid currentColor;
+  border-radius: 6px;
+  font-size: 0.9rem;
+  font-weight: 700;
 }
 
 .supplier-status[data-tone="warn"] {
   color: var(--amber);
+  background: var(--amber-soft);
 }
 
 .supplier-status[data-tone="overdue"] {
   color: var(--red);
+  background: var(--red-soft);
 }
 
 .supplier-status[data-tone="ok"] {
   color: var(--green);
+  background: var(--green-soft);
 }
 
 .supplier-costs,
 .supplier-facts {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 20px;
+  gap: 10px 22px;
 }
 
 .supplier-costs {
-  margin-bottom: 12px;
-  padding-bottom: 12px;
+  margin-bottom: 14px;
+  padding-bottom: 14px;
   border-bottom: 1px solid var(--line);
 }
 
 .supplier-costs dt,
 .supplier-facts dt {
-  font-size: 0.84rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
   color: var(--ink-3);
 }
 
 .supplier-costs dd,
 .supplier-facts dd {
   margin-top: 2px;
-  font-size: 0.94rem;
+  font-size: 1.0625rem;
 }
 
 .supplier-costs strong {
-  font-size: 1.15rem;
+  font-family: var(--font-display);
+  font-size: 1.75rem;
+  font-weight: 400;
+  line-height: 1.1;
 }
 
 .supplier-groups,
 .supplier-issues {
   display: grid;
-  gap: 10px;
+  gap: 12px;
 }
 
 .supplier-group,
 .supplier-issues > li,
 .supplier-history {
-  border: 1px solid var(--line);
-  border-radius: 2px;
-  padding: 12px 14px;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius);
+  padding: 14px 16px;
   background: var(--card);
 }
 
 .supplier-group .supplier-issues {
-  margin-top: 10px;
+  margin-top: 12px;
 }
 
 .supplier-issues > li {
@@ -144,11 +160,11 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 8px;
 }
 
 .supplier-issue .supplier-facts:not(:empty) {
-  margin-top: 8px;
+  margin-top: 10px;
 }
 
 .supplier-history {
@@ -156,8 +172,12 @@
 }
 
 .supplier-history summary {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
   cursor: pointer;
-  font-weight: 600;
+  font-size: 1.0625rem;
+  font-weight: 650;
 }
 
 .supplier-history .supplier-issues {
@@ -165,12 +185,16 @@
 }
 
 .supplier-home-overdue {
-  margin-bottom: 10px;
-  font-weight: 600;
+  margin-bottom: 12px;
+  font-size: 1.0625rem;
+  font-weight: 650;
 }
 
 .supplier-actions {
-  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
 }
 
 .supplier-follow-up:disabled {
