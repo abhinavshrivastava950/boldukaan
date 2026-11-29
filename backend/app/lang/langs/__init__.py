@@ -6,6 +6,7 @@ from unicodedata import decimal, normalize
 
 from ..indic import romanize, script
 from ..lexicon import FUNCTION_KEYS, UNIT_KEYS
+from ..navigation import SCREENS
 from ..normalize import pkey
 from ..numbers import FRACTION_WORDS, SCALE_WORDS, UNIT_WORDS
 from . import bn, gu, kn, ml, mr, pa, ta, te
@@ -29,16 +30,6 @@ _SHARED_ROMAN = {"be", "she", "so", "go", "ace", "and", "are", "din", "aam", "aa
                  "taka", "ate", "ari", "dim", "lot", "ten", "bar", "bad", "date", "don", "sol", "nav"}
 _ACTIONS = {"de do", "hatao", "undo", "remind", "chuka diya", "aaj ki bikri", "khata mein likho"}
 _YES_NO = {"haan", "nahi"}
-_NAV_COMMANDS = {
-    "khata": "khata dikhao",
-    "stock": "stock dikhao",
-    "galla": "galla kholo",
-    "supplier": "supplier dikhao",
-    "upi": "UPI dikhao",
-    "online": "dukaan online",
-    "settings": "settings",
-    "home": "home",
-}
 
 
 def _key(word):
@@ -53,16 +44,17 @@ def _spellings(word):
 
 
 def _navigation_keys(variants):
-    return {key for spelling in variants.split("|") for key in _spellings(spelling)}
+    return {key for spelling in variants.split("|") if spelling for key in _spellings(spelling)}
 
 
 def _navigation_vocabulary(pack):
     verbs = _navigation_keys(pack.NAVIGATION["show"] + "|" + pack.NAVIGATION["open"])
-    shared_verbs = _navigation_keys("show|open|dikhao|kholo")
+    shared_verbs = _navigation_keys("show|open|dikhao|kholo|दिखाओ|खोलो")
     result = defaultdict(set)
-    for view, command in _NAV_COMMANDS.items():
-        names = _navigation_keys(pack.NAVIGATION[view])
-        shared_names = _navigation_keys(f"{view}|{command}" if view == "online" else view)
+    for view, (label, _, aliases) in SCREENS.items():
+        command = "dukaan online" if view == "online" else view
+        names = _navigation_keys(pack.NAVIGATION.get(view, ""))
+        shared_names = _navigation_keys(f"{view}|{label}|{aliases}")
         for name in names:
             result[name].add(command)
         for screen_names, actions in ((names, verbs | shared_verbs), (shared_names, verbs)):
