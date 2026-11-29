@@ -49,12 +49,53 @@ export function drawerLines(lines, ctx) {
   });
 }
 
+const ESTIMATE_LINES = [
+  ['counted', 'Gine hue nakad', 1],
+  ['opening', 'Shuru ki rakam', -1],
+  ['payouts', 'Galle se diye', 1],
+  ['cash_repayments', 'Nakad khata jama', -1],
+  ['upi_received', 'UPI se aaye', 1],
+  ['upi_repayments', 'UPI khata jama', -1],
+];
+
+function estimateEntry(key, entry, ctx) {
+  if (key === 'counted') return entry.id ? `Ginti #${entry.id}` : 'Abhi ki ginti';
+  if (entry.source === 'upi_inbox') return entry.reference || `UPI receipt #${entry.id}`;
+  if (entry.source === 'bill_payment') return entryLabel('cash_sales', entry, ctx);
+  if (key === 'upi_repayments' || entry.source === 'ledger') return `Khata jama · #${entry.id}`;
+  return entryLabel(key, entry, ctx);
+}
+
+export function estimateCard(estimate, ctx) {
+  if (!estimate) return null;
+  const { lines, total_paise: total, cash_paise: cash, upi_paise: upi } = estimate;
+  const missing = lines.opening.entries.length ? 'Galla giniye.' : 'Galle ki shuru ki rakam boliye.';
+  return h('section', { class: 'card galla-card' },
+    h('header', { class: 'card-head' }, h('h2', { class: 'card-title' }, 'Andaazi bikri'),
+      total == null ? null : h('strong', { class: 'num galla-estimate-total' }, moneyPaise(total))),
+    total == null ? h('p', { class: 'empty' }, missing) : null,
+    h('p', {}, `Nakad ${cash == null ? '—' : moneyPaise(cash)} · UPI ${moneyPaise(upi)}`),
+    ESTIMATE_LINES.map(([key, label, sign]) => {
+      const { entries, amount_paise: amount } = lines[key];
+      const change = amount == null || (key === 'opening' && !entries.length)
+        ? '—' : `${sign < 0 ? '−' : '+'}${moneyPaise(amount)}`;
+      return h('details', { class: 'galla-detail' },
+        h('summary', {}, h('span', {}, label), h('span', { class: 'num' }, change)),
+        entries.length ? dataTable(label, ['Entry', 'Samay', 'Rakam'], entries.map((entry) => [
+          estimateEntry(key, entry, ctx), timeOf(entry.created_at), moneyPaise(entry.amount_paise),
+        ])) : h('p', { class: 'empty' }, 'Koi entry nahi.'),
+      );
+    }),
+  );
+}
+
 function countLabel(difference) {
   if (difference === 0) return 'Galla mil gaya';
   return `${moneyPaise(Math.abs(difference))} ${difference < 0 ? 'kam' : 'zyada'}`;
 }
 
 export function drawerCard(drawer, ctx) {
+  if (drawer.show_estimate) return estimateCard(drawer.sales_estimate, ctx);
   const counting = drawer.counted_paise != null;
   const last = drawer.latest_count;
   return h('section', { class: 'card galla-card' },

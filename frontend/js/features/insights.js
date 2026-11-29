@@ -1,6 +1,6 @@
-import { registerCard, registerPanel, registerView } from '../registry.js';
+import { registerCard, registerView } from '../registry.js';
 import { formatQty, h } from '../ui.js';
-import { commandButton, dataTable, drawerCard, moneyPaise, timeOf } from './galla.js';
+import { commandButton, dataTable, drawerCard, estimateCard, moneyPaise, timeOf } from './galla.js';
 import { renderExpenses } from './expenses.js';
 
 const MODE = { cash: 'Nakad', upi: 'UPI', udhaar: 'Udhaar' };
@@ -13,8 +13,11 @@ function breakdown(title, rows) {
 
 registerCard('insights.day', (card, ctx) => {
   const rows = [
-    ...Object.entries(card.sales_paise).map(([mode, amount]) => [MODE[mode], amount]),
-    ['Kul bikri', card.total_sales_paise],
+    ...(card.bill_count ? [
+      ...Object.entries(card.sales_paise).map(([mode, amount]) => [`Bill · ${MODE[mode]}`, amount]),
+      ['Bill ki kul bikri', card.total_sales_paise],
+    ] : []),
+    ['Udhaar diya', card.udhaar_given_paise],
     ['Udhaar jama', card.collected_paise],
     ['Kharcha', card.expenses_paise],
   ];
@@ -23,6 +26,7 @@ registerCard('insights.day', (card, ctx) => {
       ['Kharcha ke baad andaazi munafa', card.net_profit_paise]);
   }
   return h('div', { class: 'galla-view' },
+    estimateCard(card.sales_estimate, ctx),
     h('section', { class: 'card galla-card' },
       h('header', { class: 'card-head' }, h('h2', { class: 'card-title' }, 'Din ka hisaab'),
         h('span', {}, `Aaj · ${timeOf(card.end)} tak`)),
@@ -44,7 +48,31 @@ registerCard('insights.day', (card, ctx) => {
       ),
     ),
     renderExpenses({ entries: card.expenses, total_paise: card.expenses_paise }),
-    drawerCard(card.drawer, ctx),
+    card.bill_count ? drawerCard(card.drawer, ctx) : null,
+  );
+});
+
+registerCard('insights.week', (card, ctx) => {
+  const dateLabel = new Intl.DateTimeFormat('hi-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
+  return h('section', { class: 'card galla-card' },
+    h('header', { class: 'card-head' }, h('h2', { class: 'card-title' }, 'पिछले 7 दिन · 7-day sales')),
+    card.closed_days ? h('p', {}, `${card.closed_days} din ki andaazi bikri `,
+      h('strong', { class: 'num' }, moneyPaise(card.estimated_total_paise))) : null,
+    card.days.map((day) => {
+      const estimate = day.sales_estimate;
+      const closed = estimate.total_paise != null;
+      const label = dateLabel.format(new Date(`${day.date}T00:00:00+05:30`));
+      const status = closed ? `Andaaza ${moneyPaise(estimate.total_paise)}`
+        : day.bill_count ? `Bill ${moneyPaise(day.billed_paise)}` : 'Galla baaki';
+      return h('details', { class: 'galla-detail' },
+        h('summary', {}, h('span', {}, label), h('span', { class: 'num' }, status)),
+        breakdown(label, [
+          ['Udhaar diya', day.udhaar_given_paise], ['Udhaar jama', day.collected_paise],
+          ...(day.bill_count && !closed ? [['Bill · Nakad', day.billed_cash_paise]] : []),
+        ]),
+        estimateCard(estimate, ctx),
+      );
+    }),
   );
 });
 
@@ -87,29 +115,12 @@ registerView({
     return h('div', { class: 'galla-view' },
       h('div', { class: 'galla-actions' },
         commandButton('Din ka hisaab', 'din ka hisaab', ctx),
+        commandButton('Pichhle 7 din', 'hafte ka hisaab', ctx),
         commandButton('Kisse paise lene hain?', 'kisse paise lene hain', ctx),
       ),
-      drawerCard(drawer, ctx),
+      estimateCard(drawer.sales_estimate, ctx),
+      state.today?.bills_count === 0 ? null : drawerCard(drawer, ctx),
       renderExpenses(state.features?.expenses),
-    );
-  },
-});
-
-registerPanel({
-  id: 'galla-balance',
-  slot: 'home',
-  order: 50,
-  render(state, ctx) {
-    const drawer = state.features?.galla;
-    if (!drawer) return null;
-    return h('section', { class: 'card galla-card', 'aria-labelledby': 'galla-balance-title' },
-      h('header', { class: 'card-head' },
-        h('h2', { class: 'card-title', id: 'galla-balance-title' }, 'Galle mein hona chahiye'),
-        h('strong', { class: 'num' }, moneyPaise(drawer.expected_paise)),
-      ),
-      h('div', { class: 'galla-actions' },
-        h('button', { type: 'button', class: 'btn', onclick: () => ctx.navigate('galla') }, 'Galla dekhein'),
-      ),
     );
   },
 });

@@ -22,6 +22,7 @@ galle mein 500 se shuru	galla.opening
 aaj ka galla 500	galla.opening
 galle se 200 doodh wale ko diye	galla.payout
 galle mein 900 hai, hisaab milao	galla.count
+aaj galle mein 4,200 hai	galla.count
 गल्ले में 900 रुपये हैं, हिसाब मिलाओ	galla.count
 
 # Stock
@@ -42,6 +43,8 @@ ready requests	requests.ready
 # Insights
 din ka hisaab	insights.day
 aaj ka poora hisaab	insights.day
+aaj ki bikri kitni hui	insights.sales
+hafte ka hisaab	insights.week
 kisse paise lene hain	insights.dues
 Ramesh ki aakhiri sale dikhao	insights.latest		Ramesh Kumar
 bill number 432 dikhao	insights.bill

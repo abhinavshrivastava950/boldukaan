@@ -2,10 +2,12 @@ from datetime import datetime, timedelta
 
 import pytest
 
+from app import features
 from app.db import Database, IST, iso
 from app.engine import Shop
 from app.features import expenses, galla, insights
 from app.lang.normalize import tokenize
+from app.services import credit
 
 
 NOW = datetime(2026, 11, 29, 19, tzinfo=IST)
@@ -100,6 +102,98 @@ def test_drawer_reconciliation_traces_and_undo(db):
     assert galla.reverse_cash(db, 1, opening, NOW)
     assert galla.register_cash(db, 1, NOW, "opening", 40000)
     assert galla.reverse_cash(db, 1, opening, NOW) is None
+
+
+def test_no_bill_close_traces_cash_and_upi_and_rolls_up_the_week(db, monkeypatch):
+    monkeypatch.setattr(features, "now", lambda: NOW)
+    shop = Shop(db, 2)
+    yesterday = NOW - timedelta(days=1)
+    galla.register_cash(db, 2, yesterday - timedelta(hours=1), "opening", 10000)
+    galla.register_cash(db, 2, yesterday, "count", 40000)
+
+    for phrase in ("galle mein 500 se shuru", "bijli 200 rupaye cash", "galle se 300 supplier ko diye",
+                   "Other ko 800 udhaar likho", "Other ne 100 rupaye nakad diye", "Other ne UPI se 200 rupaye diye"):
+        assert shop.handle(phrase)["status"] == "asked", phrase
+        assert shop.handle("haan")["status"] == "done", phrase
+    assert shop.handle("You received ₹1,700.00. UPI Ref: DEMO3001")["status"] == "done"
+    assert shop.handle("You received ₹300.00 from Other. UPI Ref: DEMO3002")["status"] == "asked"
+    assert shop.handle("haan")["status"] == "done"
+    assert shop.handle("You received ₹1,700.00. UPI Ref: DEMO3001")["status"] == "done"
+    db.run("""INSERT INTO upi_inbox (shop_id,amount_paise,reference,created_at)
+        VALUES (1,990000,'OTHER-SHOP',?)""", (iso(NOW),))
+
+    review = shop.handle("aaj galle mein 4,200 hai")
+    assert review["state"]["pending"]["kind"] == "confirm"
+    assert "andaazi bikri ₹5,800" in review["reply"]["text"]
+    assert review["state"]["features"]["galla"]["latest_count"] is None
+    saved = shop.handle("haan")["card"]
+    assert saved["type"] == "galla.count" and saved["show_estimate"]
+    estimate = saved["sales_estimate"]
+    assert estimate["estimated"]
+    assert (estimate["cash_paise"], estimate["upi_paise"], estimate["total_paise"]) == (410000, 170000, 580000)
+    lines = estimate["lines"]
+    assert {line: value["amount_paise"] for line, value in lines.items()} == {
+        "counted": 420000, "opening": 50000, "payouts": 50000,
+        "cash_repayments": 10000, "upi_received": 220000, "upi_repayments": 50000,
+    }
+    assert lines["counted"]["entries"][0]["id"] == saved["latest_count"]["id"]
+    assert {row["source"] for row in lines["payouts"]["entries"]} == {"expense", "drawer"}
+    assert {row["reference"] for row in lines["upi_received"]["entries"] if row["source"] == "upi_inbox"} == {
+        "DEMO3001", "DEMO3002",
+    }
+    assert all(row["customer_id"] == 2 for row in lines["upi_repayments"]["entries"])
+    today = shop.handle("aaj ki bikri kitni hui")
+    assert today["intent"] == "insights.sales"
+    assert "₹5,800" in today["reply"]["text"]
+    assert today["card"]["bill_count"] == 0 and today["card"]["sales_estimate"] == estimate
+    assert shop.handle("din ka hisaab")["card"]["sales_estimate"] == estimate
+
+    week = shop.handle("hafte ka hisaab")["card"]
+    assert week["type"] == "insights.week"
+    assert len(week["days"]) == 7 and week["closed_days"] == 2
+    assert week["estimated_total_paise"] == 610000
+    assert week["days"][-2]["sales_estimate"]["total_paise"] == 30000
+    assert week["days"][-1]["udhaar_given_paise"] == 80000
+    assert week["days"][-1]["collected_paise"] == 60000
+    assert week["days"][0]["sales_estimate"]["total_paise"] is None
+    assert shop.handle("galat ho gaya")["status"] == "done"
+    assert shop.handle("aaj ki bikri kitni hui")["card"]["sales_estimate"]["total_paise"] is None
+
+
+def test_no_bill_estimate_needs_an_opening_but_accepts_a_recorded_zero(db):
+    galla.register_cash(db, 1, NOW, "count", 420000)
+    assert galla.sales_estimate(db, 1, NOW)["total_paise"] is None
+    galla.register_cash(db, 1, NOW, "opening", 0)
+    # The earlier count retains its own snapshot. Count again after recording the float.
+    assert galla.sales_estimate(db, 1, NOW)["total_paise"] is None
+    galla.register_cash(db, 1, NOW, "count", 420000)
+    assert galla.sales_estimate(db, 1, NOW)["total_paise"] == 420000
+
+
+def test_weekly_estimate_uses_receipt_day_for_late_upi_khata_matches(db):
+    yesterday = NOW - timedelta(days=1)
+    db.run("""INSERT INTO upi_inbox (shop_id,amount_paise,reference,created_at)
+        VALUES (2,30000,'DEMO-LATE1',?)""", (iso(yesterday),))
+    shop = Shop(db, 2)
+    credit.record(shop.ctx, 2, "payment", 30000, "Demo jama", at=NOW, pay_mode="upi", ref="DEMO-LATE1")
+    days = insights.weekly_sales(db, 2, NOW)["days"]
+    receipt_day = days[-2]["sales_estimate"]
+    assert receipt_day["lines"]["upi_received"]["amount_paise"] == 30000
+    assert receipt_day["lines"]["upi_repayments"]["amount_paise"] == 30000
+    assert receipt_day["upi_paise"] == days[-1]["sales_estimate"]["upi_paise"] == 0
+    assert days[-1]["collected_paise"] == 30000
+
+
+def test_bill_matched_upi_receipt_contributes_only_once(db):
+    db.run("INSERT INTO bills VALUES (1,2,NULL,'closed',24000,NULL,?,NULL)", (iso(NOW),))
+    db.run("""INSERT INTO bill_payments (shop_id,bill_id,mode,amount_paise,ref)
+        VALUES (2,1,'upi',24000,'DEMO-BILL1')""")
+    inbox_id = db.run("""INSERT INTO upi_inbox (shop_id,amount_paise,reference,created_at)
+        VALUES (2,24000,'DEMO-BILL1',?)""", (iso(NOW),))
+    db.run("INSERT INTO upi_inbox_matches (shop_id,inbox_id,bill_id) VALUES (2,?,1)", (inbox_id,))
+    estimate = galla.sales_estimate(db, 2, NOW)
+    assert estimate["upi_paise"] == 24000
+    assert [row["id"] for row in estimate["lines"]["upi_received"]["entries"]] == [inbox_id]
 
 
 def test_daily_summary_and_void_bill_trace(db):

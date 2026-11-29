@@ -14,7 +14,7 @@ from ..lang.normalize import tokenize
 from ..lang.numbers import word_value
 from . import Feature
 from .expenses import expense_entries, has_phrase, spoken_amount
-from .galla import count_message, day_start, drawer_report, repayments, sale_payments
+from .galla import count_message, day_start, drawer_report, estimate_message, repayments, sale_payments, sales_estimate
 
 
 DEFAULT_LIMIT_PAISE = 200000
@@ -118,6 +118,14 @@ def _bills_during(db, shop_id, start, end):
         (shop_id, iso(start), iso(end), iso(end)))
 
 
+def _credit_given(db, shop_id, start, end):
+    return db.one("""SELECT COALESCE(SUM(l.amount_paise), 0) AS total FROM ledger l
+        WHERE l.shop_id = ? AND l.type = 'credit' AND l.created_at BETWEEN ? AND ?
+        AND NOT EXISTS (SELECT 1 FROM ledger r
+            WHERE r.shop_id = l.shop_id AND r.reverses_id = l.id AND r.created_at <= ?)
+    """, (shop_id, iso(start), iso(end), iso(end)))["total"]
+
+
 def day_summary(db, shop_id, at):
     start = day_start(at)
     bills = _bills_during(db, shop_id, start, at)
@@ -151,16 +159,38 @@ def day_summary(db, shop_id, at):
                           if lines and not missing_costs else None)
     low_stock = [dict(row) for row in db.q("""SELECT id, name, name_hi, unit, stock, reorder_level
         FROM products WHERE shop_id = ? AND stock <= reorder_level ORDER BY name, id""", (shop_id,))]
+    drawer = drawer_report(db, shop_id, at)
     return {"start": iso(start), "end": iso(at), "sales_paise": sales,
             "total_sales_paise": sum(bill["total_paise"] for bill in bills), "bill_count": len(bills),
             "bill_ids": [bill["id"] for bill in bills],
+            "udhaar_given_paise": _credit_given(db, shop_id, start, at),
             "collected_paise": sum(row["amount_paise"] for row in repayments(db, shop_id, start, at)),
             "expenses_paise": expense_total, "expenses": expenses,
             "gross_profit_paise": gross_profit_paise,
             "net_profit_paise": None if gross_profit_paise is None else gross_profit_paise - expense_total,
             "missing_cost_product_ids": sorted(missing_costs), "low_stock": low_stock,
             "top_items": [{**item, "qty": float(item["qty"])} for item in top],
-            "drawer": drawer_report(db, shop_id, at)}
+            "drawer": drawer, "sales_estimate": sales_estimate(db, shop_id, at, drawer=drawer)}
+
+
+def weekly_sales(db, shop_id, at):
+    start = day_start(at) - timedelta(days=6)
+    days = []
+    for offset in range(7):
+        day = start + timedelta(days=offset)
+        end = min(at, day + timedelta(days=1, seconds=-1))
+        estimate = sales_estimate(db, shop_id, end, classified_at=at)
+        payments = sale_payments(db, shop_id, day, end)
+        days.append({"date": day.date().isoformat(), "sales_estimate": estimate,
+                     "billed_paise": sum(part["amount_paise"] for part in payments),
+                     "billed_cash_paise": sum(part["amount_paise"] for part in payments if part["mode"] == "cash"),
+                     "bill_count": len({part["bill_id"] for part in payments}),
+                     "udhaar_given_paise": _credit_given(db, shop_id, day, end),
+                     "collected_paise": sum(row["amount_paise"] for row in repayments(db, shop_id, day, end))})
+    known = [day["sales_estimate"]["total_paise"] for day in days
+             if day["sales_estimate"]["total_paise"] is not None]
+    return {"start": iso(start), "end": iso(at), "days": days, "closed_days": len(known),
+            "estimated_total_paise": sum(known) if known else None}
 
 
 def bill_by_total(db, shop_id, day, at, total_paise):
@@ -249,6 +279,10 @@ _PHONE_END = re.compile(r"\s+(?:kar do|likh do|save karo|कर दो|लिख
 
 
 def parse_insight(text, tokens):
+    if any(has_phrase(tokens, phrase) for phrase in ("hafte ka hisaab", "pichhle saat din ki bikri", "हफ़्ते का हिसाब")):
+        return {"op": "week"}
+    if any(has_phrase(tokens, phrase) for phrase in ("aaj ki bikri kitni hui", "आज की बिक्री कितनी हुई")):
+        return {"op": "sales"}
     if any(has_phrase(tokens, phrase) for phrase in ("aaj ka hisaab", "din ka hisaab", "aaj ka poora hisaab")):
         return {"op": "day"}
     if any(has_phrase(tokens, phrase) for phrase in ("kisse paise lene hain", "kis se paise lene hai")):
@@ -285,6 +319,13 @@ def summary_message(report, at):
         part, part_hi = "shaam", "शाम"
     else:
         part, part_hi = "raat", "रात"
+    if not report["bill_count"]:
+        estimate = report["sales_estimate"]
+        text, say = estimate_message(estimate)
+        return (f"Aaj {part} {clock} baje tak. {text} UPI bikri {fmt.money(estimate['upi_paise'])}, "
+                f"jama {fmt.money(report['collected_paise'])}, kharcha {fmt.money(report['expenses_paise'])}.",
+                f"आज {part_hi} {clock} बजे तक। {say} यूपीआई बिक्री {fmt.money_say(estimate['upi_paise'])}, "
+                f"जमा {fmt.money_say(report['collected_paise'])}, खर्च {fmt.money_say(report['expenses_paise'])}।")
     sales = report["sales_paise"]
     text = (f"Aaj {part} {clock} baje tak {report['bill_count']} bill. "
             f"Nakad {fmt.money(sales['cash'])}, UPI {fmt.money(sales['upi'])}, udhaar {fmt.money(sales['udhaar'])}. "
@@ -332,9 +373,22 @@ class InsightsFeature(Feature):
         at = ctx.now()
         action = {"feature": self.name, **{key: value for key, value in p.extra.items() if key != "strong"}}
         op = action["op"]
-        if op == "day":
+        if op in ("day", "sales"):
             report = day_summary(ctx.db, ctx.shop_id, at)
-            return Reply(*summary_message(report, at), card={"type": "insights.day", **report})
+            estimate = report["sales_estimate"]
+            text, say = (estimate_message(estimate) if op == "sales" and estimate["total_paise"] is not None
+                         else summary_message(report, at))
+            return Reply(text, say, card={"type": "insights.day", **report})
+        if op == "week":
+            report = weekly_sales(ctx.db, ctx.shop_id, at)
+            count, total = report["closed_days"], report["estimated_total_paise"]
+            if count:
+                text = f"Pichhle 7 din mein {count} din ki andaazi bikri {fmt.money(total)}."
+                say = f"पिछले 7 दिन में {count} दिन की अंदाज़ी बिक्री {fmt.money_say(total)}।"
+            else:
+                text = "Pichhle 7 din ki UPI aur khaate ki rakam dekhiye. Bikri ke andaaze ke liye galla giniye."
+                say = "पिछले 7 दिन की यूपीआई और खाते की रक़म देखिए। बिक्री के अंदाज़े के लिए गल्ला गिनिए।"
+            return Reply(text, say, card={"type": "insights.week", **report})
         if op == "dues":
             rows = aged_dues(ctx.db, ctx.shop_id, at)
             names = [f"{row['name']} {fmt.money(row['total_paise'])}" for row in rows[:3]]

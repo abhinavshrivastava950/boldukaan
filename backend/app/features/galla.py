@@ -75,6 +75,87 @@ def repayments(db, shop_id, start, end):
         ORDER BY e.created_at, e.id""", (shop_id, iso(start), iso(end), iso(end)))]
 
 
+def _upi_inputs(db, shop_id, start, end, classified_at):
+    """Use bank notifications and book entries once, with khata kept separate."""
+    receipts = [dict(row, source="upi_inbox") for row in db.q("""
+        SELECT id, amount_paise, reference, payer, created_at FROM upi_inbox
+        WHERE shop_id = ? AND created_at BETWEEN ? AND ? ORDER BY created_at, id
+    """, (shop_id, iso(start), iso(end)))]
+    receipt_ids = {row["id"] for row in receipts}
+    # A linked inbox receipt already includes the UPI part of a bill or a khata payment.
+    # The reference also catches imports from before inbox matching was available.
+    links = db.q("""
+        SELECT i.id, i.reference, m.bill_id, m.ledger_id FROM upi_inbox i
+        LEFT JOIN upi_inbox_matches m ON m.shop_id = i.shop_id AND m.inbox_id = i.id
+        WHERE i.shop_id = ? AND i.created_at <= ?
+    """, (shop_id, iso(classified_at)))
+    by_bill = {row["bill_id"]: row["id"] for row in links if row["bill_id"] is not None}
+    by_ledger = {row["ledger_id"]: row["id"] for row in links if row["ledger_id"] is not None}
+    by_ref = {row["reference"].upper(): row["id"] for row in links if row["reference"]}
+    for payment in sale_payments(db, shop_id, start, end):
+        if (payment["mode"] == "upi" and payment["bill_id"] not in by_bill
+                and (payment["ref"] or "").upper() not in by_ref):
+            receipts.append(dict(payment, source="bill_payment"))
+    payments = db.q("""SELECT l.* FROM ledger l
+        WHERE l.shop_id = ? AND l.type = 'payment' AND l.pay_mode = 'upi' AND l.created_at <= ?
+        AND (l.created_at BETWEEN ? AND ? OR EXISTS (
+            SELECT 1 FROM upi_inbox i LEFT JOIN upi_inbox_matches m
+                ON m.shop_id = i.shop_id AND m.inbox_id = i.id
+            WHERE i.shop_id = l.shop_id AND i.created_at BETWEEN ? AND ?
+            AND (m.ledger_id = l.id OR i.reference = UPPER(l.ref))
+        ))
+        AND NOT EXISTS (SELECT 1 FROM ledger r
+            WHERE r.shop_id = l.shop_id AND r.reverses_id = l.id AND r.created_at <= ?)
+        ORDER BY l.created_at, l.id
+    """, (shop_id, iso(classified_at), iso(start), iso(end), iso(start), iso(end), iso(classified_at)))
+    collected = []
+    for payment in payments:
+        inbox_id = by_ledger.get(payment["id"]) or by_ref.get((payment["ref"] or "").upper())
+        entry = dict(payment, source="ledger", inbox_id=inbox_id)
+        if not inbox_id:
+            receipts.append(entry)
+        elif inbox_id not in receipt_ids:
+            # Its cash arrival belongs to a different day from this khata posting.
+            continue
+        collected.append(entry)
+    return receipts, collected
+
+
+def sales_estimate(db, shop_id, at, *, drawer=None, count=None, classified_at=None):
+    """Estimate paid sales with one cash count and the day's UPI receipts."""
+    drawer = drawer if drawer is not None else drawer_report(db, shop_id, at)
+    count = count if count is not None else drawer["latest_count"]
+    cash_lines = count["lines"] if count else drawer["lines"]
+    receipts, upi_collected = _upi_inputs(db, shop_id, day_start(at), at, classified_at or at)
+    count_entries = [{key: count[key] for key in ("id", "created_at", "amount_paise")}] if count else []
+    lines = {
+        "counted": {"entries": count_entries, "amount_paise": count["amount_paise"] if count else None},
+        "opening": cash_lines["opening"],
+        "payouts": cash_lines["payouts"],
+        "cash_repayments": cash_lines["cash_repayments"],
+        "upi_received": {"entries": receipts, "amount_paise": sum(row["amount_paise"] for row in receipts)},
+        "upi_repayments": {"entries": upi_collected,
+                           "amount_paise": sum(row["amount_paise"] for row in upi_collected)},
+    }
+    opening = lines["opening"]
+    cash = None if not count or not opening["entries"] else (
+        count["amount_paise"] - opening["amount_paise"] + lines["payouts"]["amount_paise"]
+        - lines["cash_repayments"]["amount_paise"]
+    )
+    upi = lines["upi_received"]["amount_paise"] - lines["upi_repayments"]["amount_paise"]
+    return {"estimated": True, "start": drawer["start"], "end": drawer["end"], "lines": lines,
+            "cash_paise": cash, "upi_paise": upi, "total_paise": None if cash is None else cash + upi}
+
+
+def estimate_message(estimate):
+    if estimate["total_paise"] is not None:
+        return (f"Aaj ki andaazi bikri {fmt.money(estimate['total_paise'])}.",
+                f"आज की अंदाज़ी बिक्री {fmt.money_say(estimate['total_paise'])}।")
+    if not estimate["lines"]["opening"]["entries"]:
+        return ("Andaaze ke liye galle ki shuru ki rakam chahiye.", "अंदाज़े के लिए गल्ले की शुरू की रक़म चाहिए।")
+    return ("Bikri ka andaaza lagane ke liye galla giniye.", "बिक्री का अंदाज़ा लगाने के लिए गल्ला गिनिए।")
+
+
 def register_cash(db, shop_id, at, kind, amount_paise, note=""):
     """Record a confirmed opening, payout or count in the caller's transaction."""
     if kind not in ("opening", "payout", "count"):
@@ -161,7 +242,19 @@ class GallaFeature(Feature):
     def handle(self, ctx, p):
         kind = p.extra["kind"]
         return self._review(ctx, {"feature": self.name, "op": kind, "amount_paise": p.extra["amount_paise"],
+                                  "estimate_first": any(has_phrase(tokenize(p.heard), phrase)
+                                                        for phrase in ("aaj galle mein", "आज गल्ले में")),
                                   "note": p.heard if kind == "payout" else ""})
+
+    def _count_card(self, ctx, at, report, count, estimate_first=False):
+        estimate = sales_estimate(ctx.db, ctx.shop_id, at, drawer=report, count=count)
+        has_bills = ctx.db.one("""SELECT 1 FROM bills
+            WHERE shop_id = ? AND status = 'closed' AND created_at BETWEEN ? AND ? LIMIT 1
+        """, (ctx.shop_id, report["start"], report["end"])) is not None
+        show_estimate = estimate_first or not has_bills
+        return {"type": "galla.count", **report, "counted_paise": count["amount_paise"],
+                "difference_paise": count["amount_paise"] - report["expected_paise"],
+                "sales_estimate": estimate, "show_estimate": show_estimate}
 
     def _review(self, ctx, action):
         from ..engine import Reply
@@ -178,12 +271,14 @@ class GallaFeature(Feature):
         elif kind == "payout":
             text, say = f"Galle se {fmt.money(amount)} diye, likhun?", f"गल्ले से {fmt.money_say(amount)} दिए, लिखूँ?"
         else:
-            report = drawer_report(ctx.db, ctx.shop_id, ctx.now())
-            difference = amount - report["expected_paise"]
-            result, result_hi = count_message(difference)
+            at = ctx.now()
+            report = drawer_report(ctx.db, ctx.shop_id, at)
+            count = {"id": None, "amount_paise": amount, "created_at": iso(at), "lines": report["lines"]}
+            card = self._count_card(ctx, at, report, count, action.get("estimate_first", False))
+            result, result_hi = (estimate_message(card["sales_estimate"]) if card["show_estimate"] else
+                                 count_message(card["difference_paise"]))
             text = f"Galle mein {fmt.money(amount)} gine. {result} Likhun?"
             say = f"गल्ले में {fmt.money_say(amount)} गिने। {result_hi} लिखूँ?"
-            card = {"type": "galla.count", **report, "counted_paise": amount, "difference_paise": difference}
         return ctx.shop.confirm(action, text, say, card)
 
     def answer(self, ctx, pending, p):
@@ -206,12 +301,12 @@ class GallaFeature(Feature):
         report = drawer_report(ctx.db, ctx.shop_id, at)
         if kind == "count":
             count = report["latest_count"]
-            result, result_hi = count_message(count["difference_paise"])
+            card = self._count_card(ctx, at, report, count, action.get("estimate_first", False))
+            result, result_hi = (estimate_message(card["sales_estimate"]) if card["show_estimate"] else
+                                 count_message(card["difference_paise"]))
             ctx.shop.emit("drawer_counted", entry_id=entry_id, counted_paise=count["amount_paise"],
                           difference_paise=count["difference_paise"])
-            return Reply(f"Ginti likh di. {result}", f"गिनती लिख दी। {result_hi}",
-                         card={"type": "galla.count", **report, "counted_paise": count["amount_paise"],
-                               "difference_paise": count["difference_paise"]})
+            return Reply(f"Ginti likh di. {result}", f"गिनती लिख दी। {result_hi}", card=card)
         return Reply("Galle mein likh diya.", "गल्ले में लिख दिया।", card={"type": "galla.drawer", **report})
 
     def undo(self, ctx, entry):
@@ -231,7 +326,9 @@ class GallaFeature(Feature):
         register_cash(ctx.db, ctx.shop_id, t0, "payout", 20000, "Doodh wale ko")
 
     def state(self, ctx):
-        return drawer_report(ctx.db, ctx.shop_id, ctx.now())
+        at = ctx.now()
+        report = drawer_report(ctx.db, ctx.shop_id, at)
+        return {**report, "sales_estimate": sales_estimate(ctx.db, ctx.shop_id, at, drawer=report)}
 
 
 FEATURE = GallaFeature()
