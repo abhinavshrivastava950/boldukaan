@@ -219,11 +219,10 @@ class RequestsFeature(Feature):
         row = (product(ctx.db, ctx.shop_id, action["product_id"]) if action["product_id"] is not None else None)
         name = customer["name"] if customer else action["customer"]
         item = row["name"] if row else action["item"]
-        customer_hi = (customer["name_hi"] if customer else
-                       action["customer_raw"] if has_devanagari(action["customer_raw"]) else "")
-        item_hi = row["name_hi"] if row else action["item_raw"] if has_devanagari(action["item_raw"]) else "सामान"
+        customer_hi = customer["name_hi"] if customer else action["customer_raw"]
+        item_hi = row["name_hi"] if row else action["item_raw"]
         text = f"{name} ke liye {item} likhun?"
-        say = f"{customer_hi + ' के लिए ' if customer_hi else ''}{item_hi} लिखूँ?"
+        say = f"{customer_hi} के लिए {item_hi} लिखूँ?"
         return ctx.shop.confirm(action, text, say, card={
             "type": "requests.confirm", "customer": name, "item": item,
         })
@@ -288,7 +287,11 @@ class RequestsFeature(Feature):
         entries = list_requests(ctx.db, ctx.shop_id, status)
         card = {"type": f"requests.{status}", "items": entries}
         if not entries:
-            return Reply("Abhi koi request baaki nahi hai.", "अभी कोई रिक्वेस्ट बाक़ी नहीं है।", card=card)
+            if status == "ready":
+                return Reply("Abhi kisi grahak ka saamaan nahi aaya.",
+                             "अभी किसी ग्राहक का सामान नहीं आया।", card=card)
+            return Reply("Abhi koi request baaki nahi hai. Boliye, 'Meena ko aloo aate hi batana'.",
+                         "अभी कोई रिक्वेस्ट बाक़ी नहीं है। बोलिए, 'मीना को आलू आते ही बताना'।", card=card)
         count = len(entries)
         if status == "ready":
             return Reply(f"{count} grahak ka saamaan aa gaya.", f"{count} ग्राहक का सामान आ गया।",

@@ -136,12 +136,12 @@ def test_reorder_profit_and_product_sales(db):
     assert stock.reverse_reorder_level(db, 1, level, AT) is None
     assert stock.product(db, 1, 1)["reorder_level"] == 10
     start = AT - timedelta(days=7)
-    assert stock.estimate_profit(db, 1, start, AT) == {"profit_paise": 20000, "missing_cost_lines": 1}
+    assert stock.estimate_profit(db, 1, start, AT) == {"profit_paise": 20000, "sale_lines": 2, "missing_cost_lines": 1}
     assert [r["qty"] for r in stock.sales_by_product(db, 1, start, AT)] == [20, 3]
     assert stock.sales_by_product(db, 1, start - timedelta(days=7), start)[0]["qty"] == 10
     assert stock.reorder_groups(db, 3, AT) == []
     assert stock.sales_by_product(db, 3, start, AT) == []
-    assert stock.estimate_profit(db, 3, start, AT) == {"profit_paise": 0, "missing_cost_lines": 0}
+    assert stock.estimate_profit(db, 3, start, AT) == {"profit_paise": 0, "sale_lines": 0, "missing_cost_lines": 0}
 
 
 def test_request_exact_arrival_draft_and_undo(db):

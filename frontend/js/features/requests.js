@@ -2,7 +2,8 @@ import { registerCard, registerPanel, registerView } from '../registry.js';
 import { formatWhen, h, safeUrl } from '../ui.js';
 
 function requestRows(entries, ready) {
-  if (!entries.length) return h('p', { class: 'empty' }, ready ? 'Abhi kisi ka saamaan nahi aaya.' : 'Abhi koi request baaki nahi hai.');
+  if (!entries.length) return h('p', { class: 'empty' }, ready ? 'Abhi kisi ka saamaan nahi aaya.'
+    : 'Abhi koi request baaki nahi hai. Boliye, “Meena ko aloo aate hi batana”.');
   return h('ul', { class: 'request-list' }, entries.map(entry => {
     const href = entry.draft && safeUrl(entry.draft);
     return h('li', { class: 'request-row' },
