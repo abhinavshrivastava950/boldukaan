@@ -70,6 +70,8 @@ const money = new Intl.NumberFormat('en-IN', {
 /** ₹1,250 or ₹22.50 — whole rupees drop the ".00". */
 const formatMoney = (amount) => money.format(Number(amount) || 0).replace(/\.00$/, '');
 
+const rupees = (paise, fallback = 0) => Number.isInteger(paise) ? paise / 100 : fallback;
+
 const formatQty = (qty) => Number(qty).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 
 const countLabel = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -176,7 +178,7 @@ function setMoney(el, value) {
 }
 
 export {
-  $, h, icon, langOf, setLang, formatMoney, formatQty, countLabel, clock, toDate,
+  $, h, icon, langOf, setLang, formatMoney, rupees, formatQty, countLabel, clock, toDate,
   dayLabel, formatWhen, initials, safeUrl, errorText, replay, desktop, finePointer,
   scrollBehavior, setMoney,
 };

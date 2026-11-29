@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Customer display · BolDukaan</title>
+  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./css/shell.css">
+  <script type="module" src="./js/customer.js"></script>
+</head>
+<body>
+  <main class="customer-display">
+    <section class="card bill" aria-labelledby="customer-bill-title">
+      <header class="card-head">
+        <div>
+          <h1 class="card-title" id="customer-shop">BolDukaan</h1>
+          <p class="card-sub" id="customer-bill-title">Bill</p>
+        </div>
+      </header>
+      <p id="customer-status" class="empty" role="status">Bill khul raha hai…</p>
+      <ol class="bill-items" id="customer-items"></ol>
+      <div class="bill-total-row">
+        <span class="bill-total-label">Total</span>
+        <strong class="bill-total num" id="customer-total" aria-live="polite">₹0</strong>
+      </div>
+    </section>
+    <section class="card customer-payment" id="customer-qr" aria-label="Pay by UPI" hidden></section>
+  </main>
+  <noscript><p class="noscript">BolDukaan needs JavaScript to show the bill.</p></noscript>
+</body>
+</html>

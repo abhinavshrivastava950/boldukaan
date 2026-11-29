@@ -112,6 +112,8 @@
           <span class="pill" id="bill-count">0 items</span>
         </header>
 
+        <div class="open-bills" id="open-bills" role="group" aria-label="Open bills" hidden></div>
+        <p class="bill-feedback" id="bill-feedback" role="status"></p>
         <ol class="bill-items" id="bill-items"></ol>
 
         <div class="bill-empty" id="bill-empty">
@@ -125,6 +127,7 @@
             <span class="bill-total num" id="bill-total">₹0</span>
           </div>
           <p class="bill-hint" id="bill-hint" hidden>Ab boliye <q>paise mil gaye</q> ya <q>Ramesh ke khaate mein daal do</q></p>
+          <a class="btn customer-display-link" href="./customer.html" target="_blank" rel="noopener">Customer display <span aria-hidden="true">↗</span></a>
         </footer>
       </section>
       <div class="feature-panels" id="counter-panels" hidden></div>
@@ -142,7 +145,13 @@
           <div class="tile"><dt>Cash</dt><dd class="num" id="today-cash">₹0</dd></div>
           <div class="tile tile--red"><dt>Udhaar diya</dt><dd class="num" id="today-udhaar">₹0</dd></div>
           <div class="tile tile--green"><dt>Wapas aaya</dt><dd class="num" id="today-collected">₹0</dd></div>
+          <div class="tile" hidden><dt>Low stock</dt><dd class="num" id="today-low-stock"></dd></div>
+          <div class="tile tile--red" hidden><dt>Total udhaar</dt><dd class="num" id="today-total-udhaar"></dd></div>
         </dl>
+        <section class="sales-chart" id="sales-chart" aria-labelledby="sales-chart-title" hidden>
+          <h3 id="sales-chart-title">Sales · Last 7 days</h3>
+          <ol id="sales-chart-days" class="sales-chart-days"></ol>
+        </section>
       </section>
 
       <section class="card khata" id="khata" aria-labelledby="khata-title">

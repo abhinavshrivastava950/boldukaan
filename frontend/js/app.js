@@ -1,8 +1,11 @@
-import { api, endpoints } from './api.js';
+import { api, endpoints, post } from './api.js';
+import { renderOpenBills } from './bill.js';
+import './bill-cards.js';
 import { renderCounter } from './counter.js';
 import { renderKhata, wireKhata } from './khata.js';
 import { renderCard } from './registry.js';
 import { createScreen } from './screen.js';
+import { updateSalesChart } from './sales-chart.js';
 import { prefs, ui } from './state.js';
 import { $, desktop, errorText, finePointer, h, icon, langOf, replay, safeUrl, scrollBehavior, setLang } from './ui.js';
 import { VoiceInput, Speaker } from '../speech.js';
@@ -177,7 +180,31 @@ function setBusy(busy) {
   document.body.toggleAttribute('data-busy', busy);
   els.reply.setAttribute('aria-busy', String(busy));
   els.sendBtn.setAttribute('aria-disabled', String(busy));
+  $('#open-bills').setAttribute('aria-busy', String(busy));
   updateVoiceStatus();
+}
+
+async function changeBill(path) {
+  if (ui.busy) return;
+  speaker.cancel();
+  voice.abort();
+  setBusy(true);
+  try {
+    applyState(await post(path));
+    paintWelcome();
+  } catch (error) {
+    toast(`Bill nahi badla. ${errorText(error)}`, 'error');
+  } finally {
+    setBusy(false);
+  }
+}
+
+function selectBill(id) {
+  changeBill(`/api/bills/${encodeURIComponent(id)}/activate`);
+}
+
+function createBill() {
+  changeBill('/api/bills');
 }
 
 async function loadEverything() {
@@ -433,9 +460,11 @@ function applyState(state, highlight = null) {
   ui.state = state;
 
   renderShop(state.shop);
+  renderOpenBills(state.bills, selectBill, createBill);
   renderCounter(state, highlight, firstPaint);
   renderKhata(state.khata, highlight?.type === 'customer' ? highlight.id : null, ctx);
   screen.render();
+  updateSalesChart(state.shop?.id);
   updateVoiceStatus();
 }
 
