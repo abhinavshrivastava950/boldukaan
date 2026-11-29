@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 
 from .lexicon import FILLER_KEYS, FUNCTION_KEYS, UNIT_KEYS, tags_for
-from .normalize import Token, canonical, tokenize
+from .normalize import Token, canonical, pkey, tokenize
 from .translit import has_devanagari
 from .numbers import AMBIGUOUS, is_numberish, read_number
 
@@ -399,6 +399,89 @@ def _find_amount(tokens: list[Token], m: Matcher, skip: set[int]) -> float | Non
     return None
 
 
+def _payment_mode(tags: set[str]) -> str | None:
+    if tags & {"UDHAAR", "KHATA"}:
+        return "udhaar"
+    if "PAYMODE" in tags:
+        return "upi" if "DIGITAL" in tags else "cash"
+    return None
+
+
+def _split_parts(tokens: list[Token], customer_span: set[int]) -> list[dict]:
+    parts: list[dict] = []
+    start = 0
+    for end, token in enumerate(tokens):
+        mode = _payment_mode(tags_for(token.key))
+        if not mode or (parts and parts[-1]["mode"] == mode):
+            continue
+        words = [word for i, word in enumerate(tokens[start:end], start)
+                 if i not in customer_span and not word.sep]
+        remainder = any("BAAKI" in tags_for(word.key) or word.roman in {"rest", "remaining"} for word in words)
+        numbers = []
+        i = 0
+        while i < len(words):
+            number = read_number(words, i)
+            if number:
+                value, i = number
+                numbers.append(value)
+            else:
+                i += 1
+        part = {"mode": mode, "kind": "missing"}
+        if remainder and not numbers:
+            part["kind"] = "remainder"
+        elif len(numbers) == 1 and not remainder:
+            half = numbers[0] == 0.5 and any(
+                (is_numberish(word) and not word.is_number) or word.raw == "½" for word in words)
+            part.update(kind="half" if half and not any(
+                "MONEY" in tags_for(word.key) for word in words) else "amount", value=numbers[0])
+        parts.append(part)
+        start = end + 1
+    if parts and any(is_numberish(word) for i, word in enumerate(tokens[start:], start) if i not in customer_span):
+        parts[-1]["kind"] = "missing"
+    return parts
+
+
+def _line_edit(tokens: list[Token], m: Matcher) -> tuple[ItemReq, ItemReq | None] | None:
+    words = _content(tokens)
+    if len(words) < 3 or words[-1].key not in {pkey("do"), pkey("kardo"), pkey("karo"), pkey("kariye")}:
+        return None
+    end = len(words) - 1
+    if words[-1].key == pkey("do"):
+        if words[-2].key != pkey("kar"):
+            return None
+        end -= 1
+    for i in range(end):
+        hit = m.product_at(words, i, allow_verbish=True)
+        if not hit:
+            continue
+        pid, span, confidence = hit
+        product = m.products[pid]
+        tail = words[i + span:end]
+
+        def quantity(part: list[Token]) -> ItemReq | None:
+            number = read_number(part, 0)
+            if number is None:
+                return None
+            value, after = number
+            unit, factor = None, 1.0
+            if after + 1 == len(part) and part[after].key in UNIT_KEYS:
+                unit, factor = UNIT_KEYS[part[after].key]
+            elif after != len(part):
+                return None
+            return ItemReq(pid, product["name"], product["name_hi"], value, unit, factor, confidence)
+
+        before = None
+        separator = next((i for i, word in enumerate(tail) if "SE" in tags_for(word.key)), None)
+        if separator is not None:
+            before = quantity(tail[:separator])
+            if before is None:
+                return None
+            tail = tail[separator + 1:]
+        after = quantity(tail)
+        return (after, before) if after is not None else None
+    return None
+
+
 def parse(text: str, m: Matcher) -> Parse:
     tokens = tokenize(text)
     heard = canonical(text)
@@ -435,12 +518,16 @@ def parse(text: str, m: Matcher) -> Parse:
         return done("confirm", 0.95)
     if "DENY" in tags and plain and small:
         return done("deny", 0.95)
-    if ("ORDINAL1" in tags or "ORDINAL2" in tags) and small and not items:
+    if tags & {"ORDINAL1", "ORDINAL2"} and "BILL" not in tags and small and not items:
         p.ordinal = 1 if "ORDINAL1" in tags else 2
         return done("choose", 0.9)
 
     # 2. Fixing mistakes and starting over.
-    if ("BILL" in tags and tags & {"NEW", "CLEAR"}) or ("ALL" in tags and tags & {"REMOVE", "CANCEL", "CLEAR"}):
+    if ("BILL" in tags and "NEW" in tags) or only in (
+        {pkey("agla"), pkey("customer")}, {pkey("agla"), pkey("grahak")},
+    ):
+        return done("new_bill", 0.95)
+    if ("BILL" in tags and "CLEAR" in tags) or ("ALL" in tags and tags & {"REMOVE", "CANCEL", "CLEAR"}):
         return done("clear_bill", 0.9)
     if "UNDO" in tags and len(words) <= 6:
         return done("undo", 0.9)
@@ -454,6 +541,42 @@ def parse(text: str, m: Matcher) -> Parse:
         if customer is None:
             p.new_name, _ = _find_new_name(tokens, m, set())
 
+    if "BILL" in tags and not tags & {"KHATA", "UDHAAR", "PAYMODE", "PRICE", "KITNA", "REMOVE"}:
+        if tags & {"ORDINAL1", "ORDINAL2"} or pkey("teesra") in only:
+            p.ordinal = 1 if "ORDINAL1" in tags else 2 if "ORDINAL2" in tags else 3
+            p.items = []
+            return done("switch_bill", 0.95)
+        if only & {pkey("wala"), pkey("wali"), pkey("wale")}:
+            p.items = []
+            return done("switch_bill", 0.95)
+        if "KA" in tags and "BILL" in tags_for(words[-1].key):
+            needs_name()
+            if customer or p.new_name:
+                p.items = []
+                return done("open_customer_bill", 0.9)
+    if not product_ids and (only == {pkey("kitna"), pkey("hua")} or only in (
+        {pkey("total")}, {pkey("bill"), pkey("total")},
+    )):
+        return done("bill_total", 0.95)
+    if product_ids:
+        correction = _line_edit(tokens, m)
+        if correction:
+            after, before = correction
+            p.items = [after]
+            p.extra["old_item"] = before
+            return done("edit_line", 0.95)
+    if not product_ids and "PAYMODE" in tags:
+        parts = _split_parts(tokens, cust_span)
+        payment_language = customer and ("NE" in tags or "STRONG_PAY" in tags) and "PAY_VERB" in tags
+        if len({part["mode"] for part in parts}) > 1 and (
+            not payment_language or all(part["kind"] != "missing" for part in parts)
+        ):
+            if any(part["mode"] == "udhaar" for part in parts):
+                needs_name()
+            p.items, p.amount = [], None
+            p.extra["payments"] = parts
+            return done("checkout_split", 0.95)
+
     if "REMIND" in tags:
         needs_name()
         return done("send_reminder", 0.9 * (customer.conf if customer else 0.8))
@@ -463,6 +586,7 @@ def parse(text: str, m: Matcher) -> Parse:
         return done("all_dues", 0.9)  # "kiska kitna baaki", "sab ka udhaar kitna hai"
     if customer and amount is None and "ALL" in tags and "STRONG_PAY" in tags:
         p.full = True  # "Mohan ne poora hisaab chuka diya"
+        p.pay_mode = "upi" if "DIGITAL" in tags else "cash"
         return done("record_payment", 0.88 * customer.conf)
     if customer and amount is None and not tags & {"WRITE"} and (
         "BAAKI" in tags or "HISAAB" in tags or ("KITNA" in tags and tags & {"UDHAAR", "KHATA"})
@@ -478,6 +602,7 @@ def parse(text: str, m: Matcher) -> Parse:
     ) and (customer or not tags & {"PAYMODE"}):
         needs_name()
         if customer or p.new_name:
+            p.pay_mode = "upi" if "DIGITAL" in tags else "cash"
             return done("record_payment", 0.9 * (customer.conf if customer else 0.7))
     if amount is not None and not has_qty and tags & {"UDHAAR", "KHATA", "NAAM"}:
         needs_name()
