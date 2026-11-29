@@ -1,5 +1,5 @@
 const prefix = 'boldukaan-shell-';
-const version = prefix + '1';
+const version = prefix + '2';
 const shell = [
   '/', '/index.html', '/share.html', '/manifest.json', '/styles.css', '/css/shell.css',
   '/js/app.js', '/js/api.js', '/js/activity.js', '/js/bill.js', '/js/counter.js',
@@ -7,10 +7,11 @@ const shell = [
   '/js/features/index.js', '/js/voice/index.js', '/js/voice/panel.js', '/js/voice/dictation.js',
   '/js/voice/languages.js', '/js/voice/meter.js', '/js/voice/speech.js', '/js/voice/voice.css',
   '/js/voice/offline.js', '/js/voice/share.js', '/js/voice/icon-192.png', '/js/voice/icon-512.png',
+  '/js/voice/reply-sheet.js',
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(version).then((cache) => cache.addAll(shell)));
+  event.waitUntil(caches.open(version).then((cache) => cache.addAll(shell)).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {
@@ -41,7 +42,24 @@ self.addEventListener('message', (event) => {
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
-  if (request.method !== 'GET' || url.origin !== self.location.origin || !shellAsset(url.pathname)) return;
+  if (url.origin !== self.location.origin) return;
+  if (request.method === 'POST' && url.pathname === '/share.html' && request.mode === 'navigate') {
+    event.respondWith((async () => {
+      const data = await request.formData();
+      const text = data.getAll('text').filter((entry) => typeof entry === 'string' && entry.trim()).join('\n')
+        || data.get('title') || data.get('url') || '';
+      if (text.length > 32000) {
+        return new Response('Share up to 32,000 characters at a time.', {
+          status: 413, headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        });
+      }
+      const target = new URL('/', self.location.origin);
+      target.hash = new URLSearchParams({ share: text }).toString();
+      return Response.redirect(target.href, 303);
+    })());
+    return;
+  }
+  if (request.method !== 'GET' || !shellAsset(url.pathname)) return;
 
   event.respondWith((async () => {
     const cache = await caches.open(version);

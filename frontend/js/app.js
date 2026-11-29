@@ -10,10 +10,11 @@ import { updateSalesChart } from './sales-chart.js';
 import { renderTodayPayments } from './today.js';
 import { createShopControls } from './shops.js';
 import { prefs, ui } from './state.js';
-import { $, desktop, errorText, h, icon, langOf, replay, safeUrl, scrollBehavior, setLang } from './ui.js';
+import { $, errorText, h, icon, langOf, replay, safeUrl, setLang } from './ui.js';
 import { mountVoice, Speaker } from './voice/index.js';
 import { createOfflineCommands, newRequestId, registerOfflineShell } from './voice/offline.js';
 import { mountSharedCommand } from './voice/share.js';
+import { mountReplySheet } from './voice/reply-sheet.js';
 import './features/index.js';
 
 // Example phrases, sent exactly as a shopkeeper would say them.
@@ -59,7 +60,6 @@ const TONES = {
 };
 
 const els = {
-  topbar: $('.topbar'),
   shopName: $('#shop-name'),
   muteBtn: $('#mute-btn'),
   infoBtn: $('#info-btn'),
@@ -67,7 +67,6 @@ const els = {
   configList: $('#config-list'),
   resetBtn: $('#reset-btn'),
 
-  console: $('#console'),
   reply: $('#reply'),
   replyHeard: $('#reply-heard'),
   replyHeardText: $('#reply-heard-text'),
@@ -96,6 +95,7 @@ let settingsCard;
 const speaker = new Speaker();
 speaker.muted = prefs.get('muted', '0') === '1';
 speaker.onSpeakingChange = (speaking) => els.reply.toggleAttribute('data-speaking', speaking);
+const replySheet = mountReplySheet($('#reply-sheet'));
 
 export const ctx = {
   send: sendCommand,
@@ -112,6 +112,8 @@ const judgeTour = mountTour($('#judge-tour'), {
   send: ctx.send,
   state: ctx.state,
   reset: () => resetDemo({ forTour: true }),
+  reply: els.reply,
+  dismissReply: () => replySheet.close(false),
 });
 const shopControls = createShopControls(changeShop, toast);
 const voice = mountVoice({ ...ctx, busy: () => ui.busy, commandField: () => els.input }, {
@@ -140,8 +142,9 @@ const offline = createOfflineCommands({
   async refreshState() {
     const state = await endpoints.state();
     if (!ui.busy) {
+      const previousPending = ui.state?.pending;
       applyState(state);
-      if (state.pending) paintWelcome();
+      if (state.pending && JSON.stringify(state.pending) !== JSON.stringify(previousPending)) paintWelcome();
     }
     return state;
   },
@@ -200,7 +203,6 @@ async function sendCommand(text, { source = 'text', language = voice.language, i
     voice.onIdle();
     if (!replay) void offline.run();
     showTranscript('');
-    revealReply();
   }
 }
 
@@ -208,6 +210,7 @@ function showCommandResult(result, source, language = voice.language) {
   applyState(result.state, result.reply?.highlight ?? result.highlight);
   if (result.ok && result.status === 'done') applyMemoEvents(result.events);
   paintResult(result, source);
+  if (result.status === 'asked') replySheet.open({ focus: true });
   const reply = result.reply;
   const english = speaker.voice?.lang.startsWith('en') || (!speaker.voice && language.startsWith('en'));
   speaker.speak(english ? reply?.text : (reply?.say || reply?.text));
@@ -223,7 +226,7 @@ async function readBack(path, body) {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     }));
     showCommandResult(result, 'button');
-    revealReply();
+    return result;
   } finally {
     setBusy(false);
     voice.onIdle();
@@ -437,6 +440,8 @@ function paintReply({ tone = 'idle', heard = '', text = '', intent = '', confide
   els.replyActions.hidden = controls.length === 0;
 
   replay(reply, 'is-fresh');
+  if (tone === 'idle') replySheet.close(false);
+  else replySheet.open({ raise: tone !== 'busy' });
 }
 
 function paintResult(result, source) {
@@ -506,25 +511,6 @@ function confidenceMeter(value) {
     h('span', { class: 'conf-bar', 'aria-hidden': 'true' }, h('span', { style: `--v: ${pct}%` })),
     h('span', { class: 'num' }, `${pct}% sure`),
   );
-}
-
-/**
- * After a command, bring the reply back into view if the page has scrolled
- * away from it. It lands below the sticky header (see .card scroll-margin-top).
- */
-function revealReply() {
-  let away;
-  if (desktop.matches) {
-    // Only when the reply is fully out of sight (e.g. Space pressed while reading
-    // the khata), so someone who scrolled a little to see the total isn't pulled back.
-    const text = (els.replyCard.hidden ? els.replyText : els.replyCard).getBoundingClientRect();
-    away = text.bottom <= els.topbar.getBoundingClientRect().bottom || text.top >= window.innerHeight;
-  } else {
-    // Phones: the reply sits at the top of the page, above the bill.
-    const top = els.console.getBoundingClientRect().top;
-    away = top < 0 || top > window.innerHeight * 0.5;
-  }
-  if (away) els.console.scrollIntoView({ block: 'start', behavior: scrollBehavior() });
 }
 
 function showTranscript(text, state = 'final') {
@@ -741,6 +727,6 @@ wire();
 screen.render();
 paintWelcome();
 updateVoiceStatus();
-mountSharedCommand(voiceRoot, ctx.send);
+mountSharedCommand(voiceRoot, ctx);
 loadEverything().then(offline.run);
 void registerOfflineShell();

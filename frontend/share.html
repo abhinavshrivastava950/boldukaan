@@ -7,7 +7,8 @@
   <title>Share with BolDukaan</title>
   <script>
     const shared = new URLSearchParams(location.search);
-    const text = shared.get('text')?.trim() || shared.get('title')?.trim() || shared.get('url')?.trim() || '';
+    const text = shared.getAll('text').filter((entry) => entry.trim()).join('\n')
+      || shared.get('title')?.trim() || shared.get('url')?.trim() || '';
     location.replace('./#' + new URLSearchParams({ share: text }));
   </script>
 </head>

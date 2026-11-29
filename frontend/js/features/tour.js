@@ -49,7 +49,7 @@ const steps = [
   },
 ];
 
-export function mountTour(root, { send, reset, state }) {
+export function mountTour(root, { send, reset, state, reply, dismissReply }) {
   let visible = false;
   let view = 'welcome';
   let index = 0;
@@ -58,10 +58,22 @@ export function mountTour(root, { send, reset, state }) {
   let closingEstimate = null;
   let busy = false;
   let message = '';
+  const home = document.createComment('Judge tour position');
+  root.before(home);
+  const replySheet = reply.parentElement;
+
+  function positionTour() {
+    const inReply = visible && (view === 'step' || view === 'done') && !replySheet.hidden;
+    if (inReply && root.nextElementSibling !== reply) reply.before(root);
+    if (!inReply && root.previousSibling !== home) home.after(root);
+  }
+
+  new MutationObserver(positionTour).observe(replySheet, { attributes: true, attributeFilter: ['hidden'] });
 
   function show(nextView) {
     view = nextView;
     message = '';
+    if (view === 'intro' || view === 'welcome') dismissReply();
     draw(true);
   }
 
@@ -159,6 +171,7 @@ export function mountTour(root, { send, reset, state }) {
 
   function draw(moveFocus = false) {
     root.hidden = !visible;
+    positionTour();
     if (!visible) return;
     if (view === 'welcome') {
       const launch = button([
