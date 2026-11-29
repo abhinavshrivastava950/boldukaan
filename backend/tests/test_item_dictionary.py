@@ -1,8 +1,17 @@
+from pathlib import Path
+
 import pytest
 
 from app.lang.items import ITEMS, lookup
 from app.lang.langs import rewrite
 from app.lang.normalize import tokenize
+from app.lang.parse import Matcher, parse
+
+
+def _item_phrases():
+    return [line.split("\t") for line in Path(__file__).with_name("phrases_items.tsv").read_text(
+        encoding="utf-8"
+    ).splitlines() if line and not line.startswith("#")]
 
 
 @pytest.mark.parametrize("name", (
@@ -56,3 +65,14 @@ def test_regional_politeness_normalizes_to_a_filler(phrase):
 def test_catalog_alias_can_disambiguate_roman_bengali_request():
     assert rewrite("2 kilo alu din") == "2 kg alu dedo"
     assert rewrite("Meena ko aloo aate hi batana") == "Meena ko aloo aate hi batana"
+
+
+@pytest.mark.parametrize(("phrase", "name", "quantity", "unit", "language"), _item_phrases())
+def test_request_names_an_item_in_an_empty_catalog(phrase, name, quantity, unit, language):
+    # Language labels identify the cases. Leave the locale unset to exercise detection.
+    result = parse(phrase, Matcher([], []))
+    assert result.intent == "add_items", language
+    request, = result.items
+    item = lookup(tokenize(request.name_raw))
+    assert request.product_id is None
+    assert (item.name, request.value, request.unit) == (name, float(quantity), unit)
