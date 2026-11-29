@@ -207,6 +207,47 @@ has no renderer for a card type.
 Writes through REST follow the same validation as voice and accept an
 `Idempotency-Key` header.
 
+### 6.1 Screen-facing contracts (_binding_)
+
+The screen builds against these shapes; the backend owner implements them.
+Money is always `*_paise` (integers).
+
+**Open bills** (Neev, stage 3) — in `GET /api/state` and every command reply:
+
+```json
+"bills": {"active": "b2",
+          "list": [{"id": "b1", "label": "Bill 1", "customer_id": null, "customer_name": null,
+                    "count": 2, "total_paise": 10400},
+                   {"id": "b2", "label": "Ramesh", "customer_id": 1, "customer_name": "Ramesh Kumar",
+                    "count": 0, "total_paise": 0}]}
+```
+
+`"bill"` stays the **active** bill (`items`, `total_paise`, `count`) and gains
+`id` and `label`. Buttons: `POST /api/bills` opens a new bill and makes it
+active; `POST /api/bills/{id}/activate` switches. Both return the full state.
+
+**Split payment read-back** (Neev) — the confirm reply carries
+`card = {"type": "bill.split", "bill_id": "b1", "total_paise": 19100,
+"payments": [{"mode": "upi", "amount_paise": 15000},
+{"mode": "udhaar", "amount_paise": 4100, "customer_id": 1, "customer_name": "Ramesh Kumar"}]}`.
+
+**Sales by day** (Neev) — `GET /api/sales/summary?days=7` →
+`{"days": [{"date": "2026-11-23", "total_paise": 412000, "bills": 31, "cash_paise": 0, "upi_paise": 0, "udhaar_paise": 0}, ...]}`
+oldest first, one entry per day including zero days.
+
+**UPI QR** (Khazanchi) — `GET /api/upi/qr.svg?amount_paise=19100&note=Bill%20b1`
+returns `image/svg+xml` for `upi://pay?...` with the shop's UPI ID (404 with
+`{"error": "upi id not set"}` when none is saved). `state.features.upi =
+{"configured": true, "upi_id": "...", "payee": "..."}`. Reply card
+`{"type": "upi.qr", "amount_paise": 19100, "upi_url": "upi://pay?...", "svg_url": "/api/upi/qr.svg?..."}`.
+
+**Shops and PIN** (Neev, stage 4) — `GET /api/shops`; `POST /api/shops`
+`{name, owner}` creates an empty shop and selects it; `POST /api/shops/{id}/select`
+(sets a cookie); `POST /api/shops/current/pin` `{pin}` sets or clears the PIN;
+`POST /api/unlock` `{pin}`. `state.shop = {"id", "name", "owner", "slug",
+"pin_set": bool, "locked": bool}`; while `locked`, khata balances and
+customer details are left out of the state.
+
 ---
 
 ## 7. Screen (_binding_)
