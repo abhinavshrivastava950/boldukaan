@@ -27,6 +27,7 @@ shop = Shop(Database())
 class Command(BaseModel):
     text: str = Field(..., max_length=500)
     source: str = Field("text", pattern="^(voice|text|chip|button|flow|share|offline)$")
+    language: str | None = Field(None, max_length=32)
     id: str | None = Field(None, max_length=64, description="optional request id; a retry with the same id is not applied twice")
 
 
@@ -48,7 +49,7 @@ def state() -> dict:
 
 @app.post("/api/command")
 def command(cmd: Command) -> dict:
-    return shop.handle(cmd.text, cmd.source, cmd.id)
+    return shop.handle(cmd.text, cmd.source, cmd.id, cmd.language)
 
 
 @app.post("/api/reset")

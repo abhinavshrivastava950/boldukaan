@@ -6,6 +6,8 @@ import { createScreen } from './screen.js';
 import { prefs, ui } from './state.js';
 import { $, desktop, errorText, finePointer, h, icon, langOf, replay, safeUrl, scrollBehavior, setLang } from './ui.js';
 import { mountVoice, Speaker } from './voice/index.js';
+import { createOfflineCommands, newRequestId, registerOfflineShell } from './voice/offline.js';
+import { mountSharedCommand } from './voice/share.js';
 import './features/index.js';
 
 // Example phrases, sent exactly as a shopkeeper would say them.
@@ -124,9 +126,24 @@ const voice = mountVoice({ ...ctx, busy: () => ui.busy, commandField: () => els.
   onTranscript: showTranscript,
   onError: (code) => showVoiceNotice(VOICE_ERRORS[code] ?? VOICE_ERRORS.default),
 });
+const voiceRoot = $('#voice-root');
+const offline = createOfflineCommands({
+  root: voiceRoot,
+  prefs,
+  busy: () => ui.busy,
+  async refreshState() {
+    const state = await endpoints.state();
+    if (!ui.busy) {
+      applyState(state);
+      if (state.pending) paintWelcome();
+    }
+    return state;
+  },
+  replay: ({ text, ...options }) => sendCommand(text, { ...options, replay: true }),
+});
 
 /** Send one command and redraw from the reply. Resolves true on success. */
-async function sendCommand(text, { source = 'text', language = voice.language, id } = {}) {
+async function sendCommand(text, { source = 'text', language = voice.language, id, replay = false } = {}) {
   const phrase = text.trim();
   if (!phrase || ui.busy) return false;
 
@@ -139,18 +156,30 @@ async function sendCommand(text, { source = 'text', language = voice.language, i
   setBusy(true);
   // Show "thinking" only if the server takes a moment, so quick replies don't flicker.
   thinkingTimer = setTimeout(() => paintThinking(phrase), 180);
+  const command = { text: phrase, source, language, id: id ?? newRequestId() };
+  const transmit = () => endpoints.command(phrase, command);
 
   try {
-    const result = await endpoints.command(phrase, { source, language, id });
+    if (!replay && offline.canQueue(source) && !navigator.onLine) return await saveOffline(command);
+    let result;
+    try {
+      result = replay ? await transmit() : await offline.send(transmit);
+    } catch (error) {
+      if (!replay && offline.canQueue(source) && error instanceof TypeError && !error.status) {
+        return await saveOffline(command);
+      }
+      throw error;
+    }
     clearTimeout(thinkingTimer);
     applyState(result.state, result.reply?.highlight ?? result.highlight);
     paintResult(result, source);
     const reply = result.reply;
     const english = speaker.voice?.lang.startsWith('en') || (!speaker.voice && language.startsWith('en'));
     speaker.speak(english ? reply?.text : (reply?.say || reply?.text));
-    return true;
+    return replay ? result : true;
   } catch (error) {
     clearTimeout(thinkingTimer);
+    if (replay) throw error;
     // 422 means the server could not take this text as a command (in practice: too long).
     if (error.status === 422) paintTooLong(phrase);
     else paintReply({ tone: 'error', heard: phrase, text: `Server se jawab nahi aaya. ${errorText(error)}` });
@@ -158,8 +187,24 @@ async function sendCommand(text, { source = 'text', language = voice.language, i
   } finally {
     setBusy(false);
     voice.onIdle();
+    if (!replay) void offline.run();
     showTranscript('');
     revealReply();
+  }
+}
+
+async function saveOffline(command) {
+  clearTimeout(thinkingTimer);
+  try {
+    await offline.add(command);
+    paintReply({
+      tone: 'warn', heard: command.text, source: command.source,
+      text: 'Saved on this device. BolDukaan will send it when the shop reconnects.',
+    });
+    return true;
+  } catch (error) {
+    paintReply({ tone: 'error', heard: command.text, text: `Could not save this command. ${errorText(error)}` });
+    return false;
   }
 }
 
@@ -188,6 +233,8 @@ async function loadEverything() {
     ui.state = null; // a first paint: nothing flashes as "new"
     applyState(state.value);
     paintWelcome();
+  } else if (!navigator.onLine) {
+    paintReply({ tone: 'warn', text: 'Offline. Type or dictate into the command field to save a command for later.' });
   } else {
     paintReply({
       tone: 'error',
@@ -224,7 +271,7 @@ async function resetDemo() {
 /* ------------------------------------------------------------------ */
 
 /** Draw the reply area: what was heard, the answer, and any buttons. */
-function paintReply({ tone = 'idle', heard = '', text = '', intent = '', confidence = null, buttons = [], choose = false, link = null, card = null }) {
+function paintReply({ tone = 'idle', heard = '', text = '', intent = '', confidence = null, buttons = [], choose = false, link = null, card = null, source }) {
   const { reply } = els;
   reply.dataset.tone = TONES[tone] ? tone : 'ok';
 
@@ -249,6 +296,7 @@ function paintReply({ tone = 'idle', heard = '', text = '', intent = '', confide
   els.replyCard.hidden = !hasCard;
 
   const meta = [];
+  if (source === 'flow') meta.push(h('span', { class: 'pill voice-flow-chip' }, 'Wispr Flow dictation'));
   if (intent) meta.push(h('code', { class: 'intent', title: 'What BolDukaan understood' }, intent));
   if (intent && typeof confidence === 'number') meta.push(confidenceMeter(confidence));
   els.replyMeta.replaceChildren(...meta);
@@ -270,6 +318,7 @@ function paintReply({ tone = 'idle', heard = '', text = '', intent = '', confide
 function paintResult(result, source) {
   const pending = ui.state?.pending;
   paintReply({
+    source,
     tone: result.reply?.tone ?? (result.ok ? 'ok' : 'error'),
     heard: result.heard,
     text: result.reply?.text ?? '',
@@ -281,10 +330,6 @@ function paintResult(result, source) {
     link: result.reply?.link ?? result.link,
     card: result.reply?.card,
   });
-  if (source === 'flow') {
-    els.replyMeta.append(h('span', { class: 'pill voice-flow-chip' }, 'Wispr Flow dictation'));
-    els.replyMeta.hidden = false;
-  }
 }
 
 function paintThinking(phrase) {
@@ -408,6 +453,7 @@ function applyState(state, highlight = null) {
   if (!state) return;
   const firstPaint = !ui.state;
   ui.state = state;
+  offline.rememberShop(state);
 
   renderShop(state.shop);
   renderCounter(state, highlight, firstPaint);
@@ -537,4 +583,6 @@ wire();
 screen.render();
 paintWelcome();
 updateVoiceStatus();
-loadEverything();
+mountSharedCommand(voiceRoot, ctx.send);
+loadEverything().then(offline.run);
+void registerOfflineShell();

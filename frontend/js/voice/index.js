@@ -112,6 +112,7 @@ export function mountVoice(ctx, {
   }
 
   function hide() {
+    if (previewField) dictation.suspend(previewField);
     if (controls.bubble.hidePopover && controls.bubble.matches(':popover-open')) controls.bubble.hidePopover();
     controls.bubble.hidden = true;
     controls.open.setAttribute('aria-expanded', 'false');

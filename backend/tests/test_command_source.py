@@ -10,12 +10,12 @@ def test_command_route_passes_new_sources(source, monkeypatch, tmp_path):
 
     received = []
 
-    def handle(text, actual_source, request_id):
-        received.append((text, actual_source, request_id))
+    def handle(text, actual_source, request_id, language):
+        received.append((text, actual_source, request_id, language))
         return {"ok": True}
 
     monkeypatch.setattr(main, "shop", SimpleNamespace(handle=handle))
-    command = main.Command(text="kitna hua", source=source, id="example-id")
+    command = main.Command(text="kitna hua", source=source, id="example-id", language="hi-IN")
     assert main.command(command) == {"ok": True}
-    assert received == [("kitna hua", source, "example-id")]
+    assert received == [("kitna hua", source, "example-id", "hi-IN")]
 
