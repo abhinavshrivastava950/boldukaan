@@ -268,13 +268,15 @@ def stock_check(ctx, product, qty):
     """A warning (text, say) when a bill line needs more than the counted stock.
 
     The engine adds the question ("Phir bhi bill banaun?"), so this returns only
-    the fact. Items whose stock was never counted (no stock history yet, e.g. an
-    item added at the counter a moment ago) are not warned about.
+    the fact. A sales history alone does not establish a counted stock balance.
     """
     if product["stock"] >= qty:
         return None
-    if product["stock"] <= 0 and ctx.db.one(
-            "SELECT 1 FROM stock_movements WHERE shop_id = ? AND product_id = ? LIMIT 1",
+    if ctx.db.one(
+            "SELECT 1 FROM stock_movements m WHERE m.shop_id = ? AND m.product_id = ?"
+            " AND m.type IN ('stock_in', 'adjust') AND NOT EXISTS (SELECT 1 FROM stock_movements r"
+            " WHERE r.shop_id = m.shop_id AND r.type = 'reversal'"
+            " AND r.ref_type IN ('movement', 'stock_movement') AND r.ref_id = m.id) LIMIT 1",
             (ctx.shop_id, product["id"])) is None:
         return None
     available = max(0, product["stock"])
@@ -693,6 +695,26 @@ class StockFeature(Feature):
 
     def line_check(self, ctx, product, qty):
         return stock_check(ctx, product, qty)
+
+    def confirm_notes(self, ctx, action):
+        spoken = action.get("spoken_amount_paise")
+        items = action.get("spoken_items")
+        if spoken is None or not items:
+            return []
+        quantities = {}
+        for item in items:
+            pid = item["product_id"]
+            quantities[pid] = quantities.get(pid, 0) + item["qty"]
+        products = {pid: product(ctx.db, ctx.shop_id, pid) for pid in quantities}
+        expected = sum(fmt.line_amount(qty, products[pid]["price_paise"]) for pid, qty in quantities.items())
+        # Ignore small differences and amounts within a factor of three.
+        if expected <= 0 or abs(spoken - expected) < 2000 or max(spoken, expected) < 3 * min(spoken, expected):
+            return []
+        only = next(iter(products.values())) if len(products) == 1 else None
+        name = only["name"] if only else "In saamaanon"
+        name_hi = only["name_hi"] if only else "इन सामानों"
+        return [(f"{name} ka daam {fmt.money(expected)} hai, aapne {fmt.money(spoken)} bola. Sahi hai?",
+                 f"{name_hi} का दाम {fmt.money_say(expected)} है, आपने {fmt.money_say(spoken)} बोला। सही है?")]
 
     def on_event(self, ctx, event, data):
         if event != "supplier_replacement" or data.get("product_id") is None:

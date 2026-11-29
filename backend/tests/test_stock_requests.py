@@ -103,17 +103,22 @@ def test_damage_count_and_replacement_undo(db):
     assert stock.product(db, 1, 1)["stock"] == 10
 
 
-def test_billing_stock_check_and_ambiguity():
+def test_billing_stock_check_and_ambiguity(db):
     products = [{"id": 1, "name": "Aata", "aliases": ["flour"]},
                 {"id": 2, "name": "Besan", "aliases": ["flour"]}]
     assert stock.matching_products(products, "flour") == [1, 2]
     assert stock.matching_products(products, "gluten-free aata") == []
-    row = {"stock": 1, "unit": "kg"}
-    assert stock.stock_check(SimpleNamespace(), row, 1) is None
-    assert stock.stock_check(SimpleNamespace(), row, 2) == (
-        "Stock mein sirf 1 kg hai.",
-        "स्टॉक में सिर्फ़ एक किलो है।",
+    ctx = SimpleNamespace(db=db, shop_id=1)
+    assert stock.stock_check(ctx, dict(stock.product(db, 1, 1)), 11) is None
+    adjustment = stock.adjust_stock(db, 1, 1, 1, AT)
+    row = dict(stock.product(db, 1, 1))
+    assert stock.stock_check(ctx, row, 1) is None
+    assert stock.stock_check(ctx, row, 2) == (
+        "Stock mein sirf 1 kg Aata hai.",
+        "स्टॉक में सिर्फ़ एक किलो आटा है।",
     )
+    stock.reverse_movement(db, 1, adjustment, AT)
+    assert stock.stock_check(ctx, dict(stock.product(db, 1, 1)), 11) is None
 
 
 def test_reorder_profit_and_product_sales(db):
