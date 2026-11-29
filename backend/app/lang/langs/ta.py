@@ -40,6 +40,19 @@ WORDS = {
     "haan": "ஆம்|ஆமாம்|aam|aamaam", "nahi": "இல்லை|வேண்டாம்|illai|vendaam", "aur": "மற்றும்|matrum",
 }
 
+NAVIGATION = {
+    "show": "காட்டுங்கள்|காட்டுங்க|காட்டு|kaattungal|kaattunga|kaattu",
+    "open": "திறக்கவும்|திறங்க|thirakkavum|thiranga",
+    "home": "முகப்புக்குச் செல்லுங்கள்|முகப்பு|பின்னால் போ|mugappukku sellungal|mugappu|pinnaal po",
+    "khata": "கணக்கு|கணக்குப் புத்தகம்|kanakku|kanakku puthagam",
+    "stock": "இருப்பு|ஸ்டாக்|iruppu|staak",
+    "galla": "கல்லா|பணப்பெட்டி|kallaa|panappetti",
+    "supplier": "சப்ளையர்|விநியோகஸ்தர்|saplayar|viniyogasthar",
+    "upi": "யுபிஐ|யூபிஐ|yupiai",
+    "online": "ஆன்லைன்|aanlain",
+    "settings": "அமைப்புகள்|செட்டிங்ஸ்|amaippugal|settingz",
+}
+
 PRODUCTS = {
     "Chawal": "அரிசி|arisi", "Cheeni": "சர்க்கரை|sarkkarai|சீனி|seeni", "Doodh": "பால்|paal",
     "Namak": "உப்பு|uppu", "Ande": "முட்டை|muttai|முட்டைகள்|muttaigal",

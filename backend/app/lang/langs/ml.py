@@ -36,6 +36,19 @@ WORDS = {
     "haan": "അതെ|athe|ശരി|shari", "nahi": "ഇല്ല|വേണ്ട|illa|venda", "aur": "കൂടാതെ|koodathe",
 }
 
+NAVIGATION = {
+    "show": "കാണിക്കൂ|കാണിക്കണം|kaanikkuka|kaanikkoo|kaanikkane",
+    "open": "തുറക്കൂ|തുറക്കുക|thurakkoo|thurakkuka",
+    "home": "പിന്നോട്ട് പോകൂ|തിരിച്ചു പോകൂ|ഹോമിലേക്ക് പോകൂ|pinnottu pokoo|thirichu pokoo|homilekku pokoo",
+    "khata": "കണക്ക്|കണക്കുപുസ്തകം|kanakku|kanakkupusthakam",
+    "stock": "സ്റ്റോക്ക്|ശേഖരം|stokk|shekharam",
+    "galla": "പണപ്പെട്ടി|panappetti",
+    "supplier": "സപ്ലയർ|വിതരണക്കാരൻ|saplayar|vitharanakkaran",
+    "upi": "യുപിഐ|യു.പി.ഐ|yupiai",
+    "online": "ഓൺലൈൻ|onlain",
+    "settings": "സെറ്റിങ്സ്|ക്രമീകരണങ്ങൾ|kramikaranangal",
+}
+
 PRODUCTS = {
     "Chawal": "അരി|ari", "Cheeni": "പഞ്ചസാര|panchasaara", "Doodh": "പാൽ|paal",
     "Namak": "ഉപ്പ്|uppu", "Ande": "മുട്ട|mutta|മുട്ടകൾ|muttakal", "Sabun": "സോപ്പ്|soppu|soappu",

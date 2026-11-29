@@ -33,6 +33,19 @@ WORDS = {
     "aur": "এবং|ebong|ও",
 }
 
+NAVIGATION = {
+    "show": "দেখান|dekhaan|dekhan",
+    "open": "খুলুন|khulun",
+    "home": "পিছনে যান|পেছনে যান|মূল পাতায় যান|হোমে যান|pichhone jaan|pechhone jaan|home jaan",
+    "khata": "খাতা|হিসাবের খাতা|khaata|hisaber khata",
+    "stock": "স্টক|মজুত|mojut|majoot",
+    "galla": "ক্যাশবাক্স|নগদের বাক্স|cashbaksho|nogoder baksho",
+    "supplier": "সরবরাহকারী|সাপ্লায়ার|shorborahokari|sorborahokari",
+    "upi": "ইউপিআই|iupiai",
+    "online": "অনলাইন|onlain",
+    "settings": "সেটিংস|settingz",
+}
+
 PRODUCTS = {
     "Chawal": "চাল|চালের|chaal|chaler", "Cheeni": "চিনি|chini", "Doodh": "দুধ|dudh",
     "Namak": "লবণ|lobon|নুন|nun", "Ande": "ডিম|dim", "Sabun": "সাবান|saban",
