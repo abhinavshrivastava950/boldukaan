@@ -64,7 +64,7 @@ class Shop:
     def ctx(self) -> features.Ctx:
         return features.Ctx(self, self.db, self.shop_id)
 
-    def reset(self) -> None:
+    def reset(self, *, tour: bool = False) -> None:
         if self.shop_id != 1:
             raise ValueError("Only the demo shop can be reset")
         db = self.db
@@ -91,11 +91,12 @@ class Shop:
                     sales.close(self.ctx, lines, cid, [_payment("udhaar", sales.total_for(lines))], at, adjust_stock=False)
                 else:
                     credit.record(self.ctx, cid, "payment", to_paise(what), "Cash diya", at=at, notify=False)
-            for hour, what in seed.TODAY_CASH:
-                at = t0.replace(hour=hour, minute=12, second=0)
-                if at < t0:
-                    lines = [(by_name[name], qty) for name, qty in what]
-                    sales.close(self.ctx, lines, None, [_payment("cash", sales.total_for(lines))], at, adjust_stock=False)
+            if not tour:
+                for hour, what in seed.TODAY_CASH:
+                    at = t0.replace(hour=hour, minute=12, second=0)
+                    if at < t0:
+                        lines = [(by_name[name], qty) for name, qty in what]
+                        sales.close(self.ctx, lines, None, [_payment("cash", sales.total_for(lines))], at, adjust_stock=False)
             for feature in features.FEATURES:
                 feature.seed(self.ctx, t0)
 

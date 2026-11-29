@@ -231,15 +231,15 @@ def activate_bill(bill_id: str, shop: SelectedShop, key: RequestKey = None) -> J
 
 
 @router.post("/reset")
-def reset(shop: UnlockedShop, key: RequestKey = None) -> JSONResponse:
+def reset(shop: UnlockedShop, key: RequestKey = None, tour: bool = False) -> JSONResponse:
     if shop.shop_id != 1:
         raise HTTPException(409, "Select the demo shop to reset its data.")
 
     def reset_and_read():
-        shop.reset()
+        shop.reset(tour=tour)
         return shop.state()
 
-    return _write(shop, "reset", key, 200, reset_and_read, state_result=True)
+    return _write(shop, "reset/tour" if tour else "reset", key, 200, reset_and_read, state_result=True)
 
 
 @router.get("/shops")

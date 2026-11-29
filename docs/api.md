@@ -12,7 +12,7 @@ Prices and amounts ending in `_paise` are integers. For example, ₹12.50 is `12
 | `GET /api/config` | Selected shop cookie is optional. | `200` with `shop_name`, `language`, `version`, `speech.browser`, `ai_fallback_key_set`, and `languages`. Each language has `code`, `label`, `name`, and `tts`. |
 | `GET /api/state` | Selected shop cookie is optional. | `200` with the current [counter state](#counter-state). |
 | `POST /api/command` | JSON with `text` and optional `source`, `language`, `id`, and `pending_id`. | `200` with the command result and counter state. See the example below for domain-level confirmation and failure responses. |
-| `POST /api/reset` | Empty body. Select the demo shop and unlock it if it has a PIN. | `200` with reseeded state. Removes the demo shop's records and requests, clears its PIN, and leaves other shops' data intact. Returns `409` for another shop. |
+| `POST /api/reset` | Empty body. Select the demo shop and unlock it if it has a PIN. Optional `tour=true` query starts the judge tour with zero itemised sales for the current day. | `200` with reseeded state. Removes the demo shop's records and requests, clears its PIN, and leaves other shops' data intact. Returns `409` for another shop. |
 
 The app serves the counter at `GET /`, Swagger UI at `GET /api/docs`, its redirect helper at `GET /docs/oauth2-redirect`, and the JSON schema at `GET /openapi.json`. The public HTML routes are described [below](#public-pages).
 
