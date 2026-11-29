@@ -40,7 +40,6 @@
 #counter-view .voice-intro,
 #counter-view .voice-settings,
 #counter-view #reply[data-tone="idle"],
-#secondary-view .chips-wrap,
 #sales-chart:not([data-active]) {
   display: none;
 }
@@ -84,6 +83,36 @@
 
 .simple-home .chip {
   min-height: 48px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.screen-hint-copy {
+  position: static;
+  display: block;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip: auto;
+  margin-block-end: 4px;
+  color: var(--ink-2);
+  font-size: 1rem;
+  line-height: 1.35;
+  white-space: normal;
+}
+
+.secondary-view .chips-wrap {
+  display: block;
+  min-width: 0;
+}
+
+.secondary-view .chips {
+  flex-wrap: wrap;
+  overflow: visible;
+}
+
+.secondary-view .chip {
+  max-width: 100%;
   white-space: normal;
   overflow-wrap: anywhere;
 }

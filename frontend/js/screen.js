@@ -3,6 +3,23 @@ import { $, desktop, h, icon } from './ui.js';
 
 const PHONE_TABS = new Set(['counter', 'khata', 'stock', 'galla']);
 
+const SCREEN_HELP = {
+  counter: {
+    hint: 'Bikri, udhaar ya jama boliye.',
+    examples: ['Ramesh ko 200 udhaar likho', 'Sita ne 150 diye', 'aaj galle mein 4200 hai'],
+  },
+  khata: { hint: 'Baaki poochhein ya jama batayein.', example: 'kiska kitna baaki hai' },
+  stock: { hint: 'Stock, aamad ya kami boliye.', example: 'aata kitna bacha hai' },
+  requests: { hint: 'Grahak ki maang ya aaya saamaan poochhein.', example: 'customers ke liye kya mangwana hai' },
+  suppliers: { hint: 'Supplier ka baaki ya follow-up poochhein.', example: 'Sharma se kya lena baaki hai' },
+  galla: { hint: 'Ginti, kharcha ya aaj ka hisaab boliye.', example: 'din ka hisaab' },
+  upi: { hint: 'UPI message ya aaj ka jama poochhein.', example: 'UPI inbox' },
+  online: { hint: 'Dukaan ka link bolkar maangiye.', example: 'dukaan ka link do' },
+  bills: { hint: 'Bill mein saamaan bolkar jodiye.', example: 'ek Maggi' },
+  activity: { hint: 'Aaj ki bikri ya pichhla bill poochhein.', example: 'aaj ki bikri kitni hui' },
+  settings: { hint: 'Purana khata import karne ko boliye.', example: 'purani khata daalni hai' },
+};
+
 export function createScreen(ctx, renderSettings) {
   const main = $('#view-root');
   const nav = $('#view-nav');
@@ -18,6 +35,8 @@ export function createScreen(ctx, renderSettings) {
   const activity = $('#activity-view');
   const chart = $('#sales-chart');
   const khata = $('#khata');
+  const hint = $('#chips-label');
+  const examples = $('#chips');
   const khataAnchor = document.createComment('Khata position on Counter');
   khata.before(khataAnchor);
 
@@ -66,6 +85,7 @@ export function createScreen(ctx, renderSettings) {
     const views = listViews(defaults);
     const view = views.find(({ id }) => id === active);
     const state = ctx.state();
+    renderScreenHelp(active);
     drawNavigation(views, state);
     main.setAttribute('aria-label', view.label);
     chart.toggleAttribute('data-active', active === 'galla');
@@ -85,6 +105,18 @@ export function createScreen(ctx, renderSettings) {
     placeView(node);
     if (node === bills) drawPanels(counterPanels, 'counter', state, ctx);
     if (node === activity) drawPanels(homePanels, 'home', state, ctx);
+  }
+
+  function renderScreenHelp(id) {
+    const help = SCREEN_HELP[id] ?? { hint: 'Is screen par apna sawaal boliye.', example: 'kya kya bol sakte hain' };
+    hint.textContent = help.hint;
+    const phrases = help.examples ?? [help.example];
+    examples.replaceChildren(...phrases.map((phrase) => h('li', {},
+      h('button', {
+        type: 'button', class: 'chip', lang: 'hi-Latn',
+        onclick: () => ctx.send(phrase, { source: 'chip' }),
+      }, phrase),
+    )));
   }
 
   function placeView(node) {
