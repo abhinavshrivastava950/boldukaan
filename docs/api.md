@@ -43,6 +43,7 @@ The demo returns an `asked` result with `intent: "supplier.report"` and this exc
     "tone": "ask"
   },
   "actions": [{"label": "Haan ✓", "send": "haan"}, {"label": "Nahi", "send": "nahi"}],
+  "events": [],
   "card": {
     "type": "supplier.review",
     "promised_qty": 12,
@@ -68,6 +69,7 @@ The full command envelope contains the following fields.
 | `actions` | Buttons with `label`, `send`, and sometimes `pending_id`. |
 | `link`, `highlight` | `link` is `null` or `{label, url}`. Open draft links on the user's click. `highlight` is `null` or an object with a `type` and optional `id`. |
 | `card` | `null` or typed data with a `type` such as `bill.split`, `supplier.review`, or `upi.qr`. Render `reply.text` as the fallback. |
+| `events` | Public command events in emission order. See [architecture §6.1](architecture.md#61-screen-facing-contracts-binding) for the cash memo and payment shapes. |
 | `state` | The same shape as `GET /api/state`. |
 
 ### Counter state

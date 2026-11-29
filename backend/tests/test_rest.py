@@ -1,13 +1,14 @@
 import json
+from datetime import datetime, timedelta
 from http.cookies import SimpleCookie
 from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException, Request
 
-from app import api
+from app import api, features
 from app.api_context import SHOP_COOKIE, get_shop, require_khata
-from app.db import Database
+from app.db import IST, Database
 from app.engine import Shop
 from app.services import InvalidRecord, MissingRecord, shops
 
@@ -40,16 +41,22 @@ def counter():
     db.conn.close()
 
 
-def test_inventory_writes_are_scoped_replayable_and_reversible(counter):
+def test_inventory_writes_are_scoped_replayable_and_reversible(counter, monkeypatch):
+    at = datetime(2026, 11, 29, 19, tzinfo=IST)
+    monkeypatch.setattr(features, "now", lambda: at)
     demo = counter.selected()
     assert api.add_shop(api.ShopInput(name="Test Shop", owner="Test Owner"), counter.request(), demo,
                         key="shop").status_code == 201
     response = api.add_shop(api.ShopInput(name="Test Shop", owner="Test Owner"), counter.request(), demo, key="shop")
     created = counter.accept(response)
+    assert created["features"]["galla"]["end"] == at.isoformat()
     other = counter.selected()
     assert other.shop_id == created["shop"]["id"] != demo.shop_id
-    assert api.add_shop(api.ShopInput(name="Test Shop", owner="Test Owner"), counter.request(), other,
-                        key="shop").body == response.body
+    at += timedelta(seconds=1)
+    replay = counter.accept(api.add_shop(api.ShopInput(name="Test Shop", owner="Test Owner"),
+                                       counter.request(), other, key="shop"))
+    assert replay["shop"] == created["shop"]
+    assert replay["features"]["galla"]["end"] == at.isoformat()
     assert len(api.list_shops(other)["shops"]) == 2
     assert api.products(other) == {"products": []}
     assert api.customers(other) == {"customers": []}
