@@ -69,8 +69,15 @@
   justify-self: start;
 }
 
+.voice-queue-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .voice-intro[hidden],
 .voice-queue[hidden],
+.voice-queue [hidden],
 .voice-bubble [hidden],
 .voice-bubble[hidden] {
   display: none;

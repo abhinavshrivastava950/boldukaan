@@ -1,4 +1,6 @@
 const android = navigator.userAgentData?.platform === 'Android' || /Android/i.test(navigator.userAgent);
+export const browserMicHint = 'Tap the mic or hold Ctrl + Space.';
+export const flowReviewHint = 'In Wispr Flow mode, dictate into the command field, then review and run.';
 export const flowShortcut = android
   ? 'Tap the Flow bubble to dictate with Wispr Flow.'
   : /Mac/i.test(navigator.userAgentData?.platform ?? navigator.platform)
@@ -13,8 +15,8 @@ export function createVoicePanel(settingsRoot, bubbleRoot) {
     </div>
     <div class="voice-intro card" data-voice="intro" hidden>
       <strong>Speak with BolDukaan</strong>
-      <p>Hold Ctrl + Space to dictate with your browser. Tap the shortcut to start or stop. Browser speech recognition needs internet.</p>
-      <p>Already use Wispr Flow? Turn on Wispr Flow in Voice options, then dictate into the command field.</p>
+      <p>${browserMicHint} Tap Ctrl + Space to start or stop. Browser speech recognition needs internet.</p>
+      <p>Turn on Wispr Flow mode in Voice options to dictate into the command field. Review the text, then choose Run command or press Enter.</p>
       <button type="button" class="btn" data-voice="dismiss">Got it</button>
     </div>`;
 
@@ -47,10 +49,15 @@ export function createVoicePanel(settingsRoot, bubbleRoot) {
         </select>
       </label>
       <label class="voice-flow-toggle"><input type="checkbox" data-voice="flow"> Wispr Flow</label>
+      <label class="voice-flow-toggle" data-voice="auto-label" hidden>
+        <input type="checkbox" data-voice="auto"> Automatically run Wispr Flow commands after a pause
+      </label>
       <details data-voice="help">
         <summary>Use with Wispr Flow</summary>
+        <p>${browserMicHint} Open Wispr Flow mode in Voice options to dictate with the Wispr Flow app.</p>
         <p>Windows: focus a text field and hold Ctrl + Win, or use your configured shortcut.</p>
         <p>Android: focus a text field and tap the Flow bubble.</p>
+        <p>Review your words, then choose Run command or press Enter. Choose Edit to change the text first.</p>
       </details>
       <small>Browser speech recognition needs internet.</small>
     </section>`;
