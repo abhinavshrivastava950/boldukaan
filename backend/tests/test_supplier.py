@@ -89,6 +89,26 @@ def test_retry_and_double_resolution(ctx):
         supplier.save_resolution(ctx, "again", issue_id, "refund", qty=1, amount_paise=9600)
 
 
+@pytest.mark.parametrize("contact, recipient", [
+    ("+1 (202) 555-0142", "/12025550142"),
+    ("Office: +1 (202) 555-0142", "/"),
+    ("+1 (202) 555-0142 ext 9", "/"),
+    ("+1 (202) 555-0142 / alternate", "/"),
+    (None, "/"),
+])
+def test_whatsapp_draft_formats_only_unambiguous_contacts_and_encodes_text(ctx, contact, recipient):
+    event, _ = report(ctx, reference='DEMO & Sons "432"')
+    issue = supplier.get_issue(ctx, event["issue_id"])
+    ctx.db.run("UPDATE suppliers SET phone = ? WHERE shop_id = ? AND id = ?",
+               (contact, ctx.shop_id, issue["supplier_id"]))
+
+    url = urlsplit(supplier.follow_up(ctx, [issue])["url"])
+    assert (url.scheme, url.netloc, url.path) == ("https", "wa.me", recipient)
+    query = parse_qs(url.query)
+    assert set(query) == {"text"}
+    assert 'DEMO & Sons "432"' in query["text"][0]
+
+
 def test_ambiguous_name_and_shop_scope(ctx):
     event, _ = report(ctx)
     report(ctx, "second", supplier_name="Sharma Wholesale")
