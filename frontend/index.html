@@ -196,19 +196,21 @@
 
   <div id="voice-bubble-root"></div>
   <section class="reply-sheet" id="reply-sheet" popover="manual" role="dialog" aria-labelledby="reply-sheet-title" hidden>
-    <header class="reply-sheet-header">
-      <h2 id="reply-sheet-title" tabindex="-1">BolDukaan ka jawab</h2>
-      <button class="btn" type="button" aria-label="Close reply">×</button>
+    <header class="reply-sheet-header card-head">
+      <h2 class="card-title" id="reply-sheet-title" tabindex="-1"><span lang="hi">जवाब</span> <span class="card-title-en">Reply</span></h2>
+      <button class="btn" type="button" aria-label="Close reply"><span aria-hidden="true">×</span></button>
     </header>
     <div class="reply" id="reply" data-tone="idle" aria-live="polite">
-      <p class="reply-heard" id="reply-heard" hidden><span class="reply-heard-label">Suna</span> <q id="reply-heard-text"></q></p>
-      <div class="reply-main">
-        <span class="reply-icon" id="reply-icon" aria-hidden="true"></span>
-        <p class="reply-text" id="reply-text"></p>
-        <span class="speaking" aria-hidden="true"><i></i><i></i><i></i></span>
+      <div class="reply-sheet-body">
+        <p class="reply-heard" id="reply-heard" hidden><span class="reply-heard-label">Suna</span> <q id="reply-heard-text"></q></p>
+        <div class="reply-main">
+          <span class="reply-icon" id="reply-icon" aria-hidden="true"></span>
+          <p class="reply-text" id="reply-text"></p>
+          <span class="speaking" aria-hidden="true"><i></i><i></i><i></i></span>
+        </div>
+        <div class="reply-meta" id="reply-meta" hidden></div>
+        <div class="reply-card" id="reply-card" hidden></div>
       </div>
-      <div class="reply-meta" id="reply-meta" hidden></div>
-      <div class="reply-card" id="reply-card" hidden></div>
       <div class="reply-actions" id="reply-actions" hidden></div>
     </div>
   </section>

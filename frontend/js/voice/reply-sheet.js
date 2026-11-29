@@ -1,6 +1,7 @@
 export function mountReplySheet(sheet) {
   const heading = sheet.querySelector('h2');
   const closeButton = sheet.querySelector('button');
+  const body = sheet.querySelector('.reply-sheet-body');
   let opened = false;
   let previousFocus;
 
@@ -22,6 +23,7 @@ export function mountReplySheet(sheet) {
 
   return {
     open({ focus = false, raise = false } = {}) {
+      if (!opened || raise) body.scrollTop = 0;
       if (!opened) {
         previousFocus = document.activeElement;
         opened = true;

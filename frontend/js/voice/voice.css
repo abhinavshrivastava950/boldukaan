@@ -4,21 +4,24 @@
 }
 
 .reply-sheet {
+  --sheet-gutter: clamp(12px, 3vw, 20px);
+  --sheet-bottom: calc(var(--reply-sheet-bottom, var(--view-nav-h, 0px)) + 8px);
   position: fixed;
-  inset: auto max(12px, env(safe-area-inset-right))
-    calc(var(--reply-sheet-bottom, var(--view-nav-h, 0px)) + 12px) auto;
+  inset: auto max(8px, env(safe-area-inset-right)) var(--sheet-bottom) auto;
   z-index: 40;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
   margin: 0;
-  padding: 0 16px 16px;
-  width: min(36rem, calc(100vw - 24px));
-  max-height: min(64dvh, 48rem);
-  overflow: auto;
-  overscroll-behavior: contain;
-  border: 1px solid var(--line-2);
+  padding: 0;
+  width: min(36rem, calc(100vw - max(8px, env(safe-area-inset-left)) - max(8px, env(safe-area-inset-right))));
+  max-height: min(44rem, 80dvh, calc(100dvh - var(--sheet-bottom) - 12px));
+  overflow: hidden;
+  border: 1.5px solid var(--line-2);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lift);
-  background: var(--card);
+  background: var(--paper);
   color: var(--ink);
+  font-size: 1.0625rem;
 }
 
 .reply-sheet[hidden] {
@@ -26,40 +29,115 @@
 }
 
 .reply-sheet-header {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 0;
-  background: var(--card);
+  margin: 0;
+  padding: 6px var(--sheet-gutter);
+  border-block-end: 1px solid var(--line);
 }
 
-.reply-sheet-header h2 {
-  font-size: 1.125rem;
+.reply-sheet-header .card-title-en {
+  color: var(--ink-3);
+  font-size: 1.0625rem;
 }
 
 .reply-sheet-header .btn {
   min-width: 48px;
   min-height: 48px;
+  padding: 0;
+  font-size: 1.5rem;
+  line-height: 1;
 }
 
-.reply-sheet .reply {
+#reply-sheet .reply {
+  grid-area: auto;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  align-self: stretch;
+  gap: 0;
   min-width: 0;
+  min-height: 0;
+  opacity: 1;
   overflow-wrap: anywhere;
 }
 
-.reply-sheet .reply-actions {
-  position: sticky;
-  bottom: -16px;
-  padding-block: 6px;
-  background: var(--card);
+.reply-sheet-body {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 14px;
+  padding: 14px var(--sheet-gutter);
 }
 
-.reply-sheet .reply-actions button {
+.reply-sheet .reply-card {
+  margin: 0;
+}
+
+.reply-sheet .reply-heard {
+  border-color: var(--brand);
+  background: var(--paper-2);
+  font-size: inherit;
+}
+
+.reply-sheet .reply-heard-label {
+  color: var(--ink-2);
+  font-size: inherit;
+}
+
+.reply-sheet :is([data-source="voice"], [data-source="flow"]) .reply-heard {
+  border-color: var(--voice);
+  background: var(--voice-soft);
+}
+
+.reply-sheet :is([data-source="voice"], [data-source="flow"]) .reply-heard-label {
+  color: var(--voice-deep);
+}
+
+.reply-sheet .reply:is([data-tone="ask"], [data-tone="busy"]) {
+  --tone: var(--brand);
+  --tone-soft: var(--brand-soft);
+}
+
+.reply-sheet .reply[data-tone="warn"] {
+  --tone: var(--ink-2);
+  --tone-soft: var(--paper-2);
+}
+
+.reply-sheet .intent,
+.reply-sheet .conf,
+.reply-sheet .reply-meta:not(:has(.voice-flow-chip)) {
+  display: none;
+}
+
+.reply-sheet .reply-actions {
+  padding: 10px var(--sheet-gutter);
+  border-block-start: 1px solid var(--line);
+}
+
+.reply-sheet .reply-actions > * {
+  flex: 1 1 auto;
+  justify-content: center;
+  min-width: 48px;
   min-height: 48px;
+  font-size: inherit;
+}
+
+.reply-sheet .reply-link {
+  border: 1.5px solid var(--line-2);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.reply-sheet .reply-link:hover {
+  border-color: var(--brand);
+}
+
+@media (min-width: 1024px) {
+  .reply-sheet {
+    --sheet-bottom: var(--reply-sheet-bottom, 16px);
+    right: max(16px, env(safe-area-inset-right));
+  }
 }
 
 .voice-settings {
