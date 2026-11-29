@@ -102,17 +102,35 @@ def _period(shop_id: int, start: str | None, stop: str | None) -> tuple[str, tup
 def payment_entries(db: Database, shop_id: int, start: datetime, end: datetime, *,
                     pay_mode: str | None = None) -> list[dict]:
     """Return itemised bill payments still active at the inclusive reporting cutoff."""
+    return _payment_entries(db, shop_id, start, end, pay_mode=pay_mode, as_of_cutoff=True)
+
+
+def _payment_entries(db: Database, shop_id: int, start: datetime, end: datetime, *,
+                     pay_mode: str | None = None, as_of_cutoff: bool) -> list[dict]:
     stop = iso(end)
+    bill_filter = "(b.status = 'closed' OR b.voided_at > ?)" if as_of_cutoff else "b.status = 'closed'"
     mode_filter = " AND p.mode = ?" if pay_mode is not None else ""
-    args = (shop_id, iso(start), stop, stop)
+    args = (shop_id, iso(start), stop)
+    if as_of_cutoff:
+        args = (*args, stop)
     if pay_mode is not None:
         args = (*args, pay_mode)
     rows = db.q(
         "SELECT p.*, b.created_at FROM bills b JOIN bill_payments p ON p.bill_id = b.id AND p.shop_id = b.shop_id"
-        " WHERE b.shop_id = ? AND b.created_at BETWEEN ? AND ? AND (b.status = 'closed' OR b.voided_at > ?)"
+        f" WHERE b.shop_id = ? AND b.created_at BETWEEN ? AND ? AND {bill_filter}"
         f"{mode_filter} ORDER BY b.created_at, b.id, p.mode", args,
     )
     return [dict(row) for row in rows]
+
+
+def payments_by_mode(db: Database, shop_id: int, start: datetime, end: datetime) -> dict:
+    """Total closed, non-void bill payments by mode and return their trace rows."""
+    totals = {"cash_paise": 0, "upi_paise": 0, "udhaar_paise": 0}
+    entries = []
+    for row in _payment_entries(db, shop_id, start, end, as_of_cutoff=False):
+        totals[f"{row['mode']}_paise"] += row["amount_paise"]
+        entries.append({key: row[key] for key in ("bill_id", "mode", "amount_paise", "created_at")})
+    return {**totals, "entries": entries}
 
 
 def summary(ctx: Ctx, start: str | None = None, stop: str | None = None) -> dict:

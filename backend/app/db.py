@@ -250,8 +250,8 @@ class Database:
         cur = self.conn.execute(sql, args)
         return cur.lastrowid
 
-    def transaction(self):
-        return _Tx(self.conn)
+    def transaction(self, *, savepoint: bool = False):
+        return _Tx(self.conn, savepoint=savepoint)
 
     def is_empty(self) -> bool:
         return self.one("SELECT id FROM shops WHERE id = 1") is None
@@ -288,15 +288,16 @@ def _identifier(name: str) -> str:
 class _Tx:
     """BEGIN/COMMIT around a block; ROLLBACK if it raises."""
 
-    def __init__(self, conn: sqlite3.Connection):
+    def __init__(self, conn: sqlite3.Connection, *, savepoint: bool = False):
         self.conn = conn
+        self.savepoint = f"tx_{id(self)}" if savepoint else None
 
     def __enter__(self):
-        if not self.conn.in_transaction:
+        self.owner = not self.conn.in_transaction
+        if self.owner:
             self.conn.execute("BEGIN IMMEDIATE")
-            self.owner = True
-        else:
-            self.owner = False
+        elif self.savepoint:
+            self.conn.execute(f"SAVEPOINT {self.savepoint}")
         return self.conn
 
     def __exit__(self, exc_type, exc, tb):
@@ -309,4 +310,8 @@ class _Tx:
                 except BaseException:
                     self.conn.rollback()
                     raise
+        elif self.savepoint:
+            if exc_type:
+                self.conn.execute(f"ROLLBACK TO SAVEPOINT {self.savepoint}")
+            self.conn.execute(f"RELEASE SAVEPOINT {self.savepoint}")
         return False

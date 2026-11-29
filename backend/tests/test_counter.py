@@ -144,3 +144,32 @@ def test_reset_restores_demo(shop):
     say(shop, "haan")
     shop.reset()
     assert balance(shop, "Sita Devi") == 12000
+
+
+@pytest.mark.parametrize(("text", "view"), [
+    ("khata dikhao", "khata"), ("stock dikhao", "stock"), ("galla kholo", "galla"),
+    ("supplier dikhao", "suppliers"), ("UPI dikhao", "upi"), ("dukaan online", "online"),
+    ("settings", "settings"), ("wapas", "counter"), ("requests", "requests"),
+    ("bills", "bills"), ("activity", "activity"), ("खाता खोलो", "khata"),
+])
+def test_bare_navigation_returns_the_screen_id(shop, text, view):
+    result = say(shop, text)
+    assert result["intent"] == f"nav.{view}"
+    assert result["reply"]["navigate"] == view
+    assert result["status"] == "done" and result["events"] == []
+
+
+def test_navigation_preserves_pending_confirmation_and_keeps_specific_queries(shop):
+    pending = say(shop, "Ramesh ko 200 udhaar likho")["state"]["pending"]
+    assert pending["kind"] == "confirm"
+    moved = say(shop, "stock dikhao")
+    assert moved["reply"]["navigate"] == "stock"
+    assert moved["state"]["pending"] == pending
+    assert say(shop, "haan")["status"] == "done"
+    result = say(shop, "Ramesh ka khata dikhao")
+    assert result["intent"] == "balance_query" and "navigate" not in result["reply"]
+    share = say(shop, "dukaan online karo")
+    assert share["intent"] == "online.share" and "navigate" not in share["reply"]
+    locked = Shop(shop.db, khata_unlocked=False)
+    assert locked.handle("khata kholo")["reply"]["navigate"] == "khata"
+    assert locked.handle("khata kholo")["state"]["khata"]["locked"]
