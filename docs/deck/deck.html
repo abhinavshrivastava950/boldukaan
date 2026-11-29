@@ -7,20 +7,25 @@
   <style>
     :root {
       color-scheme: light;
-      --ink: #17181a;
-      --muted: #3a3d42;
+      --ink: #111315;
+      --muted: #2a2f35;
       --accent: #04473f;
       --line: #d6ded5;
-      --paper: #fcfaf4;
-      --voice: #4b238e;
-      --voice-surface: #ede4fc;
-      --dues: #783a00;
-      --dues-surface: #ffedcc;
+      --paper: #fffdf7;
+      --voice: #5b26d6;
+      --voice-surface: #efe6ff;
+      --dues: #823a00;
+      --dues-accent: #f59e0b;
     }
     @font-face {
       font-family: Anek;
       src: url("../../frontend/fonts/anek-latin-latin-wdth-normal.woff2") format("woff2");
       font-weight: 100 800;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: Tiro;
+      src: url("../../frontend/fonts/tiro-devanagari-hindi-latin-400-normal.woff2") format("woff2");
       font-display: swap;
     }
     * { box-sizing: border-box; }
@@ -53,8 +58,9 @@
     .stat { display: block; margin-bottom: 6px; color: var(--accent); font-size: 56px; font-weight: 750; line-height: 1.05; letter-spacing: -.048em; }
     .note { margin-top: auto; padding-top: 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 17px; }
     .statement { align-self: flex-start; padding: 12px 20px; color: var(--voice); background: var(--voice-surface); }
-    .dues { padding: 8px 15px; color: var(--dues); background: var(--dues-surface); }
+    .dues { padding: 8px 15px; color: var(--dues); background: color-mix(in srgb, var(--dues-accent) 16%, var(--paper)); }
     .result { display: grid; align-content: center; gap: 10px; }
+    .result .stat { font-family: Tiro, Anek, serif; font-weight: 400; }
     .math { width: auto; }
     .math td:first-child { width: auto; font-weight: 500; }
     .math td:last-child { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
