@@ -1,0 +1,80 @@
+# Real counter phrases and what BolDukaan should understand from them.
+# Add phrases you record at real shops here, then run:  python -m app.eval
+# columns: phrase <TAB> intent <TAB> items (qty unit product; ...) <TAB> customer <TAB> amount
+# Leave a column empty when it does not apply. Items use the product's own unit.
+do kilo aata, ek Surf aur aadha kilo cheeni	add_items	2 kg Aata; 1 packet Surf; 0.5 kg Cheeni
+do kilo aata ek surf aadha kilo cheeni	add_items	2 kg Aata; 1 packet Surf; 0.5 kg Cheeni
+दो किलो आटा, एक सर्फ और आधा किलो चीनी	add_items	2 kg Aata; 1 packet Surf; 0.5 kg Cheeni
+2 किलो आटा 1 सर्फ आधा किलो चीनी	add_items	2 kg Aata; 1 packet Surf; 0.5 kg Cheeni
+aur ek Maggi	add_items	1 packet Maggi
+दो किलो चीनी और एक मैगी	add_items	2 kg Cheeni; 1 packet Maggi
+aata do kilo cheeni ek kilo	add_items	2 kg Aata; 1 kg Cheeni
+saade teen kilo chawal	add_items	3.5 kg Chawal
+सवा किलो चावल	add_items	1.25 kg Chawal
+dedh kilo aata	add_items	1.5 kg Aata
+ढाई किलो आटा	add_items	2.5 kg Aata
+paav kilo cheeni	add_items	0.25 kg Cheeni
+500 gram cheeni	add_items	0.5 kg Cheeni
+paanch sau gram besan	add_items	0.5 kg Besan
+do darjan ande	add_items	24 piece Ande
+250 gram chai patti	add_items	1 packet Chai Patti
+ek litre doodh	add_items	2 packet Doodh
+do packet doodh aur ek bread	add_items	2 packet Doodh; 1 packet Bread
+ek kilo daal aur do Maggi	add_items	1 kg Toor Dal; 2 packet Maggi
+do kilo aata daal do	add_items	2 kg Aata
+3 Lux sabun	add_items	3 piece Sabun
+ek Parle-G	add_items	1 packet Parle-G
+paanch parle ji	add_items	5 packet Parle-G
+ek packet magi	add_items	1 packet Maggi
+ek litre sarson ka tel	add_items	1 litre Sarson Tel
+आधा लीटर सरसों का तेल	add_items	0.5 litre Sarson Tel
+दस अंडे और दो ब्रेड	add_items	10 piece Ande; 2 packet Bread
+bhaiya do kilo chawal de dijiye	add_items	2 kg Chawal
+ek Colgate aur do machis	add_items	1 piece Colgate; 2 piece Maachis
+Surf hata do	remove_item
+naya bill	clear_bill
+galat ho gaya	undo
+गलत हो गया	undo
+haan	confirm
+हाँ ठीक है	confirm
+नहीं	deny
+Ramesh ke khaate mein daal do	checkout_udhaar		Ramesh Kumar
+रमेश के खाते में डाल दो	checkout_udhaar		Ramesh Kumar
+udhaar mein likh do Sita ke naam	checkout_udhaar		Sita Devi
+Ramesh ke khaate mein do kilo aata likh do	checkout_udhaar	2 kg Aata	Ramesh Kumar
+Raju ke khaate mein daal do	checkout_udhaar		+Raju
+paise mil gaye	checkout_paid
+UPI se diya	checkout_paid
+cash de diye	checkout_paid
+Sita ko 500 udhaar likho	credit_amount		Sita Devi	500
+सीता को 500 उधार लिखो	credit_amount		Sita Devi	500
+Sunil ko 300 udhaar likho	credit_amount		Sunil Sharma|Sunil Verma	300
+Ramesh ne 200 diye	record_payment		Ramesh Kumar	200
+रमेश ने दो सौ रुपये दिए	record_payment		Ramesh Kumar	200
+Mohan se 500 mile	record_payment		Mohan Lal	500
+Sita ne udhaar chukaya 100	record_payment		Sita Devi	100
+Lakshmi ne dhai sau jama kiye	record_payment		Lakshmi Rao	250
+Ramesh ka kitna baaki hai	balance_query		Ramesh Kumar
+रमेश का कितना बाकी है	balance_query		Ramesh Kumar
+Mohan Lal ka hisaab batao	balance_query		Mohan Lal
+kiska kitna baaki hai	all_dues
+Ramesh ko reminder bhej do	send_reminder		Ramesh Kumar
+रमेश को याद दिला दो	send_reminder		Ramesh Kumar
+aaj kitni sale hui	sales_today
+आज कितनी बिक्री हुई	sales_today
+aaj ka hisaab	sales_today
+cheeni kitne ki hai	price_query	1 kg Cheeni
+चीनी कितने की है	price_query	1 kg Cheeni
+Surf ka rate kya hai	price_query	1 packet Surf
+aata kitna bacha hai	stock_query	1 kg Aata
+haldi ka stock	stock_query	1 packet Haldi
+kya kya bol sakte hain	help
+पचास रुपये का तेल	add_items	0.303 litre Sarson Tel
+bees rupaye ki chai patti	add_items	1 packet Chai Patti
+two kg rice and one packet Maggi	add_items	2 kg Chawal; 1 packet Maggi
+half kilo sugar	add_items	0.5 kg Cheeni
+Ramesh paid 200	record_payment		Ramesh Kumar	200
+how much does Ramesh owe	balance_query		Ramesh Kumar
+आटा 5 किलो चावल 2 किलो	add_items	5 kg Aata; 2 kg Chawal
+सुनील शर्मा ने 300 दिए	record_payment		Sunil Sharma	300
+रमेश ने ₹200 दिए	record_payment		Ramesh Kumar	200

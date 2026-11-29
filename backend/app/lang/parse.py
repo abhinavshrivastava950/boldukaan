@@ -1,0 +1,474 @@
+"""Transcript -> a structured shop command.
+
+The parser proposes; the engine decides. Nothing here touches the database:
+the Matcher is built from the shop's product list and customer list, and the
+result is a plain `Parse` that the engine validates before acting.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from difflib import SequenceMatcher
+
+from .lexicon import FILLER_KEYS, FUNCTION_KEYS, UNIT_KEYS, tags_for
+from .normalize import Token, canonical, tokenize
+from .numbers import AMBIGUOUS, is_numberish, read_number
+
+# Product aliases that are also common verbs: "daal" is lentils, but
+# "daal do" means "put it in". These only count as products when a quantity
+# is attached ("ek kilo daal", "daal do kilo").
+VERBISH_PRODUCT_KEYS = {"dal"}
+
+
+@dataclass
+class ItemReq:
+    product_id: int | None
+    name: str                 # product name, or the unknown words as spoken
+    name_raw: str = ""
+    value: float | None = None  # spoken number ("2", "0.5"), None = not said
+    unit: str | None = None     # base of the spoken unit: kg / litre / packet / piece
+    factor: float = 1.0         # gram -> 0.001 kg, darjan -> 12 piece
+    conf: float = 1.0
+
+
+@dataclass
+class CustomerRef:
+    ids: list[int]            # matching customers; more than one = ambiguous
+    name: str                 # as spoken, Roman
+    name_raw: str             # as spoken, original script
+    conf: float = 1.0
+
+
+@dataclass
+class Parse:
+    intent: str
+    confidence: float
+    heard: str
+    items: list[ItemReq] = field(default_factory=list)
+    customer: CustomerRef | None = None
+    new_name: CustomerRef | None = None   # a name that is not a customer yet
+    amount: float | None = None
+    product_ids: list[int] = field(default_factory=list)
+    ordinal: int | None = None
+    tags: set[str] = field(default_factory=set)
+
+
+def _ratio(a: str, b: str) -> float:
+    return SequenceMatcher(None, a, b).ratio()
+
+
+def pretty_name(tokens: list[Token]) -> str:
+    """Roman display form of a spoken name: "raajoo" -> "Raju", "suneel" -> "Sunil"."""
+    out = []
+    for t in tokens:
+        w = t.roman
+        for src, dst in (("aa", "a"), ("ee", "i"), ("oo", "u")):
+            w = w.replace(src, dst)
+        out.append(w[:1].upper() + w[1:])
+    return " ".join(out)
+
+
+class Matcher:
+    """Finds the shop's own products and customers inside a token list."""
+
+    def __init__(self, products: list[dict], customers: list[dict]):
+        self.products = {p["id"]: p for p in products}
+        self.customers = {c["id"]: c for c in customers}
+        self._product_seqs: list[tuple[tuple[str, ...], int]] = []
+        for p in products:
+            names = [p["name"], p.get("name_hi") or ""] + list(p.get("aliases") or [])
+            seen: set[tuple[str, ...]] = set()
+            for alias in names:
+                seq = tuple(t.key for t in tokenize(alias) if not t.sep and t.key)
+                if seq and seq not in seen:
+                    seen.add(seq)
+                    self._product_seqs.append((seq, p["id"]))
+        self._product_seqs.sort(key=lambda s: -len(s[0]))
+        self._customer_seqs: list[tuple[tuple[str, ...], int]] = []
+        for c in customers:
+            for name in (c["name"], c.get("name_hi") or ""):
+                seq = tuple(t.key for t in tokenize(name) if not t.sep and t.key)
+                if seq:
+                    self._customer_seqs.append((seq, c["id"]))
+
+    # -- products -----------------------------------------------------------
+    def product_at(self, tokens: list[Token], i: int, allow_verbish: bool = False):
+        """(product_id, tokens used, confidence) for a product starting at i."""
+        n = len(tokens)
+        if i >= n or tokens[i].sep or tokens[i].is_number:
+            return None
+        for seq, pid in self._product_seqs:
+            k = len(seq)
+            if i + k <= n and tuple(t.key for t in tokens[i:i + k]) == seq:
+                if k == 1 and seq[0] in VERBISH_PRODUCT_KEYS and not allow_verbish:
+                    nxt = tokens[i + 1] if i + 1 < n else None
+                    if not (nxt and is_numberish(nxt) and nxt.key not in AMBIGUOUS):
+                        continue
+                return pid, k, 1.0
+        # Fuzzy match for one content word, e.g. "magi" -> "maggi".
+        key = tokens[i].key
+        if len(key) < 4 or key in FUNCTION_KEYS or key in UNIT_KEYS or is_numberish(tokens[i]):
+            return None
+        best: tuple[float, int] | None = None
+        for seq, pid in self._product_seqs:
+            if len(seq) != 1 or seq[0] in VERBISH_PRODUCT_KEYS:
+                continue
+            r = _ratio(key, seq[0])
+            if r >= 0.8 and (best is None or r > best[0]):
+                best = (r, pid)
+        if best:
+            return best[1], 1, round(best[0], 2)
+        return None
+
+    # -- customers ----------------------------------------------------------
+    def customer_at(self, tokens: list[Token], i: int):
+        """(ids, tokens used, confidence) for a customer name starting at i."""
+        n = len(tokens)
+        if i >= n or tokens[i].sep or tokens[i].is_number:
+            return None
+        key = tokens[i].key
+        if key in FUNCTION_KEYS or key in UNIT_KEYS or len(key) < 2:
+            return None
+        # Full name ("Sunil Sharma") wins over a first name.
+        full: set[int] = set()
+        full_len = 0
+        for seq, cid in self._customer_seqs:
+            k = len(seq)
+            if k >= 2 and i + k <= n and tuple(t.key for t in tokens[i:i + k]) == seq:
+                if k > full_len:
+                    full, full_len = {cid}, k
+                elif k == full_len:
+                    full.add(cid)
+        if full:
+            return sorted(full), full_len, 1.0
+        first = sorted({cid for seq, cid in self._customer_seqs if seq[0] == key})
+        if first:
+            return first, 1, 1.0
+        # A surname alone ("Verma ji") if exactly one customer has it.
+        last = sorted({cid for seq, cid in self._customer_seqs if len(seq) >= 2 and seq[-1] == key})
+        if len(last) == 1 and len(key) >= 4:
+            return last, 1, 0.85
+        if len(key) >= 4:
+            scored: dict[int, float] = {}
+            for seq, cid in self._customer_seqs:
+                r = _ratio(key, seq[0])
+                if r >= 0.8:
+                    scored[cid] = max(scored.get(cid, 0), r)
+            if scored:
+                top = max(scored.values())
+                ids = sorted(c for c, r in scored.items() if r >= top - 0.05)
+                return ids, 1, round(top, 2)
+        return None
+
+
+# ---------------------------------------------------------------------------
+
+
+def _content(tokens: list[Token]) -> list[Token]:
+    return [t for t in tokens if not t.sep]
+
+
+def _find_customer(tokens: list[Token], m: Matcher) -> tuple[CustomerRef | None, set[int]]:
+    for i in range(len(tokens)):
+        hit = m.customer_at(tokens, i)
+        if hit:
+            ids, length, conf = hit
+            span = tokens[i:i + length]
+            ref = CustomerRef(
+                ids=ids,
+                name=" ".join(t.roman.title() for t in span),
+                name_raw=" ".join(t.raw for t in span),
+                conf=conf,
+            )
+            return ref, set(range(i, i + length))
+    return None, set()
+
+
+def _find_new_name(tokens: list[Token], m: Matcher, skip: set[int]) -> tuple[CustomerRef | None, set[int]]:
+    """A person's name that is not a customer yet: the word(s) right before
+    "ke / ka / ko / ne / se" ("Raju ke khaate mein")."""
+    markers = {i for i, t in enumerate(tokens) if tags_for(t.key) & {"KA", "KO", "NE", "SE"}}
+    for mi in sorted(markers):
+        words: list[int] = []
+        j = mi - 1
+        while j >= 0 and len(words) < 2:
+            t = tokens[j]
+            if t.sep or t.is_number or j in skip:
+                break
+            if t.key in FILLER_KEYS and not words:
+                j -= 1  # "Raju bhai ke" -> skip "bhai"
+                continue
+            if (
+                t.key in FUNCTION_KEYS
+                or t.key in UNIT_KEYS
+                or is_numberish(t)
+                or m.product_at(tokens, j, allow_verbish=True)
+                or not t.roman.isalpha()
+            ):
+                break
+            words.insert(0, j)
+            j -= 1
+        if words:
+            span = [tokens[k] for k in words]
+            ref = CustomerRef(
+                ids=[],
+                name=pretty_name(span),
+                name_raw=" ".join(t.raw for t in span),
+                conf=0.7,
+            )
+            return ref, set(words)
+    return None, set()
+
+
+def _extract_items(tokens: list[Token], m: Matcher, skip: set[int]) -> list[ItemReq]:
+    """Walk the tokens and group them into (quantity, unit, product) items.
+
+    Speech rarely has commas, so items are split on structure instead:
+    a new quantity or a new product after a complete item starts the next one.
+    Both orders work: "do kilo aata" and "aata do kilo".
+    """
+    items: list[ItemReq] = []
+    cur: dict | None = None
+    n = len(tokens)
+
+    def emit() -> None:
+        nonlocal cur
+        if cur is None:
+            return
+        if cur["pid"] is not None:
+            p = m.products[cur["pid"]]
+            items.append(ItemReq(cur["pid"], p["name"], p.get("name_hi") or p["name"],
+                                 cur["value"], cur["unit"], cur["factor"], cur["conf"]))
+        elif cur["unknown"] and cur["value"] is not None:
+            words = cur["unknown"]
+            items.append(ItemReq(None, pretty_name(words),
+                                 " ".join(t.raw for t in words), cur["value"], cur["unit"],
+                                 cur["factor"], 0.5))
+        cur = None
+
+    def new(**kw) -> dict:
+        base = {"pid": None, "value": None, "unit": None, "factor": 1.0, "conf": 1.0, "unknown": []}
+        base.update(kw)
+        return base
+
+    # "aata do kilo, cheeni ek kilo": when the first thing said is a product,
+    # the speaker puts quantities after products, so a number attaches to the
+    # product before it.
+    first = next((k for k in range(n) if k not in skip and not tokens[k].sep
+                  and tokens[k].key not in FUNCTION_KEYS), None)
+    product_first = first is not None and m.product_at(tokens, first) is not None
+
+    i = 0
+    while i < n:
+        tok = tokens[i]
+        if i in skip or tok.sep:
+            emit()
+            i += 1
+            continue
+        waiting_for_product = cur is not None and cur["pid"] is None and cur["value"] is not None
+        hit = m.product_at(tokens, i, allow_verbish=waiting_for_product)
+        if hit:
+            pid, length, conf = hit
+            if cur is not None and cur["pid"] == pid and not cur["unknown"]:
+                i += length  # "Lux sabun": brand + product name, one item
+                continue
+            if cur is not None and (cur["pid"] is not None or cur["unknown"]):
+                emit()
+            if cur is None:
+                cur = new()
+            cur["pid"], cur["conf"] = pid, conf
+            i += length
+            continue
+        if is_numberish(tok):
+            got = read_number(tokens, i)
+            if got:
+                value, j = got
+                if j == i + 1 and not tok.is_number and tok.key in AMBIGUOUS:
+                    nxt = tokens[j] if j < n else None
+                    opening = all(tokens[k].sep or k in skip for k in range(i))
+                    quantity_follows = nxt is not None and not nxt.sep and (
+                        nxt.key in UNIT_KEYS
+                        or m.product_at(tokens, j, allow_verbish=True)
+                        or is_numberish(nxt)
+                        # "do kurkure": a sentence that opens with "do" is counting
+                        or (opening and nxt.key not in FUNCTION_KEYS)
+                    )
+                    if not quantity_follows:
+                        i += 1  # "daal do", "likh do": a verb, not the number 2
+                        continue
+                unit, factor, k = None, 1.0, j
+                if k < n and not tokens[k].is_number and tokens[k].key in UNIT_KEYS:
+                    unit, factor = UNIT_KEYS[tokens[k].key]
+                    k += 1
+                elif k < n and "MONEY" in tags_for(tokens[k].key):
+                    # "pachaas rupaye ka tel": sold by amount, not by weight
+                    k += 1
+                    while k < n and tags_for(tokens[k].key) & {"KA"}:
+                        k += 1
+                    if m.product_at(tokens, k, allow_verbish=True):
+                        unit = "rs"
+                    else:
+                        i = k  # a money amount, not an item
+                        continue
+                if cur is not None and cur["pid"] is not None and cur["value"] is None:
+                    # Product first ("aata do kilo"), unless the number clearly
+                    # belongs to the next product ("Surf, do kilo aata").
+                    if product_first or not m.product_at(tokens, k, allow_verbish=True):
+                        cur.update(value=value, unit=unit, factor=factor)
+                        i = k
+                        continue
+                if (
+                    cur is not None and cur["pid"] is None and cur["value"] is not None
+                    and unit is not None and unit == cur["unit"] and factor < cur["factor"]
+                ):
+                    # "do kilo paanch sau gram" -> 2.5 kg
+                    cur["value"] = cur["value"] + value * factor / cur["factor"]
+                    i = k
+                    continue
+                emit()
+                cur = new(value=value, unit=unit, factor=factor)
+                i = k
+                continue
+        if not tok.is_number and tok.key in UNIT_KEYS:
+            if cur is not None and cur["unit"] is None:
+                cur["unit"], cur["factor"] = UNIT_KEYS[tok.key]
+            i += 1
+            continue
+        if tok.key in FUNCTION_KEYS:
+            i += 1
+            continue
+        if cur is not None and cur["pid"] is None and cur["value"] is not None and tok.roman.isalpha():
+            cur["unknown"].append(tok)
+        i += 1
+    emit()
+    return items
+
+
+def _find_amount(tokens: list[Token], m: Matcher, skip: set[int]) -> float | None:
+    """A money amount: a number not followed by a unit or a product."""
+    n = len(tokens)
+    i = 0
+    while i < n:
+        tok = tokens[i]
+        if i in skip or tok.sep or not is_numberish(tok):
+            i += 1
+            continue
+        got = read_number(tokens, i)
+        if not got:
+            i += 1
+            continue
+        value, j = got
+        nxt = tokens[j] if j < n else None
+        money_next = nxt is not None and "MONEY" in tags_for(nxt.key)
+        if j == i + 1 and not tok.is_number and (tok.key in AMBIGUOUS or value < 1) and not money_next:
+            i = j
+            continue
+        if nxt is not None and not nxt.sep and (nxt.key in UNIT_KEYS or m.product_at(tokens, j, allow_verbish=True)):
+            i = j
+            continue
+        return value
+    return None
+
+
+def parse(text: str, m: Matcher) -> Parse:
+    tokens = tokenize(text)
+    heard = canonical(text)
+    words = _content(tokens)
+    if not words:
+        return Parse("empty", 0.0, heard)
+
+    tags: set[str] = set()
+    for t in words:
+        tags |= tags_for(t.key)
+
+    customer, cust_span = _find_customer(tokens, m)
+    items = _extract_items(tokens, m, cust_span)
+    amount = _find_amount(tokens, m, cust_span)
+    product_ids = list(dict.fromkeys(i.product_id for i in items if i.product_id is not None))
+    has_qty = any(i.value is not None and i.product_id is not None for i in items)
+    item_conf = min([i.conf for i in items], default=1.0)
+    p = Parse("unknown", 0.2, heard, items=items, customer=customer, amount=amount,
+              product_ids=product_ids, tags=tags)
+
+    def done(intent: str, conf: float) -> Parse:
+        p.intent = intent
+        p.confidence = round(conf, 2)
+        return p
+
+    only = {t.key for t in words}
+    small = len(words) <= 4
+    plain = not items and customer is None
+
+    # 1. Short answers to a question.
+    if "CONFIRM" in tags and plain and all(
+        tags_for(k) & {"CONFIRM", "WRITE"} or k in FILLER_KEYS for k in only
+    ):
+        return done("confirm", 0.95)
+    if "DENY" in tags and plain and small:
+        return done("deny", 0.95)
+    if ("ORDINAL1" in tags or "ORDINAL2" in tags) and small and not items:
+        p.ordinal = 1 if "ORDINAL1" in tags else 2
+        return done("choose", 0.9)
+
+    # 2. Fixing mistakes and starting over.
+    if ("BILL" in tags and tags & {"NEW", "CLEAR"}) or ("ALL" in tags and tags & {"REMOVE", "CANCEL", "CLEAR"}):
+        return done("clear_bill", 0.9)
+    if "UNDO" in tags and len(words) <= 6:
+        return done("undo", 0.9)
+    if "CANCEL" in tags and plain and small:
+        return done("cancel", 0.9)
+    if "HELP" in tags or sum(1 for t in words if t.key == "kya") >= 2:
+        return done("help", 0.9)
+
+    # 3. Khata questions and actions. A name we do not know yet may follow.
+    def needs_name() -> None:
+        if customer is None:
+            p.new_name, _ = _find_new_name(tokens, m, set())
+
+    if "REMIND" in tags:
+        needs_name()
+        return done("send_reminder", 0.9 * (customer.conf if customer else 0.8))
+    if "WHO" in tags and tags & {"BAAKI", "UDHAAR", "KHATA", "HISAAB"}:
+        return done("all_dues", 0.9)
+    if customer and amount is None and (
+        "BAAKI" in tags or "HISAAB" in tags or ("KITNA" in tags and tags & {"UDHAAR", "KHATA"})
+    ):
+        return done("balance_query", 0.92 * customer.conf)
+    if amount is not None and not has_qty and (
+        "STRONG_PAY" in tags
+        or ("NE" in tags and "PAY_VERB" in tags)
+        or ("SE" in tags and "GOT" in tags)
+        or ("PAY_VERB" in tags and "MONEY" in tags and not tags & {"UDHAAR", "KHATA"})
+        or (customer and "PAY_VERB" in tags and not tags & {"UDHAAR", "KHATA", "KO"})
+    ) and (customer or not tags & {"PAYMODE"}):
+        needs_name()
+        if customer or p.new_name:
+            return done("record_payment", 0.9 * (customer.conf if customer else 0.7))
+    if amount is not None and not has_qty and tags & {"UDHAAR", "KHATA", "NAAM"}:
+        needs_name()
+        return done("credit_amount", 0.9 * (customer.conf if customer else 0.7))
+    if tags & {"UDHAAR", "KHATA"} or ("NAAM" in tags and "WRITE" in tags):
+        needs_name()
+        conf = 0.92 * (customer.conf if customer else 0.8) * item_conf
+        return done("checkout_udhaar", conf)
+    if "PAYMODE" in tags or ("MONEY" in tags and tags & {"GOT", "PAY_VERB"}) or "paid" in {t.roman for t in words}:
+        return done("checkout_paid", 0.9)
+
+    # 4. Questions about the day and the shelf.
+    if "SALE" in tags or ("AAJ" in tags and tags & {"HISAAB", "KITNA"} and not items):
+        return done("sales_today", 0.9)
+    if product_ids and ("PRICE" in tags or ("KITNA" in tags and "KA" in tags and "STOCK" not in tags)):
+        return done("price_query", 0.9 * item_conf)
+    if product_ids and "STOCK" in tags:
+        return done("stock_query", 0.9 * item_conf)
+    if product_ids and "REMOVE" in tags:
+        return done("remove_item", 0.9 * item_conf)
+    if customer and amount is None and not items and "KITNA" in tags:
+        return done("balance_query", 0.85 * customer.conf)
+
+    # 5. The default at a counter: items for the bill.
+    if items:
+        known = [i for i in items if i.product_id is not None]
+        conf = 0.93 * item_conf if known else 0.6
+        return done("add_items", conf)
+    return done("unknown", 0.2)

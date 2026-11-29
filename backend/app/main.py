@@ -1,0 +1,83 @@
+"""BolDukaan web app: the JSON API and the counter screen.
+
+Run locally:   uvicorn app.main:app --app-dir backend --port 8000
+With Docker:   docker compose up   (then open http://localhost:8000)
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from .db import Database
+from .engine import Shop
+
+FRONTEND = Path(os.environ.get("BOLDUKAAN_FRONTEND", Path(__file__).resolve().parents[2] / "frontend"))
+
+app = FastAPI(title="BolDukaan", version="0.1.0", docs_url="/api/docs", redoc_url=None)
+shop = Shop(Database())
+
+
+class Command(BaseModel):
+    text: str = Field(..., max_length=500)
+    source: str = Field("text", pattern="^(voice|text|chip|button)$")
+    id: str | None = Field(None, max_length=64, description="optional request id; a retry with the same id is not applied twice")
+
+
+@app.get("/api/health")
+def health() -> dict:
+    return {"ok": True}
+
+
+@app.get("/api/config")
+def config() -> dict:
+    return shop.config()
+
+
+@app.get("/api/state")
+def state() -> dict:
+    with shop.db.lock:
+        return shop.state()
+
+
+@app.post("/api/command")
+def command(cmd: Command) -> dict:
+    return shop.handle(cmd.text, cmd.source, cmd.id)
+
+
+@app.post("/api/reset")
+def reset() -> dict:
+    shop.reset()
+    with shop.db.lock:
+        return shop.state()
+
+
+@app.get("/api/customers/{cid}")
+def customer(cid: int) -> dict:
+    with shop.db.lock:
+        detail = shop.customer_detail(cid)
+    if detail is None:
+        raise HTTPException(404, "customer not found")
+    return detail
+
+
+@app.exception_handler(Exception)
+async def on_error(request, exc):  # never show a stack trace to the shopkeeper
+    return JSONResponse(status_code=500, content={"ok": False, "error": "Kuch gadbad ho gayi. Phir se koshish kariye."})
+
+
+@app.get("/", include_in_schema=False)
+def index():
+    page = FRONTEND / "index.html"
+    if not page.exists():
+        return JSONResponse({"ok": True, "message": "BolDukaan API is running; the screen files are missing."})
+    return FileResponse(page, headers={"Cache-Control": "no-cache"})
+
+
+if FRONTEND.exists():
+    app.mount("/", StaticFiles(directory=FRONTEND), name="frontend")

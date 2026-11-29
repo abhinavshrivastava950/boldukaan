@@ -1,0 +1,19 @@
+# One command starts everything:  docker compose up
+# Then open http://localhost:8000 in Chrome or Edge (voice needs one of these).
+# No API keys are needed. OPENAI_API_KEY is optional and only helps with
+# unusual phrasings; leave it empty and the built-in parser does all the work.
+services:
+  boldukaan:
+    build: .
+    image: boldukaan:latest
+    ports:
+      - "${PORT:-8000}:8000"
+    environment:
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - OPENAI_MODEL=${OPENAI_MODEL:-gpt-4.1-mini}
+    volumes:
+      - shop-data:/data
+    restart: unless-stopped
+
+volumes:
+  shop-data:

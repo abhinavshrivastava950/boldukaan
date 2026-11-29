@@ -1,0 +1,92 @@
+"""Measure how well BolDukaan understands real counter phrases.
+
+    python -m app.eval                      # uses tests/phrases.tsv
+    python -m app.eval my_shop_phrases.tsv  # your own recordings
+
+A phrase passes only if the intent, every item (quantity, unit and product),
+the customer and the amount are all right.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+from .db import Database
+from .engine import Shop
+from .lang.parse import Matcher, parse
+
+DEFAULT = Path(__file__).resolve().parents[1] / "tests" / "phrases.tsv"
+
+
+def load(path: Path) -> list[dict]:
+    cases = []
+    for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        if not line.strip() or line.startswith("#"):
+            continue
+        cols = line.split("\t") + [""] * 5
+        cases.append({"line": n, "phrase": cols[0].strip(), "intent": cols[1].strip(),
+                      "items": cols[2].strip(), "customer": cols[3].strip(), "amount": cols[4].strip()})
+    return cases
+
+
+def _fmt_qty(q: float) -> str:
+    return str(int(q)) if float(q).is_integer() else f"{q:g}"
+
+
+def check(shop: Shop, matcher: Matcher, case: dict) -> tuple[bool, str]:
+    p = parse(case["phrase"], matcher)
+    problems = []
+    if p.intent != case["intent"]:
+        problems.append(f"intent {p.intent} (want {case['intent']})")
+    want_items = sorted(s.strip() for s in case["items"].split(";") if s.strip())
+    got_items = []
+    for it in p.items:
+        if it.product_id is None:
+            got_items.append(f"{_fmt_qty(it.value or 1)} ? {it.name}")
+            continue
+        prod = shop.product(it.product_id)
+        got_items.append(f"{_fmt_qty(shop._qty_for(it, prod))} {prod['unit']} {prod['name']}")
+    got_items.sort()
+    if want_items and got_items != want_items:
+        problems.append(f"items {got_items} (want {want_items})")
+    if not want_items and case["intent"] == "add_items" and not got_items:
+        problems.append("no items")
+    want_c = case["customer"]
+    if want_c.startswith("+"):
+        got = p.new_name.name if p.new_name else None
+        if got != want_c[1:]:
+            problems.append(f"new name {got} (want {want_c[1:]})")
+    elif want_c:
+        got = sorted(shop.customer(c)["name"] for c in (p.customer.ids if p.customer else []))
+        if got != sorted(want_c.split("|")):
+            problems.append(f"customer {got} (want {want_c})")
+    if case["amount"]:
+        if p.amount is None or abs(p.amount - float(case["amount"])) > 0.001:
+            problems.append(f"amount {p.amount} (want {case['amount']})")
+    return not problems, "; ".join(problems)
+
+
+def run(path: Path = DEFAULT, verbose: bool = True) -> tuple[int, int, list[str]]:
+    shop = Shop(Database(":memory:"))
+    matcher = Matcher(shop.products(), shop.customers())
+    cases = load(path)
+    failures = []
+    for case in cases:
+        ok, why = check(shop, matcher, case)
+        if not ok:
+            failures.append(f"line {case['line']}: {case['phrase']!r}: {why}")
+    passed = len(cases) - len(failures)
+    if verbose:
+        for f in failures:
+            print("FAIL", f)
+        pct = 100 * passed / len(cases) if cases else 0
+        print(f"\n{passed}/{len(cases)} phrases understood exactly ({pct:.1f}%) — {path.name}")
+    return passed, len(cases), failures
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    target = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT
+    passed, total, _ = run(target)
+    sys.exit(0 if passed == total else 1)

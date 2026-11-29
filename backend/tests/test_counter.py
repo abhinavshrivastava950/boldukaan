@@ -1,0 +1,124 @@
+"""End-to-end counter flows against a fresh in-memory shop."""
+
+import pytest
+
+from app.db import Database
+from app.engine import Shop
+
+
+@pytest.fixture
+def shop():
+    return Shop(Database(":memory:"))
+
+
+def say(shop, text):
+    return shop.handle(text, "text")
+
+
+def balance(shop, name):
+    row = shop.db.one("SELECT id FROM customers WHERE name = ?", (name,))
+    return shop.balance(row["id"])
+
+
+def stock(shop, name):
+    return shop.db.one("SELECT stock FROM products WHERE name = ?", (name,))["stock"]
+
+
+def test_bill_by_voice_then_udhaar_after_read_back(shop):
+    before = balance(shop, "Ramesh Kumar")
+    aata_before = stock(shop, "Aata")
+    r = say(shop, "do kilo aata, ek Surf aur aadha kilo cheeni")
+    assert r["state"]["bill"]["total"] == 90 + 65 + 22
+    r = say(shop, "Ramesh ke khaate mein daal do")
+    assert r["reply"]["tone"] == "ask" and r["state"]["pending"]["kind"] == "confirm"
+    assert balance(shop, "Ramesh Kumar") == before  # nothing written before "haan"
+    r = say(shop, "haan")
+    assert balance(shop, "Ramesh Kumar") == before + 177
+    assert r["state"]["bill"]["items"] == []
+    assert stock(shop, "Aata") == aata_before - 2
+
+
+def test_saying_no_writes_nothing(shop):
+    before = balance(shop, "Ramesh Kumar")
+    say(shop, "ek Maggi")
+    say(shop, "Ramesh ke khaate mein daal do")
+    r = say(shop, "nahi")
+    assert balance(shop, "Ramesh Kumar") == before
+    assert r["state"]["bill"]["count"] == 1  # the bill is still open
+
+
+def test_two_sunils_are_never_guessed(shop):
+    r = say(shop, "Sunil ko 300 udhaar likho")
+    assert r["state"]["pending"]["kind"] == "choose"
+    assert {a["send"] for a in r["actions"]} == {"Sunil Sharma", "Sunil Verma"}
+    before = balance(shop, "Sunil Verma")
+    say(shop, "Sunil Verma")
+    assert balance(shop, "Sunil Verma") == before + 300
+
+
+def test_payment_and_undo_are_append_only(shop):
+    before = balance(shop, "Ramesh Kumar")
+    say(shop, "Ramesh ne 200 diye")
+    say(shop, "haan")
+    assert balance(shop, "Ramesh Kumar") == before - 200
+    say(shop, "galat ho gaya")
+    assert balance(shop, "Ramesh Kumar") == before
+    types = [r["type"] for r in shop.db.q(
+        "SELECT type FROM ledger WHERE customer_id = (SELECT id FROM customers WHERE name = 'Ramesh Kumar') ORDER BY id")]
+    assert types[-2:] == ["payment", "reversal"]  # corrected, not erased
+
+
+def test_undo_paid_bill_puts_goods_back_on_counter(shop):
+    sales_before = shop.today()["sales_total"]
+    say(shop, "do kilo cheeni aur ek Maggi")
+    say(shop, "paise mil gaye")
+    assert shop.today()["sales_total"] == sales_before + 102
+    r = say(shop, "galat ho gaya")
+    assert shop.today()["sales_total"] == sales_before
+    assert r["state"]["bill"]["total"] == 102
+
+
+def test_unknown_product_asks_price_and_is_saved(shop):
+    r = say(shop, "do kurkure")
+    assert r["state"]["pending"]["kind"] == "price"
+    r = say(shop, "bees rupaye")
+    assert r["state"]["bill"]["total"] == 40
+    assert shop.db.one("SELECT price FROM products WHERE name = 'Kurkure'")["price"] == 20
+
+
+def test_new_customer_gets_a_khata_after_confirmation(shop):
+    say(shop, "ek Parle-G")
+    r = say(shop, "Raju ke khaate mein daal do")
+    assert "naya khata" in r["reply"]["text"].lower()
+    say(shop, "haan")
+    assert balance(shop, "Raju") == 10
+
+
+def test_reminder_link_never_targets_a_made_up_number(shop):
+    r = say(shop, "Ramesh ko reminder bhej do")
+    assert r["link"]["url"].startswith("https://wa.me/?text=")
+    assert "450" in r["link"]["url"]
+
+
+def test_retried_request_is_applied_once(shop):
+    say(shop, "ek Maggi")
+    say(shop, "Ramesh ke khaate mein daal do")
+    before = balance(shop, "Ramesh Kumar")
+    shop.handle("haan", "button", request_id="abc-1")
+    shop.handle("haan", "button", request_id="abc-1")
+    assert balance(shop, "Ramesh Kumar") == before + 14
+
+
+def test_devanagari_speech_end_to_end(shop):
+    say(shop, "दो किलो चीनी और एक मैगी")
+    r = say(shop, "रमेश के खाते में डाल दो")
+    assert "रमेश कुमार" in r["reply"]["say"]
+    r = say(shop, "हाँ")
+    assert "लिख दिया" in r["reply"]["say"]
+
+
+def test_reset_restores_demo(shop):
+    say(shop, "Sita ko 500 udhaar likho")
+    say(shop, "haan")
+    shop.reset()
+    assert balance(shop, "Sita Devi") == 120
