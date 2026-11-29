@@ -22,6 +22,7 @@ from .db import Database, iso, now, parse_iso
 from .fmt import (UNIT_SAY, days_ago_say, days_ago_text, join_en, join_hi, line_amount, money, money_say,
                   qty_label, qty_say, to_paise)
 from .lang.langs import rewrite
+from .lang.chatter import split_chatter
 from .lang.normalize import canonical, tokenize
 from .lang.lexicon import tags_for
 from .lang.navigation import SCREENS
@@ -30,15 +31,6 @@ from .lang.translit import has_devanagari
 from .lang.parse import CustomerRef, ItemReq, Matcher, Parse, parse, parse_price_answer, pretty_name
 from .services import InvalidRecord, MissingRecord, analytics, credit, inventory, sales
 from .services.inventory import MAX_PAISE, MAX_QTY
-
-try:
-    from .lang.chatter import split_chatter
-except ModuleNotFoundError as exc:
-    if exc.name != f"{__package__}.lang.chatter":
-        raise
-
-    def split_chatter(text: str) -> tuple[str, list[str], bool]:
-        return text, [], False
 
 VERSION = "0.1.0"
 ResetMode = Literal["default", "no_bills"]
