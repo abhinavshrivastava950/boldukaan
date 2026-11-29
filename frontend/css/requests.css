@@ -1,0 +1,28 @@
+.requests-view {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.request-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.request-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  padding-block: 0.625rem;
+}
+
+.request-row + .request-row {
+  border-block-start: 1px solid var(--line);
+}
+
+.request-details {
+  display: block;
+  color: var(--ink-2);
+}

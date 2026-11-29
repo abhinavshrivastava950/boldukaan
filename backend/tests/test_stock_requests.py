@@ -127,7 +127,7 @@ def test_reorder_profit_and_product_sales(db):
         db.run("INSERT INTO bills VALUES (?, ?, ?, ?)", (bill_id, shop, status, iso(AT - timedelta(days=days))))
         db.run("INSERT INTO bill_items VALUES (?, ?, 1, ?, 5000, ?)", (shop, bill_id, qty, qty * 5000))
     db.run("INSERT INTO bill_items VALUES (1, 1, 2, 3, 700, 2100)")
-    groups = stock.reorder_groups(db, 1, AT, {stock.name_key("Sharma"): {"name": "Sharma"}})
+    groups = stock.reorder_groups(db, 1, AT, lambda name: {"name": name})
     assert groups[0]["supplier"] == "Sharma"
     assert groups[0]["items"][0]["suggested_qty"] == 10
     assert "Aata" in parse_qs(urlsplit(groups[0]["draft"]).query)["text"][0]

@@ -161,7 +161,7 @@ def customer_matches(customers, spoken):
 class RequestsFeature(Feature):
     name = "requests"
     schema = SCHEMA
-    priority = 90
+    priority = 79
 
     def detect(self, u):
         words = {t.key for t in u.words}
@@ -268,8 +268,18 @@ class RequestsFeature(Feature):
         return Reply("Grahak ki request hata di.", "ग्राहक की रिक्वेस्ट हटा दी।")
 
     def on_event(self, ctx, event, data):
-        if event == "stock_changed" and data["type"] == "stock_in" and data.get("movement_id") is not None:
-            record_arrival(ctx.db, ctx.shop_id, data["movement_id"])
+        if event != "stock_changed" or data.get("type") != "stock_in":
+            return
+        mid = data.get("movement_id")
+        if mid is None:
+            movement = ctx.db.one(
+                "SELECT id FROM stock_movements WHERE shop_id = ? AND product_id = ?"
+                " AND type = 'stock_in' AND qty = ? ORDER BY id DESC LIMIT 1",
+                (ctx.shop_id, data["product_id"], data["qty"]),
+            )
+            mid = movement["id"] if movement else None
+        if mid is not None:
+            record_arrival(ctx.db, ctx.shop_id, mid)
 
     def request_list(self, ctx, status):
         from ..engine import Reply

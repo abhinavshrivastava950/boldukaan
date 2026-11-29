@@ -805,10 +805,11 @@ class Shop:
 
     def _check_lines(self, quantities: dict[int, float], action: dict) -> Reply | None:
         warnings = []
+        on_bill = {line["product_id"]: line["qty"] for line in self._bill()["lines"]}
         for pid, qty in quantities.items():
             product = self.product(pid)
             for feature in features.FEATURES:
-                warning = feature.line_check(self.ctx, product, qty)
+                warning = feature.line_check(self.ctx, product, round(qty + on_bill.get(pid, 0), 4))
                 if warning is not None:
                     warnings.append(warning)
         if warnings:
