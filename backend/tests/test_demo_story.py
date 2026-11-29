@@ -7,6 +7,10 @@ import pytest
 from app import engine, features
 from app.db import IST, Database
 from app.engine import Shop
+from app.features import upi
+
+
+DEMO_VPA = "demo@example"
 
 
 @pytest.fixture
@@ -14,6 +18,7 @@ def demo_shop(monkeypatch):
     evening = datetime(2026, 11, 29, 19, tzinfo=IST)
     monkeypatch.setattr(engine, "now", lambda: evening)
     monkeypatch.setattr(features, "now", lambda: evening)
+    monkeypatch.setattr(upi, "_DEMO_VPA", DEMO_VPA)
     db = Database(":memory:")
     with closing(db.conn):
         yield Shop(db)
@@ -100,7 +105,8 @@ def test_demo_story(demo_shop):
     assert goods["state"]["bill"]["total_paise"] == 1400
     qr = say("QR dikhao", "upi.qr", "₹14 ka UPI QR", card="upi.qr")["card"]
     assert qr["amount_paise"] == 1400 and qr["svg_url"].startswith("/api/upi/qr.svg?")
-    assert parse_qs(urlsplit(qr["upi_url"]).query)["am"] == ["14.00"]
+    qr_payment = parse_qs(urlsplit(qr["upi_url"]).query)
+    assert qr_payment["pa"] == [DEMO_VPA] and qr_payment["am"] == ["14.00"]
     sms = say("You received ₹14.00. UPI Ref: DEMO0005", "upi.incoming", "Sita Devi band karun?",
               status="asked", source="text")
     assert sms["state"]["bill"]["total_paise"] == 1400
@@ -122,7 +128,8 @@ def test_demo_story(demo_shop):
     assert "₹491 baaki" in message and "Aapka khata:" in message
     upi_url = urlsplit(message.split("UPI se ₹491: ", 1)[1])
     assert (upi_url.scheme, upi_url.netloc) == ("upi", "pay")
-    assert parse_qs(upi_url.query)["am"] == ["491.00"]
+    reminder_payment = parse_qs(upi_url.query)
+    assert reminder_payment["pa"] == [DEMO_VPA] and reminder_payment["am"] == ["491.00"]
 
     count = say("galle mein 900 hai, hisaab milao", "galla.count", "₹605 kam hai",
                 status="asked", card="galla.count")
