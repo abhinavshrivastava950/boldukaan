@@ -769,6 +769,11 @@ body[data-listening] .reply {
   overflow-wrap: anywhere;
 }
 
+.reply-heard s {
+  color: var(--ink-3);
+  text-decoration-thickness: 2px;
+}
+
 .reply-heard-label {
   flex: none;
   font-size: 0.9375rem;

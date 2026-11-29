@@ -22,6 +22,7 @@ from .db import Database, iso, now, parse_iso
 from .fmt import (days_ago_say, days_ago_text, join_en, join_hi, line_amount, money, money_say,
                   qty_label, qty_say, to_paise)
 from .lang.langs import rewrite
+from .lang.chatter import split_chatter
 from .lang.normalize import tokenize
 from .lang.lexicon import tags_for
 from .lang.navigation import SCREENS
@@ -338,6 +339,13 @@ class Shop:
     # The command entry point
     # =====================================================================
     def parse_command(self, text: str, matcher: Matcher, language: str | None = None) -> Parse:
+        command, filtered, noise_only = split_chatter(text)
+        result = Parse("chatter_noise", 1, text) if noise_only else self._parse_clean_command(command, matcher, language)
+        if filtered:
+            result.extra.update(filtered=filtered, command_text=command)
+        return result
+
+    def _parse_clean_command(self, text: str, matcher: Matcher, language: str | None = None) -> Parse:
         core = parse(text, matcher, language)
         navigates = core.intent.startswith("nav.")
         if navigates and core.intent != "nav.online":
@@ -367,6 +375,7 @@ class Shop:
                     result = json.loads(prior["result_json"])
                     protected = result.pop("_requires_khata", True)
                     result.setdefault("events", [])
+                    result.setdefault("filtered", [])
                     if not self.khata_unlocked:
                         if protected:
                             return self._result(Parse("locked", 1, ""), "", _locked_reply())
@@ -386,10 +395,12 @@ class Shop:
                 p = self.parse_command(text, matcher, language)
                 used_ai = False
                 if p.intent == "unknown" and self.khata_unlocked and ai.enabled():
-                    rewritten = ai.rewrite(text, self.products(), self.customers())
+                    rewritten = ai.rewrite(p.extra.get("command_text", text), self.products(), self.customers())
                     if rewritten:
                         p2 = parse(rewritten, matcher)
                         if p2.intent != "unknown":
+                            if p.extra.get("filtered"):
+                                p2.extra["filtered"] = p.extra["filtered"]
                             p, used_ai = p2, True
                             p.confidence = round(min(p.confidence, 0.8), 2)
                 protected = self._requires_khata(p)
@@ -397,6 +408,8 @@ class Shop:
                          else self._respond_with_events(p, events))
                 if used_ai and reply.status != "failed":
                     reply.text += "  (AI se samjha)"
+            if p.intent == "chatter_noise":
+                return self._result(p, text, reply, events)
             command_id = self.db.run(
                 "INSERT INTO voice_commands (shop_id, request_id, heard, source, language, intent, confidence,"
                 " status, reply, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -419,11 +432,14 @@ class Shop:
             "ok": reply.status != "failed", "intent": p.intent, "confidence": p.confidence, "heard": text,
             "status": reply.status, "reply": public_reply,
             "actions": reply.actions, "link": reply.link, "highlight": reply.highlight, "card": reply.card,
+            "filtered": p.extra.get("filtered", []),
             "events": events if self.khata_unlocked else _locked_events(events),
             "state": self.state(),
         }
 
     def _respond(self, p: Parse) -> Reply:
+        if p.intent == "chatter_noise":
+            return Reply("Yeh baat-cheet lagi, kuch nahi likha.", "यह बातचीत लगी, कुछ नहीं लिखा।", "warn", status="failed")
         if p.intent.startswith("nav."):
             view = p.intent.removeprefix("nav.")
             label, spoken, _ = SCREENS[view]

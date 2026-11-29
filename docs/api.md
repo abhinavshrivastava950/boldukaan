@@ -65,6 +65,7 @@ The full command envelope contains the following fields.
 | --- | --- |
 | `ok`, `status` | `status` is `done`, `asked`, or `failed`. A reply awaiting a decision has `ok: true` and `status: "asked"`. A command-level failure generally arrives as HTTP `200` with `ok: false`. |
 | `intent`, `confidence`, `heard` | Parsed operation, confidence from 0 to 1, and the submitted text after trimming. |
+| `filtered` | Counter asides removed before parsing, in transcript order. A `chatter_noise` result means the entire utterance was conversation and made no record changes. |
 | `reply` | `{text, say, tone}`, with `navigate` set to the view ID for a navigation command. Display `text` and use `say` for speech. `tone` is `ok`, `ask`, `warn`, or `error`. |
 | `actions` | Buttons with `label`, `send`, and sometimes `pending_id`. |
 | `link`, `highlight` | `link` is `null` or `{label, url}`. Open draft links on the user's click. `highlight` is `null` or an object with a `type` and optional `id`. |
