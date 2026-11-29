@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from math import isfinite
 from urllib.parse import urlencode
+from uuid import uuid4
 
 from ..db import iso
 from ..lang.lexicon import UNIT_KEYS
 from ..lang.normalize import pkey, tokenize
 from ..lang.numbers import read_number
-from ..lang.parse import Parse, pretty_name
+from ..lang.parse import Matcher, Parse, pretty_name
+from ..lang.translit import has_devanagari
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS suppliers (
@@ -421,8 +423,14 @@ def _price(words):
         amount, unit, end = _quantity_span(words, start)
         if amount is not None and unit is None and end < len(words):
             marker = _marker(words[end:end + 1], "rupaye", "rupay", "rupees", "rupee", "rs")
-            if marker and isfinite(amount) and 0 <= amount < 2**63 / 100:
-                return int((Decimal(str(amount)) * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+            if marker:
+                return _to_paise(amount)
+    return None
+
+
+def _to_paise(amount):
+    if isfinite(amount) and 0 <= amount < 2**63 / 100:
+        return int((Decimal(str(amount)) * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
     return None
 
 
@@ -471,7 +479,9 @@ def _report_fields(words, matcher):
         rest = words[expected[1]:]
     elif shortage:
         missing, unit, end = _quantity_span(words)
-        return _item_details(words[end:shortage[0]], matcher) | {"shortage_qty": missing, "unit": unit}
+        return _item_details(words[end:shortage[0]], matcher) | {
+            "shortage_qty": missing, "unit": unit, "shortage_only": True,
+        }
     else:
         return {}
     contrast = _marker(rest, "lekin", "sirf", "par")
@@ -512,8 +522,8 @@ def detect(u):
     if _marker(name_words[:1], "supplier"):
         name_words = name_words[1:]
     rest = words[end:]
-    if (_marker(rest, "free bole", "free kaha tha", "aane the", "aane tha", "aana tha",
-                "milne the", "kam bheja", "kam bheje", "kam bheji")):
+    if _marker(rest, "free bole", "free kaha tha", "aane the", "aane tha", "aana tha",
+               "milne the", "kam bheja", "kam bheje", "kam bheji"):
         op, fields = "report", _report_fields(rest, u.m) | _reference_and_date(rest)
     elif name_words and _marker(rest, "kya lena baaki", "kya lena baki", "kya baaki lena"):
         op, fields = "pending", {}
@@ -539,8 +549,331 @@ def detect(u):
         op = "correction"
     if name_words:
         fields["supplier_name"] = pretty_name(name_words)
-        fields["name_hi"] = " ".join(word.raw for word in name_words)
+        original = " ".join(word.raw for word in name_words)
+        if has_devanagari(original):
+            fields["name_hi"] = original
     parse = Parse(f"supplier.{op}", 0.95, u.text)
     # Standalone mode still supports the pre-registry Parse shape.
     parse.extra = fields | {"strong": True}
     return parse
+
+
+_REPORT_FIELDS = ("item", "unit", "product_id", "promised_qty", "received_qty", "shortage_qty",
+                  "total_paise", "unit_price_paise", "reference", "promised_by", "note")
+_QUESTIONS = {
+    "supplier_name": ("Kaun se supplier?", "कौन से सप्लायर?"),
+    "item": ("Kaunsa samaan?", "कौन सा सामान?"),
+    "unit": ("Ginti kis mein hai, packet, kilo ya piece?", "गिनती किसमें है, पैकेट, किलो या पीस?"),
+    "promised_qty": ("Kitne aane the?", "कितने आने थे?"),
+    "received_qty": ("Kitne aaye?", "कितने आए?"),
+    "shortage_qty": ("Kitne kam aaye?", "कितने कम आए?"),
+    "qty": ("Kitne packet ya kitna samaan mila?", "कितने पैकेट या कितना सामान मिला?"),
+    "credit_qty": ("Is rakam se kitna samaan clear hua?", "इस रकम से कितना सामान क्लियर हुआ?"),
+    "amount_paise": ("Kitne rupaye?", "कितने रुपये?"),
+}
+_ERRORS = {
+    "no_shortage": ("Kam samaan nahi aaya.", "कम सामान नहीं आया।"),
+    "over_resolution": ("Utna samaan baaki nahi hai.", "उतना सामान बाकी नहीं है।"),
+    "amount": ("Rakam ek baar dekh lo.", "रकम एक बार देख लो।"),
+    "unit": ("Dono ginti ek hi naap mein batao.", "दोनों गिनती एक ही नाप में बताओ।"),
+    "issue": ("Koi khula supplier note nahi mila.", "कोई खुला सप्लायर नोट नहीं मिला।"),
+    "supplier": ("Supplier nahi mila.", "सप्लायर नहीं मिला।"),
+}
+
+
+def _reply(text, say, *, card=None, link=None, tone="ok", status="done"):
+    from ..engine import Reply
+
+    reply = Reply(text, say, tone, link=link, status=status)
+    reply.card = card
+    return reply
+
+
+def _failed(error):
+    text, say = _ERRORS.get(str(error), ("Ek baar phir batao.", "एक बार फिर बताओ।"))
+    return _reply(text, say, tone="warn", status="failed")
+
+
+def _ask(ctx, key, action, *, prompt=None, choices=None):
+    text, say = prompt or _QUESTIONS[key]
+    if choices:
+        action = action | {"choices": [row["id"] for row in choices]}
+        options = [{"label": f"{i}. {row['label']}", "send": str(i)}
+                   for i, row in enumerate(choices, 1)]
+        text += " " + ", ".join(option["label"] for option in options)
+        say += " " + ", ".join(f"{i}. {row.get('say') or row['label']}"
+                                for i, row in enumerate(choices, 1))
+    else:
+        options = None
+    return ctx.shop.ask("supplier", key, text, say, action, options=options)
+
+
+def _supplier_name_hi(supplier):
+    return supplier.get("name_hi") or supplier["name"]
+
+
+def _money(paise, *, spoken=False):
+    amount = Decimal(paise) / 100
+    text = f"{amount:.2f}" if paise % 100 else f"{amount:.0f}"
+    return f"{text} रुपये" if spoken else f"₹{text}"
+
+
+def _qty(qty, unit, *, spoken=False):
+    from ..fmt import UNIT_SAY
+
+    return f"{qty:.9f}".rstrip("0").rstrip(".") + " " + (UNIT_SAY.get(unit, unit) if spoken else unit)
+
+
+def _review_report(ctx, action, supplier):
+    for field in ("item", "promised_qty", "received_qty", "shortage_qty"):
+        if field == "item":
+            if not action.get("item") and action.get("product_id") is None:
+                return _ask(ctx, field, action)
+            if action.get("product_id") is None and action.get("unit") is None:
+                return _ask(ctx, "unit", action)
+        elif (field == "shortage_qty") == bool(action.get("shortage_only")) and action.get(field) is None:
+            return _ask(ctx, field, action)
+    if action.get("unit_conflict"):
+        return _failed("unit")
+    details = report_details(ctx, **{field: action[field] for field in _REPORT_FIELDS if field in action})
+    unit = details["unit"]
+    item_hi = details["item"]
+    if details["product_id"] is not None:
+        product = ctx.shop.product(details["product_id"])
+        item_hi = product.get("name_hi") or item_hi
+    text = f"{supplier['name']}, {details['item']}: "
+    say = f"{_supplier_name_hi(supplier)}, {item_hi}। "
+    if details["promised_qty"] is not None:
+        promised, received = details["promised_qty"], details["received_qty"]
+        text += f"{_qty(promised, unit)} aane the, {_qty(received, unit)} aaye, "
+        say += f"{_qty(promised, unit, spoken=True)} आने थे, {_qty(received, unit, spoken=True)} आए। "
+    text += f"{_qty(details['shortage_qty'], unit)} baaki."
+    say += f"{_qty(details['shortage_qty'], unit, spoken=True)} बाकी।"
+    for field, label, spoken_label in (("total_paise", "Bill", "बिल"),
+                                       ("unit_price_paise", "Har ek ka daam", "हर एक का दाम")):
+        if details[field] is not None:
+            text += f" {label} {_money(details[field])}."
+            say += f" {spoken_label} {_money(details[field], spoken=True)}।"
+    if details["reference"]:
+        text += f" Ref {details['reference']}."
+        say += f" रेफ़रेंस {details['reference']}।"
+    else:
+        text += " Ref nahi diya."
+    if details["promised_by"]:
+        text += f" {details['promised_by']} tak."
+        say += f" {details['promised_by']} तक।"
+    card = dict(details, type="supplier.review", supplier_name=supplier["name"],
+                pending_qty=details["shortage_qty"],
+                quoted_unit_paise=(details["unit_price_paise"] if details["unit_price_paise"] is not None
+                                   else _cost(details["total_paise"], details["promised_qty"])),
+                received_unit_paise=_cost(details["total_paise"], details["received_qty"]))
+    if card["quoted_unit_paise"] is not None and card["received_unit_paise"] is not None:
+        text += (f" Har {unit} ka daam vaade par {_money(card['quoted_unit_paise'])}, "
+                 f"mili ginti par {_money(card['received_unit_paise'])}.")
+    return ctx.shop.confirm(action, text + " Likhun?", say + " लिखूँ?", card=card)
+
+
+def _review_resolution(ctx, action, issue):
+    op = action["op"]
+    name = f"{issue['supplier_name']}, {issue['item']}"
+    say_name = f"{issue['supplier_name_hi'] or issue['supplier_name']}, {issue['item']}"
+    if op == "close":
+        remaining = issue["pending_qty"]
+        return ctx.shop.confirm(action, f"{name}. {_qty(remaining, issue['unit'])} baaki hai. Note band karun?",
+                                f"{say_name}। {_qty(remaining, issue['unit'], spoken=True)} बाकी है। नोट बंद करूँ?")
+    if op == "correction":
+        details = ", ".join(action[field] for field in ("reference", "promised_by") if action.get(field))
+        return ctx.shop.confirm(action, f"{name}. {details} likhun?", f"{say_name}। {details} लिखूँ?")
+    money_op = op in ("credit", "refund")
+    if money_op and not action.get("amount_paise"):
+        return _ask(ctx, "amount_paise", action)
+    if action.get("qty") is None:
+        return _ask(ctx, "credit_qty" if money_op else "qty", action)
+    fields = resolution_details(issue, op, qty=action["qty"], unit=action.get("unit"),
+                                amount_paise=action.get("amount_paise"))
+    qty = _qty(fields["qty"], issue["unit"])
+    say_qty = _qty(fields["qty"], issue["unit"], spoken=True)
+    if money_op:
+        word, say_word = ("credit", "क्रेडिट") if op == "credit" else ("refund", "रिफ़ंड")
+        amount = fields["amount_paise"]
+        return ctx.shop.confirm(action, f"{name}. {qty} ke liye {_money(amount)} {word} likhun?",
+                                f"{say_name}। {say_qty} के लिए {_money(amount, spoken=True)} {say_word} लिखूँ?")
+    return ctx.shop.confirm(action, f"{name}. {qty} aur mila, likhun?",
+                            f"{say_name}। {say_qty} और मिला, लिखूँ?")
+
+
+def _advance(ctx, action):
+    op = action["op"]
+    name = action.get("supplier_name")
+    supplier = None
+    if action.get("supplier_id") is not None:
+        supplier = _supplier(ctx, action["supplier_id"])
+    elif name and not action.get("new_supplier"):
+        matches = find_supplier(ctx, name)
+        if len(matches) > 1:
+            choices = [dict(row, label=row["name"], say=_supplier_name_hi(row)) for row in matches]
+            return _ask(ctx, "supplier_id", action, prompt=(f"Kaun se {name}?",
+                        f"कौन से {action.get('name_hi') or name}?"), choices=choices)
+        if matches:
+            supplier = matches[0]
+            action = action | {"supplier_id": supplier["id"]}
+        elif op == "report":
+            return _ask(ctx, "new_supplier", action,
+                        prompt=(f"Naya supplier {name} banaun?",
+                                f"नया सप्लायर {action.get('name_hi') or name} बनाऊँ?"))
+        else:
+            raise SupplierError("supplier")
+    if op == "report":
+        if not name and supplier is None:
+            return _ask(ctx, "supplier_name", action)
+        return _review_report(ctx, action, supplier or {"name": name, "name_hi": action.get("name_hi")})
+    if supplier is None and op != "correction":
+        return _ask(ctx, "supplier_name", action)
+    issues = list_issues(ctx, supplier["id"] if supplier else None, open_only=True)
+    if op in ("pending", "follow_up"):
+        if not issues:
+            return _reply("Kuch baaki nahi hai.", "कुछ बाकी नहीं है।")
+        link = follow_up(ctx, issues) if op == "follow_up" else None
+        text = "WhatsApp draft taiyar hai." if link else " · ".join(
+            f"{issue['item']} {_qty(issue['pending_qty'], issue['unit'])} baaki"
+            + (" (tareekh nahi)" if issue["undated"] else f" ({issue['promised_by']} tak"
+               + (", der ho gayi)" if issue["overdue"] else ")"))
+            for issue in issues
+        )
+        say = "व्हाट्सऐप ड्राफ़्ट तैयार है।" if link else "। ".join(
+            f"{issue['item']} {_qty(issue['pending_qty'], issue['unit'], spoken=True)} बाकी"
+            + ("। तारीख़ तय नहीं" if issue["undated"] else f"। {issue['promised_by']} तक"
+               + ("। देर हो गई" if issue["overdue"] else ""))
+            for issue in issues
+        ) + "।"
+        return _reply(text, say,
+                      card={"type": "supplier.pending", "issues": issues}, link=link)
+    if action.get("product_id") is not None:
+        issues = [issue for issue in issues if issue["product_id"] == action["product_id"]]
+    elif action.get("item"):
+        issues = [issue for issue in issues if _name_keys(issue["item"]) == _name_keys(action["item"])]
+    if action.get("issue_id") is not None:
+        issues = [issue for issue in issues if issue["id"] == action["issue_id"]]
+    if not issues:
+        raise SupplierError("issue")
+    if len(issues) > 1:
+        choices = [dict(issue, label=f"{issue['supplier_name']} • {issue['item']} • "
+                        f"{_qty(issue['pending_qty'], issue['unit'])} baaki"
+                        + (f" • {issue['reference']}" if issue["reference"] else ""))
+                   for issue in issues]
+        return _ask(ctx, "issue_id", action, prompt=("Kaunsa note?", "कौन सा नोट?"), choices=choices)
+    return _review_resolution(ctx, action | {"issue_id": issues[0]["id"]}, issues[0])
+
+
+def handle(ctx, p):
+    fields = {key: value for key, value in p.extra.items() if key != "strong"}
+    if "due_in_days" in fields:
+        fields["promised_by"] = (ctx.now().date() + timedelta(days=fields.pop("due_in_days"))).isoformat()
+    action = fields | {"feature": "supplier", "op": p.intent.split(".", 1)[1],
+                       "request_id": f"supplier:{uuid4().hex}"}
+    try:
+        return _advance(ctx, action)
+    except SupplierError as error:
+        return _failed(error)
+
+
+def answer(ctx, pending, p):
+    key = pending["feature_kind"]
+    if p.intent == "cancel":
+        return _reply("Theek hai.", "ठीक है।")
+    action = dict(pending["data"])
+    words = [word for word in tokenize(p.heard) if not word.sep]
+    qty, unit, end = _quantity_span(words)
+    if key in ("supplier_id", "issue_id"):
+        choices = action.pop("choices")
+        number = p.ordinal or (int(qty) if qty and int(qty) == qty and end == len(words) else 0)
+        if 1 <= number <= len(choices):
+            action[key] = choices[number - 1]
+    elif key == "new_supplier":
+        if p.intent == "deny":
+            return _reply("Theek hai.", "ठीक है।")
+        if p.intent == "confirm":
+            action["new_supplier"] = True
+    elif key == "supplier_name" and words and qty is None:
+        action["supplier_name"] = pretty_name(words)
+        action["name_hi"] = p.heard if has_devanagari(p.heard) else None
+    elif key == "item":
+        action.update(_item_details(words, Matcher(ctx.shop.products(), [])))
+    elif key == "unit":
+        if len(words) == 1 and words[0].key in UNIT_KEYS:
+            action["unit"] = UNIT_KEYS[words[0].key][0]
+    elif key == "amount_paise":
+        action[key] = _price(words)
+        if action[key] is None and qty is not None and unit is None and end == len(words):
+            action[key] = _to_paise(qty)
+    elif qty is not None and end == len(words):
+        if unit:
+            if action.get("unit") is not None and action["unit"] != unit:
+                return _ask(ctx, key, action, prompt=_ERRORS["unit"])
+            action["unit"] = unit
+        action["qty" if key == "credit_qty" else key] = qty
+    try:
+        return _advance(ctx, action)
+    except SupplierError as error:
+        return _failed(error)
+
+
+def confirmed(ctx, action):
+    op, request_id = action["op"], action["request_id"]
+    try:
+        with ctx.db.transaction():
+            if op == "report":
+                details = {field: action[field] for field in _REPORT_FIELDS if field in action}
+                event, created = save_report(ctx, request_id, supplier_id=action.get("supplier_id"),
+                                             supplier_name=action.get("supplier_name"),
+                                             name_hi=action.get("name_hi"), **details)
+            elif op == "correction":
+                event, created = save_correction(ctx, request_id, action["issue_id"],
+                                                 reference=action.get("reference"),
+                                                 promised_by=action.get("promised_by"))
+            else:
+                event, created = save_resolution(ctx, request_id, action["issue_id"], op,
+                                                 **{key: action.get(key) for key in ("qty", "unit", "amount_paise")})
+            issue = get_issue(ctx, event["issue_id"])
+            if created:
+                if op in ("report", "replacement"):
+                    ctx.shop.emit("supplier_reported" if op == "report" else "supplier_replacement",
+                                  issue_id=event["issue_id"], event_id=event["id"],
+                                  product_id=issue["product_id"], qty=event["qty"])
+                ctx.shop.push_undo({"feature": "supplier", "label": issue["item"], "event_id": event["id"]})
+    except SupplierError as error:
+        return _failed(error)
+    return _reply("Likh liya.", "लिख लिया।", card={"type": "supplier.saved", "issue": issue})
+
+
+def undo(ctx, entry):
+    event_id = entry["event_id"]
+    try:
+        with ctx.db.transaction():
+            event, created = reverse_event(ctx, f"supplier:undo:{event_id}", event_id)
+            original = ctx.db.one(
+                "SELECT type, qty FROM supplier_events WHERE shop_id = ? AND id = ?",
+                (ctx.shop_id, event_id),
+            )
+            if created and original["type"] == "replacement":
+                issue = get_issue(ctx, event["issue_id"])
+                ctx.shop.emit("supplier_replacement", issue_id=issue["id"], event_id=event["id"],
+                              product_id=issue["product_id"], qty=-original["qty"], reverses_id=event_id)
+    except SupplierError as error:
+        return _failed(error)
+    return _reply("Pichli entry undo ho gayi.", "पिछली एंट्री वापस हो गई।")
+
+
+def seed(ctx, t0):
+    pitches = (("Sharma Traders", "शर्मा ट्रेडर्स", "Surf", "packet", 8, 7, 59000, "DEMO-431"),
+               ("Gupta Wholesale", "गुप्ता होलसेल", "Aata", "kg", 10, 9, 39000, "DEMO-217"))
+    for i, (name, name_hi, item, unit, expected, received, total, reference) in enumerate(pitches):
+        product = ctx.db.one(
+            "SELECT id FROM products WHERE shop_id = ? AND name = ? COLLATE NOCASE", (ctx.shop_id, item)
+        )
+        event, _ = save_report(ctx, f"supplier:seed:{i}", supplier_name=name, name_hi=name_hi,
+                               item=item, unit=unit, product_id=product["id"] if product else None,
+                               promised_qty=expected, received_qty=received, total_paise=total,
+                               reference=reference, promised_by=(t0.date() - timedelta(days=1)).isoformat())
+        if i == 0:
+            save_resolution(ctx, "supplier:seed:replacement", event["issue_id"], "replacement", qty=1)

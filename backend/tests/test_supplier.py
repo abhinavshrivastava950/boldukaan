@@ -175,3 +175,137 @@ def test_detect_supplier_phrases(text, intent, expected):
                                   "ek packet Surf", "Ramesh ko reminder bhej do"])
 def test_detect_leaves_core_commands_alone(text):
     assert supplier.detect(utterance(text)) is None
+
+
+class Counter:
+    def __init__(self, ctx, matcher=None):
+        self.ctx = ctx
+        self.matcher = matcher or utterance("").m
+        self.pending = None
+        self.events = []
+        self.undo = []
+
+    def products(self):
+        return list(self.matcher.products.values())
+
+    def product(self, product_id):
+        return next(product for product in self.products() if product["id"] == product_id)
+
+    def ask(self, feature, kind, text, say, data, options=None):
+        self.pending = {"feature_kind": kind, "data": data}
+        return SimpleNamespace(status="asked", text=text, say=say, actions=options)
+
+    def confirm(self, action, text, say, card=None):
+        self.pending = {"action": action}
+        return SimpleNamespace(status="asked", text=text, say=say, card=card)
+
+    def emit(self, event, **data):
+        self.events.append((event, data))
+
+    def push_undo(self, entry):
+        self.undo.append(entry)
+
+    def send(self, text):
+        u = utterance(text, self.matcher)
+        pending, self.pending = self.pending, None
+        if pending and "action" in pending:
+            assert u.core.intent == "confirm"
+            return supplier.confirmed(self.ctx, pending["action"])
+        if pending:
+            return supplier.answer(self.ctx, pending, u.core)
+        return supplier.handle(self.ctx, supplier.detect(u))
+
+
+def test_empty_shop_read_back_before_write_then_replace_close_and_undo(ctx):
+    ctx.shop = counter = Counter(ctx)
+    first = counter.send("Sharma Traders ne Surf ke das ke saath do free bole the. "
+                         "₹960 ka bill hai, lekin das hi aaye.")
+    assert "Naya supplier Sharma Traders" in first.text
+    preview = counter.send("haan")
+    assert "₹960" in preview.text
+    assert preview.card["type"] == "supplier.review"
+    assert "₹80" in preview.text and "₹96" in preview.text
+    assert (preview.card["promised_qty"], preview.card["received_qty"], preview.card["pending_qty"]) == (12, 10, 2)
+    assert supplier.list_suppliers(ctx) == []
+    assert supplier.list_issues(ctx) == []
+    action = counter.pending["action"]
+    saved = counter.send("haan")
+    assert saved.card["issue"]["pending_qty"] == 2
+    assert supplier.confirmed(ctx, action).card == saved.card
+    assert [event for event, _ in counter.events] == ["supplier_reported"]
+
+    counter.send("bill number 432")
+    counter.send("haan")
+    counter.send("kal tak denge bola")
+    counter.send("haan")
+    draft = counter.send("Sharma ko message bhejo")
+    message = parse_qs(urlsplit(draft.link["url"]).query)["text"][0]
+    assert "2 packet baaki (ref: 432), 2026-11-30 tak" in message
+
+    counter.send("Sharma ne ek packet de diya")
+    assert counter.send("haan").card["issue"]["pending_qty"] == 1
+    counter.send("Sharma ka hisaab clear")
+    assert counter.send("haan").card["issue"]["status"] == "closed"
+    supplier.undo(ctx, counter.undo.pop())
+    supplier.undo(ctx, counter.undo.pop())
+    assert counter.events[-1][0] == "supplier_replacement"
+    assert counter.events[-1][1]["qty"] == -1
+    assert supplier.list_issues(ctx)[0]["pending_qty"] == 2
+
+
+def test_empty_product_catalog_asks_for_unit_and_accepts_free_text(ctx):
+    ctx.shop = counter = Counter(ctx, Matcher([], []))
+    ctx.db.run("DELETE FROM products")
+    counter.send("Sharma Traders se 12 Surf aane the, 10 aaye")
+    assert "Ginti kis mein" in counter.send("haan").text
+    preview = counter.send("packet")
+    assert preview.card["item"] == "Surf"
+    assert preview.card["product_id"] is None
+    assert counter.send("haan").card["issue"]["pending_qty"] == 2
+
+
+def test_confirm_rolls_back_report_and_supplier_if_an_event_receiver_fails(ctx):
+    ctx.shop = counter = Counter(ctx)
+    counter.send("Sharma Traders se 12 Surf aane the, 10 aaye")
+    counter.send("haan")
+
+    def reject_event(event, **data):
+        raise RuntimeError("receiver failed")
+
+    counter.emit = reject_event
+    with pytest.raises(RuntimeError, match="receiver failed"):
+        counter.send("haan")
+    assert supplier.list_suppliers(ctx) == []
+    assert supplier.list_issues(ctx) == []
+
+
+def test_flow_asks_which_supplier_and_missing_promised_quantity(ctx):
+    ctx.shop = counter = Counter(ctx)
+    report(ctx)
+    report(ctx, "second", supplier_name="Sharma Wholesale")
+    choice = counter.send("Sharma se Surf aane the, das aaye")
+    assert "Kaun se Sharma?" in choice.text
+    assert [option["send"] for option in choice.actions] == ["1", "2"]
+    assert counter.send("2").text == "Kitne aane the?"
+    preview = counter.send("barah")
+    assert "Sharma Wholesale" in preview.text
+    assert preview.card["pending_qty"] == 2
+    assert len(supplier.list_issues(ctx)) == 2
+
+
+def test_credit_reads_back_amount_after_owner_identifies_quantity(ctx):
+    ctx.shop = counter = Counter(ctx)
+    event, _ = report(ctx)
+    assert "kitna samaan" in counter.send("Sharma ne 96 rupaye kam kar diye").text
+    preview = counter.send("ek packet")
+    assert "₹96" in preview.text
+    assert supplier.get_issue(ctx, event["issue_id"])["credit_paise"] == 0
+    assert counter.send("haan").card["issue"]["credit_paise"] == 9600
+
+
+def test_seed_leaves_headline_sharma_follow_up_unambiguous(ctx):
+    supplier.seed(ctx, ctx.now())
+    supplier.seed(ctx, ctx.now())
+    assert [entry["name"] for entry in supplier.list_suppliers(ctx)] == ["Gupta Wholesale", "Sharma Traders"]
+    assert {entry["status"] for entry in supplier.list_issues(ctx)} == {"open", "resolved"}
+    assert supplier.list_issues(ctx, open_only=True)[0]["supplier_name"] == "Gupta Wholesale"
