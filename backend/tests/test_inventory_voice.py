@@ -121,12 +121,62 @@ def test_supplier_replacement_arrives_once(shop):
     product = named(shop, "Maggi")
     shop.handle("Ramesh ko Maggi aate hi batana")
     shop.handle("haan")
-    event = {"resolution_id": 5, "product_id": product["id"], "qty": 2}
+    event = {"event_id": 5, "product_id": product["id"], "qty": 2}
     with shop.db.transaction():
         shop.emit("supplier_replacement", **event)
         shop.emit("supplier_replacement", **event)
     assert named(shop, "Maggi")["stock"] == product["stock"] + 2
     assert shop.handle("ready requests")["card"]["items"][0]["customer_name"] == "Ramesh Kumar"
+    with shop.db.transaction():
+        shop.emit("supplier_replacement", event_id=6, product_id=product["id"], qty=-2, reverses_id=5)
+    assert named(shop, "Maggi")["stock"] == product["stock"]
+    assert shop.handle("ready requests")["card"]["items"] == []
+
+
+def test_replacement_updates_stock_through_supplier_voice_flow(shop):
+    product = named(shop, "Surf")
+    preview = shop.handle("Sharma wale ne Surf ke das ke saath do free bole the. "
+                          "₹960 ka bill hai, lekin das hi aaye.")
+    assert preview["card"]["pending_qty"] == 2
+    shop.handle("haan")
+    shop.handle("Sharma ne ek packet de diya")
+    assert shop.handle("haan")["card"]["issue"]["pending_qty"] == 1
+    assert named(shop, "Surf")["stock"] == product["stock"] + 1
+    shop.handle("galat ho gaya")
+    assert named(shop, "Surf")["stock"] == product["stock"]
+
+
+def test_reorder_uses_the_named_supplier_directory(shop):
+    shop.handle("Gupta se 20 aata aaye")
+    shop.handle("haan")
+    shop.handle("aata ka stock 1 kilo kar do")
+    shop.handle("haan")
+    groups = shop.handle("kal kya mangwana hai")["card"]["groups"]
+    gupta = next(group for group in groups if group["supplier"] == "Gupta Wholesale")
+    assert [item["name"] for item in gupta["items"]] == ["Aata"]
+    assert gupta["draft"].startswith("https://wa.me/")
+
+
+def test_low_stock_billing_warns_before_adding(shop):
+    shop.handle("aata ka stock ek kilo kar do")
+    shop.handle("haan")
+    result = shop.handle("do kilo aata")
+    assert "Stock mein sirf 1 kg Aata hai." in result["reply"]["text"]
+    assert result["reply"]["text"].count("bill banaun?") == 1
+    assert result["state"]["bill"]["items"] == []
+    assert shop.handle("nahi")["state"]["bill"]["items"] == []
+    shop.handle("do kilo aata")
+    assert shop.handle("haan")["state"]["bill"]["items"][0]["qty"] == 2
+
+
+def test_low_stock_checks_the_full_bill_quantity(shop):
+    shop.handle("aata ka stock ek kilo kar do")
+    shop.handle("haan")
+    shop.handle("ek kilo aata")
+    result = shop.handle("aur ek kilo aata")
+    assert "Phir bhi bill banaun?" in result["reply"]["text"]
+    assert result["state"]["bill"]["items"][0]["qty"] == 1
+    assert shop.handle("haan")["state"]["bill"]["items"][0]["qty"] == 2
 
 
 def test_voice_features_in_an_empty_shop(shop):
