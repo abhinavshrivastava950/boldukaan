@@ -1,61 +1,57 @@
-# BolDukaan Design System (Round 2) — Printed Kirana Counter
+# BolDukaan Design System (Round 2b) — Wispr Flow × Indian Kirana Print Craft
 
-**Direction:** A printed object from an Indian kirana counter, not a SaaS dashboard. Warm unbleached rag paper by default, Ek Type's **Anek** across 10 Indian scripts, a printed cash-memo receipt with one giant rupee total, a ruled *bahi-khata* ledger page with no avatars, and cinema-poster halftone used purposefully twice.
+**Direction:** A printed kirana counter on pale lemon-cream paper that connects visually to **Wispr Flow** without losing its Indian shopkeeper soul. Deep peacock green carries the shop ink and cash-memo totals, electric lavender marks every voice and Flow moment, hot marigold highlights money due and warmth, and a two-colour risograph halftone overprint anchors the header and listening mic.
 
 ---
 
 ## 1. Concept & Identity
 
-- **Swappability test (*impeccable*):** Swap out the logo and name, and the screen still reads immediately as an Indian kirana counter: the sindoor-red rubber-stamp mic pad, the perforated cash-memo bill slip, the red-margined *bahi-khata* ledger in dual script, and the shop fascia halftone band.
-- **Light paper is the default:** Rag paper (`#F6F1E5`) and receipt paper (`#FFFDF8`) are always the default (no automatic OS dark-mode switch). Explicit dark mode (`[data-theme="dark"]`) is reserved for an intentional Settings toggle.
-- **No AI-slop tells:** Zero monospace UI labels, zero uppercase tracked headers (`TODAY`, `SALES`), zero 4-tile KPI grids, zero pill chips on numbers or example phrases, zero initials-in-a-box avatars, zero coloured stripes on cards, zero glowing orbs, zero arrows on buttons, zero full-page dot wallpaper.
+- **Swappability test (*impeccable*):** Swap out the logo and name, and the screen still reads immediately as an Indian kirana counter built for voice: the peacock-and-lavender risograph halftone fascia band, the serrated cash-memo bill slip with its `Cash memo · कैश मेमो` masthead and `PAID` / `UDHAAR` rubber stamps, and the marigold-margined *bahi-khata* ledger in dual script.
+- **Light paper is the default:** Pale lemon-cream paper (`#FFFDEB`) and white-ivory memo stock (`#FFFFFF`) are always the default (no automatic OS dark-mode switch). Explicit dark mode (`[data-theme="dark"]`) is reserved for an intentional Settings toggle.
+- **Zero AI-slop tells:** Flat inks with zero CSS gradients, zero monospace UI labels (only `<kbd>`), zero uppercase tracked headers, zero 4-tile KPI grids, zero pill chips on numbers or example phrases, zero initials-in-a-box avatars, zero coloured stripes on cards, zero glowing orbs, zero arrows on buttons, zero full-page dot wallpaper.
 
 ---
 
-## 2. Colour Tokens (2–3 Core + 1 Accent, WCAG AA)
+## 2. Colour Tokens (WCAG AA Checked)
 
 | Token | Light (Default) | Dark (`[data-theme="dark"]`) | Purpose |
 |---|---|---|---|
-| `--paper` | `#F6F1E5` | `#171410` | Unbleached rag shop paper |
-| `--paper-2` | `#EBE3D2` | `#221E18` | Ledger fold / active tab wash |
-| `--card` | `#FFFDF8` | `#1E1A15` | Cash-memo & ledger sheet paper |
-| `--ink` | `#1E1914` | `#F3ECE0` | Carbon ink (contrast > 14:1) |
-| `--ink-2` | `#4A4238` | `#C8BFB1` | Secondary copy (> 8:1) |
-| `--ink-3` | `#685F53` | `#9C9284` | Captions, rates, inline counts (≥ 4.6:1 AA) |
-| `--red` | `#B42818` | `#E8624D` | **Sindoor accent:** mic stamp pad, udhaar owed, khata margin rule |
-| `--green` | `#166B3D` | `#47C27E` | **Syaahi green:** money coming in (jama, collected, WhatsApp link) |
-| `--amber` | `#875200` | `#E5AA42` | **Haldi ochre:** low-stock and voice warnings |
-| `--blue` | `#224675` | `#7FA7E5` | Clarifying question icon & keyboard focus ring |
+| `--paper` | `#FFFDEB` | `#0F1917` | Pale lemon-cream rag paper (Flow nod) |
+| `--paper-2` | `#F4F0D0` | `#172623` | Ledger fold / inactive tab wash |
+| `--card` | `#FFFEF7` | `#13201E` | Ledger sheet paper |
+| `--memo` | `#FFFFFF` | `#162421` | Cash-memo receipt paper |
+| `--ink` | `#17181A` | `#FFFDEB` | Near-black carbon ink (> 16:1 on paper) |
+| `--ink-2` | `#3A3D42` | `#D2D8D3` | Secondary copy (> 10:1) |
+| `--ink-3` | `#595E66` | `#9BA59F` | Captions, rates, inline counts (≥ 6.1:1 AA) |
+| `--brand` | `#04473F` | `#39B9A6` | **Deep peacock / neem green:** header halftone plate 1, wordmark, giant bill total, primary buttons, active nav mark (> 10:1 AA) |
+| `--voice` / `--voice-bright` / `--voice-soft` | `#6C35EB` / `#8E5CFF` / `#EBD9FF` | `#A984FF` / `#BFA3FF` / `#2A1D4D` | **Electric lavender:** every voice / Wispr Flow moment (listening mic cap & riso ring, `Suna` heard bar, live transcript, Ctrl+Space voice bubble, Flow intro card) |
+| `--marigold` / `--marigold-ink` | `#FF9F1C` / `#A34E00` | `#FF9F1C` / `#FFB54C` | **Hot marigold-saffron:** money due, khata vertical rule, low stock, `UDHAAR` cash-memo stamp (`#A34E00` text achieves > 5.7:1 AA on `#FFFDEB`) |
+| `--green` | `#147041` | `#45C682` | **Leaf green:** money coming in (`Wapas aaya`, `Jama`, `PAID` stamp, WhatsApp link) |
+| `--red` | `#B42818` | `#EB6552` | **Sindoor red:** errors and undo (`error` tone, `Reset demo`, reversals) only |
 
 ---
 
-## 3. Typography (Indian-Script-First, Offline OFL)
+## 3. Typography (Indian Editorial Serif + Anek, Offline OFL)
 
-- **Family:** **Anek** variable (`wght 100..800`, `wdth 75%..125%`) by Ek Type (Mumbai), vendored locally in `frontend/fonts/` across all 10 scripts: Latin, Devanagari, Bangla, Gujarati, Gurmukhi, Kannada, Malayalam, Odia, Tamil, and Telugu.
-- **Hierarchy via weight and width, not caps or monospace:**
-  - Wordmark: `21px–23px`, weight `760`, stretch `112%`.
-  - Giant Bill Total (the single focal number): `48px–64px`, weight `780`, stretch `112%`.
-  - Spoken reply: `20px–22px`, weight `600`.
-  - Body, cash-memo lines, ledger rows: `15.5px–16px` with `tabular-nums lining-nums` (`.num`).
-  - Monospace is used **only** for `<kbd>`.
+- **Editorial Display (`--font-display`):** **Tiro Devanagari Hindi** (OFL) — echoes Wispr Flow's editorial serif for the wordmark, card titles, and the giant `₹` Bill Total while supporting Devanagari natively.
+- **UI & 10-Script Body (`--font-sans`):** **Anek** variable (`wght 100..800`, `wdth 75%..125%`, Ek Type, Mumbai, OFL), vendored offline in `frontend/fonts/` across Latin, Devanagari, Bangla, Gujarati, Gurmukhi, Kannada, Malayalam, Odia, Tamil, and Telugu.
+- **Monospace:** Used **only** on `<kbd>`.
 
 ---
 
-## 4. Halftone & Pattern System (`frontend/patterns/`, Purpose-Gate)
+## 4. Two-Colour Risograph Halftone System (Purpose-Gate, Zero Gradients)
 
-Clean paper sits behind the entire workspace. Patterns appear only where they serve a specific physical print metaphor:
-
-1. **Shop Fascia Halftone Band (`halftone-band.svg` on `.topbar::after`):** A graduated cinema-poster dot screen stepping from fine specks into dense sindoor red on the right side of the top fascia, anchoring the shop header in Indian print signage.
-2. **Mic Rubber-Stamp Pad (`halftone-stamp.svg` on `.mic-halo`):** A concentric graduated Ben-Day halftone ring around the `88px`/`104px` crimson mic button, replacing blurred neon glow with a printed rubber-stamp pad impression.
-3. **Cash-Memo Perforation (`perforation.svg` on `.bill-foot::before`):** A tear-off notch divider separating item lines from the rupee total.
+1. **Shop Fascia Header Band (`halftone-band.svg` on `.topbar::before` + `.topbar::after`):** Two flat ink plates — deep peacock green (`#04473F`) and offset electric lavender (`#8E5CFF`, shifted `5px, 3px` with `mix-blend-mode: multiply`) — ramping smoothly from sparse pinpoints into dense cinema-poster dots across the header. Purpose: gives every screen an unmistakable Indian risograph print-poster signature and introduces the peacock × lavender visual pairing without gradients or page wallpaper.
+2. **Listening Mic Rubber-Stamp Ring (`halftone-stamp.svg` on `.mic-halo::before` + `.mic-halo::after`):** Quiet (`0.28`) at rest; expands to `0.95` two-colour lavender × peacock overprint when `aria-pressed="true"`. Purpose: replaces blurred glow with a tactile riso print ring when listening.
+3. **Printed Cash-Memo Teeth & Stamps (`conic-gradient` serrated edges on `.bill::before`/`.bill::after`, `perforation.svg` tear line, `.bill-stamp` halftone impression):** Physically frames the live bill as a paper cash-memo slip with `Cash memo · कैश मेमो` head and `PAID` (leaf green) / `UDHAAR` (marigold) rubber stamps.
 
 ---
 
-## 5. Layout Rhythm & Motion
+## 5. Views, Feature CSS & Mobile Navigation Proposal
 
-- **Asymmetric counter (`1440px`):** Quiet left navigation rail (`116px`) → open voice console + printed cash memo (`Bill`) on the left; unboxed running `Aaj` sentence (`Sales ₹1,265 · Cash ₹1,265 · Udhaar diya ₹0 · Wapas aaya ₹0`), ruled `Khata` ledger page (with red vertical margin line, no avatars), and flat `Kam stock` / `Activity` lists on the right.
-- **Mobile (`390px`):** `16px` gutter, zero horizontal scroll (`scrollWidth === 390`), `88px` crimson mic above the `54px` bottom tab bar.
-- **Motion:** Meaningful state transitions only (listening halftone stamp pulse, new bill line highlight, total bump), fully disabled under `@media (prefers-reduced-motion: reduce)`.
+- **All views restyled:** `styles.css`, `css/shell.css`, `css/supplier.css`, `css/galla.css`, `css/online.css`, `css/stock.css`, `css/requests.css`, `css/score.css`, `css/upi.css`, `styleguide.html`, plus `#voice-root` / `.voice-bubble` overrides.
+- **Mobile navigation recommendation (to Kaarigar/Seth):** Replace the 9-tab bottom bar on `< 1024px` phones with **4 primary tabs (`Counter`, `Khata`, `Stock`, `Suppliers`) + `More` (`Aur`)** opening a compact sheet for `Requests`, `Galla`, `UPI`, `Online`, and `Settings`.
+- **Bill markup hook recommendation (to Kaarigar/Seth):** Toggle `data-stamp="paid" | "udhaar"` on `#bill` when a bill closes and render shop name + date inside `#bill .card-head`.
 
 ---
 
@@ -64,4 +60,5 @@ Clean paper sits behind the entire workspace. Patterns appear only where they se
 | Asset | Source | Licence |
 |---|---|---|
 | `anek-*-wdth-normal.woff2` (10 scripts) | `@fontsource-variable/anek-*` (Ek Type) | SIL OFL 1.1 (`frontend/fonts/anek-*.OFL.txt`) |
+| `tiro-devanagari-hindi-*.woff2` | `@fontsource/tiro-devanagari-hindi` (Tiro Typeworks) | SIL OFL 1.1 (`frontend/fonts/tiro-devanagari-hindi.OFL.txt`) |
 | `halftone-band.svg`, `halftone-stamp.svg`, `perforation.svg` | Original BolDukaan SVG patterns | MIT (repo `LICENSE`) |
