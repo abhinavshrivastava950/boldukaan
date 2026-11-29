@@ -187,13 +187,67 @@ def test_low_stock_billing_warns_before_adding(shop):
 
 
 def test_low_stock_checks_the_full_bill_quantity(shop):
-    shop.handle("aata ka stock ek kilo kar do")
+    shop.handle("aata ka stock do kilo kar do")
     shop.handle("haan")
     shop.handle("ek kilo aata")
+    assert shop.handle("aur ek kilo aata")["status"] == "done"
     result = shop.handle("aur ek kilo aata")
     assert "Phir bhi bill banaun?" in result["reply"]["text"]
-    assert result["state"]["bill"]["items"][0]["qty"] == 1
-    assert shop.handle("haan")["state"]["bill"]["items"][0]["qty"] == 2
+    assert result["state"]["bill"]["items"][0]["qty"] == 2
+    assert shop.handle("haan")["state"]["bill"]["items"][0]["qty"] == 3
+
+
+def test_uncounted_product_does_not_warn_after_the_first_sale(shop):
+    blank = Shop(shop.db, shop_id=shops.create(shop.db, "Nayi Kirana", "Meena"))
+    assert blank.handle("ek Parle-G")["state"]["pending"]["kind"] == "price"
+    assert blank.handle("10 rupaye")["status"] == "done"
+    assert blank.handle("cash mil gaya")["status"] == "asked"
+    assert blank.handle("haan")["status"] == "done"
+    assert [row["type"] for row in blank.db.q(
+        "SELECT type FROM stock_movements WHERE shop_id = ?", (blank.shop_id,)
+    )] == ["sale"]
+
+    second = blank.handle("ek Parle-G")
+    assert second["status"] == "done" and second["reply"]["tone"] == "ok"
+    assert "stock" not in second["reply"]["text"].lower()
+
+
+def test_price_sanity_warns_on_itemized_udhaar_before_writing(shop):
+    ramesh = next(c for c in shop.customers() if c["name"] == "Ramesh Kumar")
+    before = shop.balance(ramesh["id"])
+    assert shop.handle("1 packet tel 1500 rupaye udhaar")["state"]["pending"]["kind"] == "name"
+    review = shop.handle("Ramesh")
+    assert review["status"] == "asked"
+    assert "Sarson Tel ka daam ₹165 hai, aapne ₹1,500 bola. Sahi hai?" in review["reply"]["text"]
+    assert "1500 रुपये" in review["reply"]["say"]
+    assert shop.balance(ramesh["id"]) == before
+    assert shop.handle("haan")["status"] == "done"
+    assert shop.balance(ramesh["id"]) == before + 16500
+
+
+def test_price_sanity_survives_the_counted_stock_question(shop):
+    shop.handle("aata ka stock 1 kilo kar do")
+    shop.handle("haan")
+    first = shop.handle("Ramesh ko do kilo aata 15 rupaye udhaar")
+    assert "Phir bhi bill banaun?" in first["reply"]["text"]
+    second = shop.handle("haan")
+    assert second["status"] == "asked"
+    assert "Aata ka daam ₹90 hai, aapne ₹15 bola." in second["reply"]["text"]
+
+
+@pytest.mark.parametrize(("command", "warn"), [
+    ("Ramesh ko ek Surf 65 rupaye udhaar", False),
+    ("Ramesh ko ek Surf 80 rupaye udhaar", False),
+    ("Ramesh ko 1500 rupaye udhaar", False),
+    ("Ramesh ko ek Surf aur ek Maggi 1500 rupaye udhaar", True),
+])
+def test_price_sanity_compares_only_spoken_items(shop, command, warn):
+    shop.handle("ek bread")
+    review = shop.handle(command)
+    assert review["status"] == "asked"
+    assert ("aapne" in review["reply"]["text"]) == warn
+    if warn:
+        assert "In saamaanon ka daam ₹79" in review["reply"]["text"]
 
 
 def test_voice_features_in_an_empty_shop(shop):
