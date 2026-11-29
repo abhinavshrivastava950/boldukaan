@@ -7,14 +7,29 @@
   <style>
     :root {
       color-scheme: light;
-      --ink: #162a23;
-      --muted: #425a50;
-      --accent: #106149;
-      --line: #c3d2c4;
-      --paper: #f7f6ee;
+      --ink: #111315;
+      --muted: #2a2f35;
+      --accent: #04473f;
+      --line: #d6ded5;
+      --paper: #fffdf7;
+      --voice: #5b26d6;
+      --voice-surface: #efe6ff;
+      --dues: #823a00;
+      --dues-accent: #f59e0b;
+    }
+    @font-face {
+      font-family: Anek;
+      src: url("../../frontend/fonts/anek-latin-latin-wdth-normal.woff2") format("woff2");
+      font-weight: 100 800;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: Tiro;
+      src: url("../../frontend/fonts/tiro-devanagari-hindi-latin-400-normal.woff2") format("woff2");
+      font-display: swap;
     }
     * { box-sizing: border-box; }
-    body { margin: 0; color: var(--ink); background: #dce5df; font: 24px/1.35 "Segoe UI", Arial, sans-serif; }
+    body { margin: 0; color: var(--ink); background: #e5eae4; font: 25px/1.28 Anek, "Segoe UI", Arial, sans-serif; }
     .slide {
       width: 1280px;
       height: 720px;
@@ -26,9 +41,9 @@
       gap: 20px;
       break-after: page;
     }
-    .cover { justify-content: center; background: #102f24; color: #f7f6ee; }
-    .cover .kicker, .cover .quiet { color: #bbddc2; }
-    .kicker { margin: 0; color: var(--accent); font-size: 17px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; }
+    .cover { justify-content: center; }
+    .cover h1 { color: var(--accent); }
+    .kicker { margin: 0; color: var(--accent); font-size: 19px; font-weight: 700; }
     h1, h2, h3, p { margin: 0; }
     h1 { font-size: 102px; line-height: 1; letter-spacing: -.06em; }
     h2 { max-width: 1070px; font-size: 49px; line-height: 1.06; letter-spacing: -.037em; }
@@ -42,16 +57,22 @@
     .block { padding-top: 15px; border-top: 2px solid var(--line); }
     .stat { display: block; margin-bottom: 6px; color: var(--accent); font-size: 56px; font-weight: 750; line-height: 1.05; letter-spacing: -.048em; }
     .note { margin-top: auto; padding-top: 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 17px; }
-    .statement { padding: 16px 22px; border-left: 5px solid var(--accent); background: #e6eee3; }
-    table { width: 100%; border-collapse: collapse; font-size: 20px; line-height: 1.27; }
-    th, td { padding: 11px 14px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    .statement { align-self: flex-start; padding: 12px 20px; color: var(--voice); background: var(--voice-surface); }
+    .dues { padding: 8px 15px; color: var(--dues); background: color-mix(in srgb, var(--dues-accent) 16%, var(--paper)); }
+    .result { display: grid; align-content: center; gap: 10px; }
+    .result .stat { font-family: Tiro, Anek, serif; font-weight: 400; }
+    .math { width: auto; }
+    .math td:first-child { width: auto; font-weight: 500; }
+    .math td:last-child { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    table { width: 100%; border-collapse: collapse; font-size: 22px; line-height: 1.18; }
+    th, td { padding: 8px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
     th { color: var(--accent); font-size: 18px; }
     td:first-child { width: 23%; font-weight: 700; }
     td:nth-child(2) { width: 36%; }
     a { color: inherit; text-decoration-color: #749181; text-underline-offset: 3px; }
     .sources { display: grid; grid-template-columns: 1fr 1fr; gap: 19px 38px; font-size: 21px; }
     .sources p { padding-top: 11px; border-top: 1px solid var(--line); }
-    code { font-family: Consolas, monospace; font-size: .9em; }
+    code { font-family: inherit; font-weight: 650; }
     @page { size: 1280px 720px; margin: 0; }
     @media print {
       body { background: var(--paper); print-color-adjust: exact; -webkit-print-color-adjust: exact; }
@@ -65,19 +86,45 @@
   <section class="slide cover" aria-labelledby="title">
     <p class="kicker">India Runs on Voice · Round 2</p>
     <h1 id="title">BolDukaan</h1>
-    <p class="subtitle">Run a kirana by voice, from supplier promises to the last cash count.</p>
-    <p class="quiet">A working, no-key prototype for India's neighbourhood grocery shops.</p>
+    <p class="subtitle">Kiranas don't bill. BolDukaan doesn't need them to.</p>
+    <p class="statement">“Aaj galle mein 4,200 hai.”</p>
+    <p class="quiet">One spoken cash count and the day's UPI receipts give the owner a daily hisaab.</p>
   </section>
 
   <section class="slide" aria-labelledby="problem">
     <p class="kicker">Problem and solution</p>
-    <h2 id="problem">The shop takes UPI. The rest of the counter still needs a record.</h2>
-    <p class="lead">An owner serving customers needs to remember what a distributor promised, who bought on credit and how much cash should be in the drawer.</p>
-    <div class="cols">
-      <div class="block"><h3>During a rush</h3><p>A short delivery can sit in a chat. A split payment touches both the bill and the khata. A payment screenshot gives the owner something to verify.</p></div>
-      <div class="block"><h3>At the counter</h3><p>Say what happened in familiar words. BolDukaan reads back the proposed entry, asks about missing details and records the change after confirmation where required.</p></div>
+    <h2 id="problem">Get a day’s hisaab from the records the owner already has.</h2>
+    <p class="lead">A shop can accept UPI and keep a paper khata while skipping itemised checkout. The owner still needs to distinguish today's sales from old dues collected.</p>
+    <div class="cols three">
+      <div class="block"><h3>Share UPI receipts</h3><p>Paste or share the day's notifications. Review duplicates and suggested khata matches.</p></div>
+      <div class="block"><h3>Speak the exceptions</h3><p>Give udhaar, record a repayment or record a cash payout in a short command. Confirm the read-back.</p></div>
+      <div class="block"><h3>Count at closing</h3><p>Say the cash in the drawer. See an estimated day total and the entries behind it.</p></div>
     </div>
-    <p class="note">Context: Redseer describes trusted kirana credit. Rest of World interviewed a grocery owner who adopted a Soundbox to verify receipts.</p>
+    <p class="note">The first audience is kiranas that already work this way. The pilot will test how common that workflow is.</p>
+  </section>
+
+  <section class="slide" aria-labelledby="close">
+    <p class="kicker">A zero-bill example</p>
+    <h2 id="close">From cash counted and UPI received to estimated sales</h2>
+    <div class="cols">
+      <table class="math" aria-label="Closing estimate inputs">
+        <tbody>
+          <tr><td>Cash counted at close</td><td>₹4,200</td></tr>
+          <tr><td>Opening float</td><td>− ₹500</td></tr>
+          <tr><td>Cash payouts and expenses</td><td>+ ₹200</td></tr>
+          <tr><td>Cash khata collections</td><td>− ₹150</td></tr>
+          <tr><td>UPI receipts recorded</td><td>+ ₹500</td></tr>
+          <tr><td>UPI khata collections</td><td>− ₹150</td></tr>
+        </tbody>
+      </table>
+      <div class="result">
+        <strong class="stat">₹4,100</strong>
+        <h3>Estimated sales</h3>
+        <p>Opening float and old dues are removed. Cash that left the drawer in a payout is added back.</p>
+        <p class="dues">Amounts still owed stay in the khata.</p>
+      </div>
+    </div>
+    <p class="note">Illustrative values. Completeness depends on the float, payouts, receipts and khata entries the owner records. Udhaar given is shown separately.</p>
   </section>
 
   <section class="slide" aria-labelledby="supplier">
@@ -92,22 +139,28 @@
     <p class="note">Staged demo. The shortfall is a record of goods promised. The owner can record a replacement, credit or refund when it arrives.</p>
   </section>
 
-  <section class="slide" aria-labelledby="counter">
-    <p class="kicker">Problem and solution</p>
-    <h2 id="counter">One counter joins bills, khata, UPI and the galla.</h2>
-    <div class="cols">
-      <div class="block"><h3>Split payment</h3><p>Read back a ₹225 demo bill as ₹150 UPI and ₹75 in Ramesh's khata. Confirm once to close the bill and update stock.</p></div>
-      <div class="block"><h3>UPI inbox</h3><p>Paste a sample receipt. Review a suggested bill or customer match before confirming. An imported statement can be reconciled against the books.</p></div>
-      <div class="block"><h3>Cash drawer</h3><p>Speak the counted cash. Compare it with the expected drawer based on recorded cash movements, then save the count.</p></div>
-      <div class="block"><h3>Dukaan Online</h3><p>Share a storefront or a customer-specific khata link. Customers can review the amount due and open their payment app.</p></div>
-    </div>
-    <p class="note">The prototype uses demo data and manual or sample UPI inputs. Live settlement requires an external provider.</p>
+  <section class="slide" aria-labelledby="landscape">
+    <p class="kicker">Product landscape</p>
+    <h2 id="landscape">The entry point is a no-bill close.</h2>
+    <table>
+      <thead><tr><th scope="col">Product</th><th scope="col" colspan="2">Workflow described by the product</th></tr></thead>
+      <tbody>
+        <tr><td><a href="https://x.vyaparapp.in/free/billing-software-for-retail-shop/grocery-store">Vyapar</a></td><td colspan="2">GST invoices, barcode billing, stock and payment collection.</td></tr>
+        <tr><td><a href="https://khatabook.com/en/">Khatabook</a></td><td colspan="2">Credit ledger, reminders and UPI collection.</td></tr>
+        <tr><td><a href="https://okcredit.in/">OkCredit</a></td><td colspan="2">Digital bahi khata for receivables and payables.</td></tr>
+        <tr><td><a href="https://github.com/U-Gaurav187/GullaVoice/blob/master/README.md">GallaVoice</a></td><td colspan="2">Voice counter capture, catalogue checks and customer khata.</td></tr>
+        <tr><td><a href="https://github.com/Ankittian/Dukan_Dost">Dukaan Dost</a></td><td colspan="2">Voice khata and stock, distributor reorders, WhatsApp orders and daily summary.</td></tr>
+        <tr><td><a href="https://business.paytm.com/support/how-does-the-soundbox-work">Soundboxes</a></td><td colspan="2">Audible confirmation of successful QR payments. Paytm example.</td></tr>
+        <tr><td>BolDukaan</td><td colspan="2">Voice-first and UPI-first close without bills, supplier follow-up, 11 input varieties including Hinglish, MIT source and no-key core.</td></tr>
+      </tbody>
+    </table>
+    <p class="note">The linked product pages describe the workflows compared here. Feature coverage overlaps across products.</p>
   </section>
 
   <section class="slide" aria-labelledby="market">
     <p class="kicker">Who it is for and how many</p>
     <h2 id="market">Start with owner-run kiranas that already display a UPI QR.</h2>
-    <p class="lead">The first shop keeps some records in a paper khata or supplier messages. The owner can try BolDukaan alongside the way they already work.</p>
+    <p class="lead">Start with shops that already take UPI and rarely issue itemised bills. The owner can try a close alongside their paper khata and existing QR.</p>
     <div class="cols three">
       <div class="block"><strong class="stat">13–14m</strong><p>Published estimates of kirana stores in India. The eligible pilot segment remains unmeasured.</p></div>
       <div class="block"><strong class="stat">~91%</strong><p>Estimated kirana share of grocery sales by value in 2025. Redseer projects ~86% by 2030.</p></div>
@@ -123,7 +176,7 @@
       <div class="block"><h3>Transcript → language pack</h3><p>Browser speech, Wispr Flow or typing supplies text. Normalize mixed scripts, quantities and grocery names locally.</p></div>
       <div class="block"><h3>Parser → shop engine</h3><p>Resolve the intent against that shop's products and customers. Ask when a choice is ambiguous. Read back money-moving changes.</p></div>
       <div class="block"><h3>SQLite transaction → history</h3><p>Commit linked entries together in integer paise. Use request IDs for retries and reversal entries for undo.</p></div>
-      <div class="block"><h3>API reply → counter view</h3><p>Return readable text, speech text and structured cards where available. Queue offline commands for replay on reconnect.</p></div>
+      <div class="block"><h3>Records → hisaab</h3><p>Draw the estimate from recorded cash movements, confirmed UPI receipts and khata collections. Keep optional itemised billing available.</p></div>
     </div>
     <p class="note">Any optional AI output returns to the rules parser. Database writes go through the shop engine.</p>
   </section>
@@ -131,7 +184,7 @@
   <section class="slide" aria-labelledby="language">
     <p class="kicker">Language support and measured results</p>
     <h2 id="language">Owners can mix local words, English brands and numerals.</h2>
-    <p class="lead">Kannada, Tamil, Telugu, Marathi, Bengali, Gujarati, Punjabi and Malayalam join Hindi, Hinglish and English. The regional packs handle native script, Roman spelling and mixed transcripts.</p>
+    <p class="lead">11 input varieties include Kannada, Tamil, Telugu, Marathi, Bengali, Gujarati, Punjabi, Malayalam, Hindi, Hinglish and English. The speech picker offers ten locales, with Hinglish handled as mixed input.</p>
     <div class="cols">
       <div class="block"><strong class="stat">296 / 296</strong><p>Regional examples passed, with 37 per language and automatic detection.</p></div>
       <div class="block"><strong class="stat">116 / 116</strong><p>Shared Hindi, Hinglish and English examples passed.</p></div>
@@ -147,7 +200,7 @@
       <tbody>
         <tr><td>Browser speech</td><td>Free default in supported Chrome or Edge setups. Recognition needs internet.</td><td>Use the text field. Browser speech output can also be disabled.</td></tr>
         <tr><td>Wispr Flow</td><td>Optional installed dictation app. The transcript can be edited before the command runs.</td><td>Switch to browser speech or type the same command.</td></tr>
-        <tr><td>OpenAI-compatible model</td><td>An optional key enables text rewrites for unusual phrasings.</td><td>Leave the key empty. The language packs, parser and confirmed writes still work.</td></tr>
+        <tr><td>OpenAI-compatible model</td><td>An optional key enables unusual-phrase rewrites and photo-to-khata drafts.</td><td>Use the local parser and manual khata rows. Confirmed writes remain available.</td></tr>
         <tr><td>UPI and WhatsApp</td><td>UPI apps handle payment. WhatsApp opens drafts. Public pages need a reachable server.</td><td>Keep cash, khata and supplier records locally. Review UPI receipts or CSVs when available.</td></tr>
         <tr><td>Rules and SQLite</td><td>The app keeps shop records and validates commands on the host running the server.</td><td>The PWA can queue commands during a disconnect. It saves them after the server returns.</td></tr>
       </tbody>
@@ -157,11 +210,11 @@
 
   <section class="slide" aria-labelledby="launch">
     <p class="kicker">Launch plan</p>
-    <h2 id="launch">Start with a real supplier issue in one market.</h2>
+    <h2 id="launch">Start with a shop’s next close in one market.</h2>
     <div class="cols three">
-      <div class="block"><h3>Start with walk-ins</h3><p>Recruit owner-operated stores already using a UPI QR. Onboard in the shop's language and record one real order or khata balance with consent.</p></div>
+      <div class="block"><h3>Start with walk-ins</h3><p>Recruit owner-operated stores already using a UPI QR. With consent, help the owner close one real day from their usual records.</p></div>
       <div class="block"><h3>Share through WhatsApp</h3><p>Let merchants send their storefront and customer-specific khata links. Test distributor and supplier introductions after owners find the workflow useful.</p></div>
-      <div class="block"><h3>Give owners a reason to return</h3><p>Follow pending deliveries and check the daily galla. Use Dukaan Score as a shop-keeping progress view, with no lending decision attached.</p></div>
+      <div class="block"><h3>Give owners a reason to return</h3><p>Review daily and weekly hisaab, follow pending deliveries and check Dukaan Score as a shop-keeping progress view.</p></div>
     </div>
     <p class="note">These are proposed acquisition and retention channels. The team has yet to run a field pilot.</p>
   </section>
@@ -170,9 +223,9 @@
     <p class="kicker">Launch plan · field validation</p>
     <h2 id="pilot">Measure correct records and whether owners return.</h2>
     <div class="cols">
-      <div class="block"><h3>At onboarding</h3><p>Time the first correct read-back from a real shop example. Count transcript edits, wrong item or amount proposals and completed confirmations.</p></div>
+      <div class="block"><h3>At the first close</h3><p>Time the first usable close and compare the result against a manually checked day. Count missing inputs, edits and completed confirmations.</p></div>
       <div class="block"><h3>At the next delivery</h3><p>Check whether owners revisit the shortfall, use the draft and record what actually arrived. Record recovered stock or credit only when the owner verifies it.</p></div>
-      <div class="block"><h3>Repeat use</h3><p>Track weekly active shops and repeat supplier, khata or galla use. Ask why owners continue, switch back to paper or drop a workflow.</p></div>
+      <div class="block"><h3>Repeat use</h3><p>Track whether owners close again, review the week or follow up with a supplier. Ask why they continue or drop a workflow.</p></div>
       <div class="block"><h3>Cost and reliability</h3><p>Measure voice availability, manual fallback use and onboarding time. Expand through distributors once shops can do the work independently.</p></div>
     </div>
     <p class="note">Current evidence covers the seeded prototype and parser benchmarks. Field adoption, time savings and recovery amounts remain unmeasured.</p>

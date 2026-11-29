@@ -1,72 +1,87 @@
 # BolDukaan
 
-Run your kirana by voice. Say what arrived, what sold or who owes what, then review what the shop will record.
+**Kiranas don't bill. BolDukaan doesn't need them to.**
 
-[Pitch deck](docs/deck/BolDukaan-pitch.pdf) · [Video script](docs/video-script.md) · [Kirana research](docs/research.md)
+For a kirana that already takes UPI and closes without itemised bills, share
+the day's UPI receipts and say **“Aaj galle mein 4,200 hai.”** BolDukaan uses
+the cash count, receipt totals and khata movements to estimate the day's
+hisaab. An itemised counter bill is optional.
+
+[Pitch deck](docs/deck/BolDukaan-pitch.pdf) · [Video script](docs/video-script.md) · [Research and competitor comparison](docs/research.md#where-boldukaan-fits)
 
 ## Start it
 
-With Docker and Compose installed, run from the repository root.
+From the repository root with Docker and Compose installed.
 
 ```sh
 docker compose up
 ```
 
-Open [BolDukaan on port 8000](http://localhost:8000). The demo shop and its
-sample data load on first run. The app starts with no API key and no `.env`.
-[.env.example](.env.example) lists the optional settings. Compose keeps the
-shop's local SQLite data in a named volume.
+Open [BolDukaan on port 8000](http://localhost:8000). The demo shop loads on
+first run. The core runs with no API key and no `.env`. Optional settings are
+listed in [.env.example](.env.example). A Docker volume keeps the SQLite data.
 
-## What to say
+## Try a day with zero itemised bills
 
-Start from the demo shop with an empty active bill. Type in the command field
-or use the mic in Chrome or Edge. Say `haan` or select the confirmation button
-when the app reads back a change. Each row describes its own short sequence.
+Use the Wave 3 demo build and a fresh shop for the zero-bill walkthrough.
+Record the opening float and cash payouts as they happen. Type the phrases or
+use the mic in Chrome or Edge.
+
+| When | What to say or share | What to look for |
+| --- | --- | --- |
+| Open the drawer | “Galle mein 500 se shuru.” | Review and confirm the opening float. |
+| Give udhaar or record a repayment | “Ramesh ko 200 udhaar likho.” Later, “Ramesh ne 150 nakad diye.” | Review the name, amount and payment mode. Say “haan” when the entry is correct. |
+| Add UPI receipts | In **UPI**, paste the day's credit SMS into **UPI SMS ya app notifications** and select **UPI messages dekhein**. Review suggested khata matches, then confirm. | Payment references prevent re-importing the same receipt. Only khata collections linked to a customer are treated as repayments. |
+| Close the day | “Aaj galle mein 4,200 hai.” | Review the count and the estimate. Use “aaj ki bikri kitni hui” to revisit the day. |
+
+The estimate uses this cash-and-UPI calculation.
+
+```text
+cash counted − opening float + cash payouts − cash khata collections
++ UPI money recorded − UPI khata collections
+```
+
+Opening cash and repayments belong to other periods or transactions, so the
+calculation removes them. Payouts are added back to account for cash that left
+the drawer. The day and week views show khata given and collected alongside
+sales. Missing inputs make the estimate incomplete, so compare it with the
+source entries before relying on the total.
+
+## Other things to try
 
 | Try | Say or enter | What you see |
 | --- | --- | --- |
-| Supplier promise | “Sharma Traders ne Surf ke das ke saath do free bole the. ₹960 ka bill hai, lekin das hi aaye.” Then “haan.” | The review shows 12 packets promised, 10 received, and 2 pending. The deal price was ₹80 per packet and the effective cost is ₹96 at the received count. |
-| Follow up on the shortage | “Sharma ko message bhejo.” Then, on the next delivery, “Sharma ne ek packet de diya” and “haan.” | The app prepares a WhatsApp draft. The issue drops from two missing packets to one. |
-| Split a bill | “Ramesh ka bill,” then “paanch kilo aata,” then “dedh sau UPI, baaki Ramesh ke khaate mein,” then “haan.” | The ₹225 bill closes with ₹150 recorded as UPI and ₹75 added to Ramesh's khata. |
-| UPI inbox | Start an empty bill with “ek Maggi.” Paste `You received ₹14.00 from Demo Payer. UPI Ref: DEMO0005`, then say “haan” and “UPI inbox.” | This sample receipt is matched to the ₹14 bill. The inbox result shows the receipt in the API card. |
-| Close the galla | “Galle mein 900 rupaye hai,” then “haan.” | The cash count compares ₹900 with expected cash and records the difference. Expected cash reflects that day's demo activity. |
-| Regional speech | “ಎರಡು ಕಿಲೋ ಅಕ್ಕಿ ಕೊಡಿ” or “eradu kilo akki kodi.” | The counter adds two kilos of rice. The built-in parser also covers Tamil, Telugu, Marathi, Bengali, Gujarati, Punjabi and Malayalam. |
-| Wispr Flow | Open Voice options, enable Wispr Flow and dictate “aaj ki bikri” into the command field with the installed Flow app. Review the text and select **Run command**. | The transcript is labelled Wispr Flow dictation, and the reply shows today's sales. |
-| Share the shop | “Dukaan ka link do” or “Ramesh ko reminder bhej do.” | Get the storefront link or a WhatsApp reminder draft with a customer-specific khata link. |
+| Supplier shortfall | “Sharma Traders ne Surf ke das ke saath do free bole the. ₹960 ka bill hai, lekin das hi aaye.” | Review 12 promised, 10 received, two pending, and ₹80 versus ₹96 per packet. Confirm, then ask “Sharma ko message bhejo” for a follow-up draft. |
+| Wispr Flow | Enable **Wispr Flow** under **Voice options** and dictate the supplier note with the installed Flow app. Review the text and select **Run command**. | The preview identifies Wispr Flow. The app presents the proposed entry before saving it. |
+| Regional speech | “ಎರಡು ಕಿಲೋ ಅಕ್ಕಿ ಕೊಡಿ” or “eradu kilo akki kodi.” | On the optional itemised counter, add two kilos of rice. |
+| Optional split bill | “Ramesh ka bill,” “paanch kilo aata,” then “dedh sau UPI, baaki Ramesh ke khaate mein.” | The ₹225 demo bill closes after confirmation, with ₹150 UPI and ₹75 khata. |
+| Share a khata link | “Ramesh ko reminder bhej do.” | A WhatsApp draft lets the owner share the customer-specific balance and payment link. |
 
 ## How it works
 
-1. Browser speech, Wispr Flow or typing supplies a transcript. The language
-   packs normalize native script, Roman spellings, numbers and grocery terms
-   into the parser's shared vocabulary.
-2. The local rules parser proposes an intent. The shop engine and feature
-   handlers validate names, products, amounts and shop scope. They ask when a
-   match is ambiguous and request confirmation for money-moving changes.
-3. SQLite commits linked writes in one transaction, stores money in integer
-   paise, and records undo as reversals for committed transactions. The API
-   returns a reply, a structured card where available, and updated shop state.
-4. The browser displays the result and can read the reply aloud. The PWA can
-   queue commands for replay when it reconnects to the shop server.
-
-See the [architecture and interfaces](docs/architecture.md).
+1. Browser speech, Wispr Flow or typing supplies a transcript. The local parser
+   supports 11 input varieties across 10 speech locales, including mixed Hindi
+   and English. Eight regional packs handle native script and Roman spellings.
+2. Rules propose a command. The engine checks names, amounts and shop scope,
+   asks about ambiguity and reads back money-moving actions for confirmation.
+3. SQLite commits linked writes together, stores rupees as integer paise, and
+   records undo through reversal entries. The app returns the confirmed result
+   and a breakdown where available. [Architecture](docs/architecture.md)
 
 ## Prototype limits
 
-- Browser dictation uses Chrome or Edge speech recognition and needs an
-  internet connection. Wispr Flow uses its separately installed app. When
-  dictation is unavailable, use the command field. The local rules and
-  database run without an external model.
-- The optional AI fallback can help with unusual phrasings. Without an API
-  key, familiar phrases use the built-in parser. Replies use Hinglish on
-  screen and Hindi speech text. Language coverage is broader for input.
-- UPI QR opens a payment app. A pasted receipt is an input for owner review.
-  Statement reconciliation uses imported CSV data. There is no live bank
-  feed in the demo. WhatsApp links open drafts for the owner to send.
-- Storefront and khata links resolve against the running server. To share
-  beyond your machine, use a server that the recipient can reach. Offline
-  commands wait to be replayed before they affect the shop's books.
-- The examples and reports use demo data. We have measured transcript parsing
-  and have yet to run a kirana field trial. [Language coverage](docs/languages.md)
+- The no-bill result is an estimate from the entries the owner records and
+  shares. A UPI notification is an input for review. Use the payment app or
+  bank statement for settlement verification.
+- Browser speech uses supported Chrome or Edge recognition and needs internet.
+  Wispr Flow uses its separate app. Typing and the local parser are available
+  without either provider. An OpenAI-compatible model can optionally help
+  with unusual phrasing or draft rows from a khata photo. Manual entry and
+  review work without the key. The engine handles all writes after review.
+- WhatsApp links open drafts. Shareable shop and khata pages require a
+  reachable server. Offline commands take effect after replay and confirmation.
+- The scripted examples use demo data. The team has yet to run a kirana field
+  pilot. [Research and pilot plan](docs/research.md)
 
 ## Checks
 
@@ -78,9 +93,8 @@ python -m app.eval
 python -m app.eval tests/phrases_multilang.tsv
 ```
 
-The shared transcript suite passed **116/116**. The regional transcript suite
-passed **296/296**, with **37/37 per language**. The suites pass written
-transcripts to the parser and check the expected intent and recorded fields.
-These results measure parsing, with microphone accuracy outside the benchmark.
+The shared Hindi, Hinglish and English suite passed **116/116**. The regional
+suite passed **296/296**, with **37/37 per language**. These are
+[transcript checks](docs/languages.md).
 
 [MIT licence](LICENSE)

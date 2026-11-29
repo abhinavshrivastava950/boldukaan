@@ -1,34 +1,49 @@
 # BolDukaan demo video
 
-Target cut **2:45**. Use the seeded demo shop and an empty active bill. Keep
-the counter, speaker output and command field visible. Put “Demo shop and
-sample payments” on screen whenever the clip shows money. Allow a brief pause
-for each read-back before confirming.
+Target cut **2:45**. Keep the same empty-bill shop for the entire clip. Label
+the amounts and SMS **Demo data**. Show real Wispr Flow dictation for the
+closing line, with the transcript, read-back and resulting hisaab on screen.
 
-## Before recording
+## Set up the demo shop
 
-- Start with `docker compose up` and open `http://localhost:8000` in Chrome or
-  Edge. Leave the optional keys empty. Rehearse on a fresh demo shop, then
-  reset the demo before recording.
-- Open **Voice options** and enable **Wispr Flow**. Check the installed Flow
-  hotkey and make sure its real dictation overlay is captured. Speak the
-  first supplier note through Flow. If it transcribes ₹960 or a packet count
-  incorrectly, use **Edit** before running the command.
-- Keep the sample UPI receipt ready to paste. Record receipt matching to a
-  bill. No real payment or WhatsApp send is needed for the demonstration.
+Start the Wave 3 demo build with `docker compose up` and no keys. Rehearse
+through the bulk UPI review and verify the closing estimate before recording.
+Create a fresh shop with no itemised bills. Say each setup line and confirm
+the read-back separately. The first two lines prepare balances for the
+repayment demo.
 
-## Recording
+1. “Ramesh ko 200 udhaar likho.”
+2. “Sita ko 200 udhaar likho.”
+3. “Galle mein 500 se shuru.”
+4. “Galle se 200 doodh wale ko diye.”
 
-| Time | Say or do, in order | Show |
+Prepare this synthetic UPI notification batch to paste or share. The second
+copy of the ₹350 receipt tests reference deduplication.
+
+```text
+You received ₹350.00. UPI Ref: DEMO3501
+You received ₹150.00 from Sita. UPI Ref: DEMO1502
+You received ₹350.00. UPI Ref: DEMO3501
+```
+
+Use the UPI review to make sure the ₹150 receipt is assigned to Sita's khata
+and the ₹350 receipt stays a retail receipt. The two unique credits should
+total ₹500. Open **Voice options**, enable **Wispr Flow**, and test the real
+Flow shortcut on the device before recording. Reset to the prepared state
+after rehearsal.
+
+## Record in this order
+
+| Time | Say or do | What the screen shows |
 | --- | --- | --- |
-| **0:00–0:14** | Narrate “A kirana owner can take UPI, but the supplier promise, today's cash and the customer's khata still live in different places. BolDukaan lets the owner record them by speaking.” | Home and counter on the seeded demo shop. |
-| **0:14–0:57** | Focus the field and dictate with **Wispr Flow**. “Sharma Traders ne Surf ke das ke saath do free bole the. Nau sau saath rupaye ka bill hai, lekin das hi aaye.” Keep the rendered amount as **₹960** if an edit is needed. On screen use **Run command**, wait for the review, then say “haan.” If the app first asks to create Sharma Traders, confirm that prompt and wait for the separate deal review before confirming the deal. | Flow overlay and transcript review, then the supplier card. Point at **12 promised, 10 received, 2 pending**, and the **₹80 to ₹96** effective unit cost. |
-| **0:57–1:20** | “Sharma ko message bhejo.” Show the **WhatsApp draft** button without sending. “Sharma ne ek packet de diya.” Wait, then “haan.” Narrate “One packet came in. One is still owed.” | Supplier follow-up and the updated open shortfall. |
-| **1:20–1:52** | “Ramesh ka bill.” “Paanch kilo aata.” “Dedh sau UPI, baaki Ramesh ke khaate mein.” Wait, then “haan.” | Bill total **₹225** and split read-back **₹150 UPI + ₹75 khata**. Hold on the confirmation and resulting balance. |
-| **1:52–2:09** | With an empty bill active, say “ek Maggi.” Paste `You received ₹14.00 from Demo Payer. UPI Ref: DEMO0005`. Wait, then “haan.” | An explicitly labelled sample receipt is matched to the **₹14** bill after confirmation. |
-| **2:09–2:28** | “Galle mein 900 rupaye hai.” Wait, then “haan.” | The drawer card shows **₹900 counted**, the expected total and the difference. |
-| **2:28–2:38** | Select Kannada for browser speech and say “ಎರಡು ಕಿಲೋ ಅಕ್ಕಿ ಕೊಡಿ” (*eradu kilo akki kodi*). | The transcript and **2 kg Chawal** on the active bill. |
-| **2:38–2:45** | Narrate “The counter starts without API keys. Our eight regional packs passed all 296 transcript checks.” | End on the app with the caption **296/296 regional transcripts · field pilot planned**. |
+| **0:00–0:13** | “Kiranas don't bill. BolDukaan doesn't need them to. Here’s how a shop that already takes UPI can close without an itemised bill.” | The shop's home, with the zero-bill demo label. |
+| **0:13–0:34** | “Ramesh ne 150 nakad diye.” Wait for the repayment read-back, then “haan.” Narrate “This is money from an old khata entry.” | The ₹150 cash collection updates Ramesh's balance. |
+| **0:34–1:05** | Open **UPI**, paste the three notifications into **UPI SMS ya app notifications**, and select **UPI messages dekhein**. Narrate “Sita’s payment goes against her khata. The repeated receipt counts once.” Confirm the review with “haan.” | Two unique payments worth ₹500. ₹150 is linked to Sita as a UPI khata repayment. |
+| **1:05–1:39** | Focus the command field. With the installed **Wispr Flow** app, dictate “Aaj galle mein chaar hazaar do sau hai.” Review the transcript, select **Run command**, listen, then say “haan.” | The Flow overlay, transcript preview and cash count of ₹4,200. Keep the spoken read-back and confirmation in the cut. |
+| **1:39–2:04** | “Aaj ki bikri kitni hui?” Narrate “The estimate is ₹4,100. It takes out the opening cash and old khata payments, and adds back the payout.” | The daily estimate and its breakdown. Hold on ₹4,200 − ₹500 + ₹200 − ₹150 + ₹500 − ₹150 = ₹4,100. |
+| **2:04–2:33** | “Sharma Traders ne Surf ke das ke saath do free bole the. Nau sau saath rupaye ka bill hai, lekin das hi aaye.” Confirm the proposed supplier first if asked, then confirm the deal read-back. Say “Sharma ko message bhejo.” | The shortfall card shows 12 promised, 10 received and two pending. Show the WhatsApp draft without sending. |
+| **2:33–2:45** | “One sentence at closing plus the UPI receipts gives the day’s hisaab. The prototype runs without API keys.” | The day card and the closing caption **Estimated sales · Zero itemised bills · Field pilot planned**. |
 
-If the take runs long, cut the wait after the WhatsApp draft and trim the
-opening narration. Keep one complete read-back and confirmation on screen.
+Trim the pauses around preparation and navigation first. Keep the UPI review
+and full closing read-back in the final cut. The daily result is an estimate
+for this staged scenario.
