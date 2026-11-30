@@ -50,6 +50,7 @@ PRECOMPOSED_NUKTA = {
 SIGNS = {"ं": "n", "ँ": "n", "ः": "h"}  # anusvara, chandrabindu, visarga
 DIGITS = {chr(0x0966 + i): str(i) for i in range(10)}
 PUNCT = {"।": ".", "॥": "."}  # danda, double danda
+LOANWORDS = {"कस्टमर": "customer", "ऑटो": "auto"}
 
 
 def is_devanagari(ch: str) -> bool:
@@ -125,6 +126,8 @@ def _delete_schwas(units: list[list[str]]) -> None:
 
 
 def _translit_word(word: str, drop_schwas: bool) -> str:
+    if word in LOANWORDS:
+        return LOANWORDS[word]
     units = _word_units(word)
     if drop_schwas:
         _delete_schwas(units)

@@ -26,7 +26,7 @@ jobs:
         run: pip install -r requirements.txt pytest==9.2.0
       - name: Unit and flow tests
         run: python -m pytest -q
-      - name: Hindi, Hinglish and English phrases
+      - name: Hindi, Hinglish, English and Devanagari voice phrases
         run: python -m app.eval
       - name: Regional language phrases
         run: python -m app.eval tests/phrases_multilang.tsv
