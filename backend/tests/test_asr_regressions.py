@@ -72,7 +72,11 @@ def test_asr_transcript(case, recognition_shop):
     if case["intent"] == "stock.receive":
         assert parsed.extra["qty"] == 10
         assert parsed.extra["unit"] == "kg"
-        assert parsed.extra["item"].casefold() in {"चावल", "chawal", "rice"}
+        result = shop.handle(command, source="stt", language=case["locale"])
+        assert result["status"] == "asked" and not result["events"]
+        card = result["card"]
+        assert (card["type"], card["item"], card["qty"], card["unit"]) == ("stock.confirm", "Chawal", 10, "kg")
+        shop.handle("nahi")
 
 
 @pytest.mark.parametrize(("utterance", "language", "intent"), [
