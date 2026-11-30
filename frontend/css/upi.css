@@ -123,3 +123,76 @@
 .upi-actions .action {
   min-height: 3rem;
 }
+
+/* ---------- Wave 5: UPI Classification Inside Close Today ---------- */
+
+.close-classify {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.upi-classify-row {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 14px 16px;
+  border: 1.5px solid var(--line-2);
+  border-radius: var(--radius);
+  background: var(--card);
+  overflow-wrap: anywhere;
+}
+
+.upi-classify-row .num {
+  font-family: var(--font-display);
+  font-size: 1.75rem;
+  line-height: 1.1;
+  color: var(--marigold-ink);
+}
+
+.upi-classify-row :is(.upi-actions, .classify-actions) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.upi-classify-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  max-width: 100%;
+  padding: 8px 16px;
+  border: 1.5px solid var(--line-2);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 650;
+  white-space: normal;
+  text-align: center;
+  transition: background 0.16s var(--ease), border-color 0.16s var(--ease), color 0.16s var(--ease);
+}
+
+.upi-classify-btn[data-choice="sale"]:hover,
+.upi-classify-btn[data-choice="sale"][aria-pressed="true"] {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: var(--on-solid);
+}
+
+.upi-classify-btn[data-choice="old_udhaar"]:hover,
+.upi-classify-btn[data-choice="old_udhaar"][aria-pressed="true"] {
+  border-color: var(--marigold);
+  background: var(--marigold-soft);
+  color: var(--marigold-ink);
+}
+
+.upi-classify-btn[data-choice="split"]:hover,
+.upi-classify-btn[data-choice="split"][aria-pressed="true"] {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand-deep);
+}
