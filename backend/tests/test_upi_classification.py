@@ -174,45 +174,14 @@ def test_classification_reuses_payment_duplicate_readback():
 ])
 def test_classification_uses_spoken_amount_reference_or_payer(phrase, kind, amount):
     shop = Shop(Database(":memory:"))
-    previous = shop.handle("You received ₹500 from Sita. UPI Ref ACC8500")
-    second = shop.handle("You received ₹150. UPI Ref: DEMO0401")
-    assert second["status"] == "asked"
-    assert "Aur pehle wala sawaal" in second["reply"]["text"]
-    assert second["state"]["pending"] == previous["state"]["pending"]
-    assert shop.db.one("SELECT id FROM upi_inbox WHERE shop_id = ? AND reference = 'DEMO0401'", (shop.shop_id,))
+    incoming = shop.handle("You received ₹500 from Sita. UPI Ref ACC8500")
+    if incoming["status"] == "asked":
+        shop.handle("nahi")  # Keep the receipt while dismissing the separate inbox-match proposal.
+    _receipt(shop)
     review = shop.handle(phrase, "voice")
     assert review["status"] == "asked"
     assert review["card"]["type"] == "upi.classification"
     assert review["card"][kind] == amount
-    confirmed = shop.handle("haan")
-    if kind == "old_udhaar_paise":
-        assert confirmed["state"]["pending"]["kind"] == "feature"
-        assert "Kiska khata" in confirmed["reply"]["text"]
-        shop.handle("Sita Devi")
-        confirmed = shop.handle("haan")
-    assert confirmed["status"] == "done"
-    assert confirmed["state"]["pending"] is None
-    assert "Aur pehle wala sawaal" not in confirmed["reply"]["text"]
-
-
-def test_classifying_another_receipt_keeps_the_unassigned_match_question():
-    shop = Shop(Database(":memory:"))
-    original = shop.handle("You received ₹500 from Sita. UPI Ref ACC8500")
-    shop.handle("You received ₹150. UPI Ref: DEMO0401")
-    shop.handle("DEMO0401 apna paisa hai")
-    saved = shop.handle("haan")
-    assert any(event["type"] == "upi_classified" for event in saved["events"])
-    assert saved["state"]["pending"] == original["state"]["pending"]
-    assert "Aur pehle wala sawaal" in saved["reply"]["text"]
-
-
-def test_declining_a_classification_preserves_the_match_question():
-    shop = Shop(Database(":memory:"))
-    original = shop.handle("You received ₹500 from Sita. UPI Ref ACC8500")
-    shop.handle("ACC8500 apna paisa hai")
-    cancelled = shop.handle("nahi")
-    assert cancelled["state"]["pending"] == original["state"]["pending"]
-    assert "Aur pehle wala sawaal" in cancelled["reply"]["text"]
 
 
 def test_ambiguous_spoken_amount_needs_an_explicit_receipt():

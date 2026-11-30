@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>BolDukaan</title>
   <meta name="description" content="BolDukaan is a voice-first counter assistant for kirana shops. Speak the items while packing and the bill builds itself.">
-  <meta name="theme-color" content="#FAF7F2">
+  <meta name="theme-color" content="#F5F4EF">
   <link rel="manifest" href="./manifest.json">
   <link rel="apple-touch-icon" href="./js/voice/icon-192.png">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23B4321F'/%3E%3Cpath d='M9 13.5v5M13 10.5v11M17 8v16M21 11.5v9M25 14.5v3' stroke='white' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23111111'/%3E%3Cpath d='M9 13.5v5M13 10.5v11M17 8v16M21 11.5v9M25 14.5v3' stroke='white' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./css/shell.css">
   <link rel="stylesheet" href="./css/stock.css">
@@ -21,7 +21,10 @@
   <link rel="stylesheet" href="./css/online.css">
   <link rel="stylesheet" href="./css/score.css">
   <link rel="stylesheet" href="./css/importer.css">
+  <link rel="stylesheet" href="./css/design.css">
   <script type="module" src="./js/app.js"></script>
+  <script type="module" src="./js/voice-placement.js"></script>
+  <script type="module" src="./js/typing-toggle.js"></script>
 </head>
 <body>
   <header class="topbar">
@@ -80,6 +83,8 @@
   <div class="layout simple-home" id="counter-view">
     <section class="home-voice" id="command-surface" aria-label="Voice commands">
       <div class="console card" id="console">
+        <p class="voice-hero-lead"><span lang="hi-Latn">Boliye, BolDukaan likh dega.</span><small>“Hey BolDukaan” bolein ya mic dabaiye</small></p>
+        <div class="voice-hero-slot" id="voice-hero-slot" data-voice-slot="hero"></div>
         <div class="judge-tour" id="judge-tour" hidden></div>
         <div class="dock" id="dock">
 
@@ -113,6 +118,7 @@
           <div class="home-hisaab-metric"><dt><span lang="hi">यूपीआई</span> <small>UPI</small></dt><dd class="num" id="today-upi">—</dd></div>
           <div class="home-hisaab-metric"><dt><span lang="hi">उधार</span> <small>Credit</small></dt><dd class="num" id="today-udhaar">—</dd></div>
         </dl>
+        <p class="home-hisaab-empty" id="today-empty" hidden>Aaj abhi kuch nahi likha. Boliye: 'Ramesh ko 200 udhaar likho' ya 'aaj galle mein 4200 hain'.</p>
         <button type="button" class="btn btn-no-bill-close" id="home-close-today" data-say="aaj ka hisaab band karein|आज का हिसाब बंद करें|close today|open close">Aaj ka hisaab band karein</button>
       </section>
 
@@ -194,6 +200,7 @@
   </div>
 
   <div id="tour-bar-slot" class="tour-bar-slot" aria-live="polite"></div>
+  <div class="voice-dock-slot" data-voice-slot="docked">
   <div id="voice-bar" class="voice-bar" data-state="idle" aria-live="polite">
     <button type="button" class="mic voice-bar-pill" id="mic" aria-pressed="false" aria-label="Speak a command" aria-describedby="voice-status" data-say="माइक चालू करें|mic chalu karein|speak a command|start microphone">
       <span class="mic-halo" aria-hidden="true"></span>
@@ -204,6 +211,9 @@
     </button>
     <span class="voice-bar-level" aria-hidden="true"></span>
     <span class="voice-bar-text"></span>
+    <button type="button" class="capsule-keyboard" id="capsule-keyboard" aria-controls="composer" aria-expanded="false" aria-label="Likh kar bataiye" title="Likh kar bataiye" data-say="likh kar|keyboard|type karein|लिख कर">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7 10h.01M10 10h.01M13 10h.01M16 10h.01M8 14h8"/></svg>
+    </button>
     <span class="voice-status sr-only" id="voice-status" role="status">Tap the mic or hold Ctrl + Space. For Wispr Flow, open Voice options.</span>
     <span class="voice-transcript sr-only" id="voice-transcript"></span>
     <div class="wake-control voice-bar-wake">
@@ -211,6 +221,7 @@
         aria-label="Hey BolDukaan" title="Hey BolDukaan" data-say="Hey BolDukaan|Hey Bol Dukaan|Suno BolDukaan|wake word on|wake word off">Hey BolDukaan</button>
       <span class="wake-indicator" id="voice-wake-status" role="status" aria-live="polite" data-state="off">Wake word off</span>
     </div>
+  </div>
   </div>
   <div id="voice-bubble-root"></div>
   <dialog class="setup-assistant" id="first-run-assistant" aria-labelledby="setup-title"></dialog>

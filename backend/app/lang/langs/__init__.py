@@ -129,7 +129,8 @@ _MAX_SPAN = max(map(len, (key for table in [*_VOCABULARY.values(), *_PRODUCTS.va
                           for key in table)))
 _MIXED_CODES = {"gu", "mwr", "sd"}
 _MIXED_HOMOGRAPHS = _SHARED_ROMAN | {"ar", "ain", "ane", "ba", "te"}
-_QUANTITY_SUFFIXES = {"kg", "gram", "litre", "packet", "dozen", "rupaye"}
+_SPOKEN_UNITS = {"kg", "gram", "litre", "ml", "packet", "dozen"}
+_QUANTITY_SUFFIXES = _SPOKEN_UNITS | {"rupaye"}
 
 
 def _mixed_vocabulary():
@@ -139,6 +140,8 @@ def _mixed_vocabulary():
         entries = _VOCABULARY[code] | _PRODUCTS[code]
         if code in _MIXED_CODES:
             eligible.update(entries)
+        else:
+            eligible.update(key for key, replacement in entries.items() if replacement in _SPOKEN_UNITS)
         for key, replacement in entries.items():
             proposals[key].add(replacement)
     return {key: next(iter(proposals[key])) for key in eligible if len(proposals[key]) == 1}
@@ -204,6 +207,14 @@ def _mixed_replacement(key, following):
         return replacement
     word = key[0]
     if pkey(romanize(word)) in _CORE_KEYS:
+        # The phonetic key collapses Sindhi “adhai” (2½) into Hindi
+        # “aadhe” (½). Prefer the exact spelling next to a unit or scale.
+        if word in {"adhai", "अढाई", "अढ़ाई"} and replacement == "2.5":
+            following_key = pkey(romanize(following))
+            if following_key in UNIT_KEYS or following_key in SCALE_WORDS or (
+                _MIXED_WORDS.get((following,)) in _QUANTITY_SUFFIXES
+            ):
+                return replacement
         return None
     if word not in _MIXED_HOMOGRAPHS:
         return replacement

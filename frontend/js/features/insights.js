@@ -27,7 +27,7 @@ registerCard('insights.day', (card, ctx) => {
       ['Kharcha ke baad andaazi munafa', card.net_profit_paise]);
   }
   return h('div', { class: 'galla-view' },
-    estimateCard(card.sales_estimate, ctx),
+    card.saved_close ? closeRecord(card.saved_close, ctx) : estimateCard(card.sales_estimate, ctx),
     h('section', { class: 'card galla-card' },
       h('header', { class: 'card-head' }, h('h2', { class: 'card-title' }, 'Din ka hisaab'),
         h('span', {}, `Aaj · ${timeOf(card.end)} tak`)),

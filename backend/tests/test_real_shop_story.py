@@ -102,23 +102,24 @@ def play_real_shop_day(shop):
     say("galle se 30 supplier ko diye", "₹30", status="asked")
     say("haan", "Galle mein", card="galla.drawer")
 
-    close = say("aaj galle mein 620 hai", "andaazi bikri ₹270", status="asked", card="galla.count")
+    close = say("aaj galle mein 620 hai", "andaazi bikri ₹145", status="asked", card="galla.count")
     assert close["state"]["features"]["galla"]["latest_count"] is None
-    recorded = say("haan", "andaazi bikri ₹270", card="galla.count")
+    recorded = say("haan", "andaazi bikri ₹145", card="galla.count")
     today = recorded["state"]["features"]["galla"]["today"]
     assert today["basis"] == "count" and today["estimate"] is True
-    assert (today["sales_paise"], today["cash_sales_paise"], today["upi_sales_paise"]) == (27000, 14500, 12500)
+    assert (today["sales_paise"], today["cash_sales_paise"], today["upi_sales_paise"]) == (14500, 14500, 0)
+    assert today["unclassified_upi_paise"] == 12500
     assert (today["counted_cash_paise"], today["expected_cash_paise"]) == (62000, 62000)
     assert (today["udhaar_given_paise"], today["collected_paise"], today["bills_count"]) == (2000, 500, 2)
     day = say("din ka hisaab", "Aaj", card="insights.day")
     estimate = day["card"]["sales_estimate"]
-    assert (estimate["total_paise"], estimate["cash_paise"], estimate["upi_paise"]) == (27000, 14500, 12500)
+    assert (estimate["total_paise"], estimate["cash_paise"], estimate["upi_paise"]) == (14500, 14500, 0)
     assert day["state"]["features"]["galla"]["today"]["sales_paise"] == estimate["total_paise"]
     assert day["state"]["features"]["galla"]["today"]["upi_sales_paise"] == estimate["upi_paise"]
     text, spoken = day["reply"]["text"], day["reply"]["say"]
-    assert "Andaazi bikri ₹270" in text and "Nakad ₹145, UPI ₹125" in text
-    assert "अंदाज़ी बिक्री 270 रुपये" in spoken and "नकद 145 रुपये, यूपीआई 125 रुपये" in spoken
-    assert "UPI ₹0" not in text and "यूपीआई 0 रुपये" not in spoken
+    assert "Andaazi bikri ₹145" in text and "Nakad ₹145, UPI ₹125" in text
+    assert "अंदाज़ी बिक्री 145 रुपये" in spoken and "नकद 145 रुपये, यूपीआई 125 रुपये" in spoken
+    assert estimate["unclassified_upi_paise"] == 12500
     assert day["card"]["bill_count"] == 2
 
     kannada = say("ಎರಡು ಕಿಲೋ ಆಲೂಗಡ್ಡೆ ಕೊಡಿ", "Total ₹60", language="kn-IN")

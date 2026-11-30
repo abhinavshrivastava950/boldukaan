@@ -184,19 +184,29 @@ def test_bare_close_today_asks_one_plain_question_at_a_time(shop, monkeypatch):
 
 def test_later_upi_decision_exposes_the_live_difference_and_readback(shop, monkeypatch):
     monkeypatch.setattr(features, "now", lambda: NOW)
-    receipt = receive(shop, 150, "DEMO1610")
-    approve(shop, shop.handle("Subah 500 the aur ab galle mein 4200 hain"))
-    approve(shop, shop.handle(f"UPI classify {receipt} sale"))
+    sale = receive(shop, 370, "DEMO1610")
+    approve(shop, shop.handle(f"UPI classify {sale} sale"))
+    pending = receive(shop, 350, "DEMO1620")
+    closed = approve(shop, shop.handle("Subah 500 the aur ab galle mein 4200 hain"))
+    before = closed["state"]["features"]["galla"]["today"]
+    assert before["sales_paise"] == closed["card"]["evidence"]["estimated_paid_sales_paise"] == 407000
+    assert before["cash_sales_paise"] == 370000 and before["upi_sales_paise"] == 37000
+    assert before["unclassified_upi_paise"] == closed["card"]["evidence"]["unclassified_paise"] == 35000
+
+    classified = approve(shop, shop.handle(f"UPI classify {pending} sale"))
+    after = classified["state"]["features"]["galla"]["today"]
     view = shop.handle("close today")
     saved = view["card"]
-    assert "₹3,850" in view["reply"]["text"] and "₹3,700" in view["reply"]["text"]
-    assert saved["evidence"]["estimated_paid_sales_paise"] == 370000
-    assert saved["update"]["evidence"]["estimated_paid_sales_paise"] == 385000
-    assert saved["update"]["sales_delta_paise"] == 15000
-    assert saved["update"]["unclassified_delta_paise"] == -15000
+    assert "₹4,420" in view["reply"]["text"] and "₹4,070" in view["reply"]["text"]
+    assert saved["evidence"]["estimated_paid_sales_paise"] == 407000
+    assert after["sales_paise"] == saved["update"]["evidence"]["estimated_paid_sales_paise"] == 442000
+    assert after["unclassified_upi_paise"] == saved["update"]["evidence"]["unclassified_paise"] == 0
+    assert saved["update"]["sales_delta_paise"] == 35000
+    assert saved["update"]["unclassified_delta_paise"] == -35000
     assert view["state"]["features"]["galla"]["close_today"]["record"] == saved
-    edited = approve(shop, shop.handle("close update karo"))["card"]
-    assert edited["evidence"]["estimated_paid_sales_paise"] == 385000
+    updated = approve(shop, shop.handle("close update karo"))
+    edited = updated["card"]
+    assert updated["state"]["features"]["galla"]["today"]["sales_paise"] == edited["evidence"]["estimated_paid_sales_paise"] == 442000
     assert "update" not in shop.state()["features"]["galla"]["close_today"]["record"]
     assert edited["original"]["id"] == saved["id"]
 

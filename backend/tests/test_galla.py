@@ -133,13 +133,14 @@ def test_no_bill_close_traces_cash_and_upi_and_rolls_up_the_week(db, monkeypatch
 
     review = shop.handle("aaj galle mein 4,200 hai")
     assert review["state"]["pending"]["kind"] == "confirm"
-    assert "andaazi bikri ₹5,800" in review["reply"]["text"]
+    assert "andaazi bikri ₹4,100" in review["reply"]["text"]
     assert review["state"]["features"]["galla"]["latest_count"] is None
     assert review["state"]["features"]["galla"]["today"]["basis"] == "bills"
     closed = shop.handle("haan")
     assert closed["state"]["features"]["galla"]["today"] == {
-        "basis": "count", "sales_paise": 580000, "cash_sales_paise": 410000,
-        "upi_sales_paise": 170000, "udhaar_given_paise": 80000, "collected_paise": 60000,
+        "basis": "count", "sales_paise": 410000, "cash_sales_paise": 410000,
+        "upi_sales_paise": 0, "unclassified_upi_paise": 170000,
+        "udhaar_given_paise": 80000, "collected_paise": 60000,
         "expenses_paise": 20000, "counted_cash_paise": 420000, "expected_cash_paise": None,
         "bills_count": 0, "estimate": True, "updated_at": iso(NOW),
     }
@@ -147,11 +148,11 @@ def test_no_bill_close_traces_cash_and_upi_and_rolls_up_the_week(db, monkeypatch
     assert saved["type"] == "galla.count" and saved["show_estimate"]
     estimate = saved["sales_estimate"]
     assert estimate["estimated"]
-    assert (estimate["cash_paise"], estimate["upi_paise"], estimate["total_paise"]) == (410000, 170000, 580000)
+    assert (estimate["cash_paise"], estimate["upi_paise"], estimate["total_paise"]) == (410000, 0, 410000)
     lines = estimate["lines"]
     assert {line: value["amount_paise"] for line, value in lines.items()} == {
         "counted": 420000, "opening": 50000, "payouts": 50000,
-        "cash_repayments": 10000, "upi_received": 220000, "upi_repayments": 50000,
+        "cash_repayments": 10000, "upi_received": 220000, "upi_repayments": 50000, "upi_sales": 0,
     }
     assert shop.state()["features"]["upi"]["today"] == {
         "received_paise": lines["upi_received"]["amount_paise"],
@@ -166,14 +167,14 @@ def test_no_bill_close_traces_cash_and_upi_and_rolls_up_the_week(db, monkeypatch
     assert all(row["customer_id"] == 2 for row in lines["upi_repayments"]["entries"])
     today = shop.handle("aaj ki bikri kitni hui")
     assert today["intent"] == "insights.sales"
-    assert "₹5,800" in today["reply"]["text"]
+    assert "₹4,100" in today["reply"]["text"]
     assert today["card"]["bill_count"] == 0 and today["card"]["sales_estimate"] == estimate
     assert shop.handle("din ka hisaab")["card"]["sales_estimate"] == estimate
 
     week = shop.handle("hafte ka hisaab")["card"]
     assert week["type"] == "insights.week"
     assert len(week["days"]) == 7 and week["closed_days"] == 2
-    assert week["estimated_total_paise"] == 610000
+    assert week["estimated_total_paise"] == 440000
     assert week["days"][-2]["sales_estimate"]["total_paise"] == 30000
     assert week["days"][-1]["udhaar_given_paise"] == 80000
     assert week["days"][-1]["collected_paise"] == 60000
@@ -201,6 +202,7 @@ def test_home_today_uses_billed_payments_without_a_drawer_count(db, monkeypatch)
     state = payment["state"]
     assert state["features"]["galla"]["today"] == {
         "basis": "bills", "sales_paise": 10000, "cash_sales_paise": 6000, "upi_sales_paise": 2500,
+        "unclassified_upi_paise": 5000,
         "udhaar_given_paise": 4000, "collected_paise": 1800, "expenses_paise": 450,
         "counted_cash_paise": None, "expected_cash_paise": 51700, "bills_count": 1,
         "estimate": False, "updated_at": iso(NOW),

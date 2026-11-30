@@ -4,6 +4,7 @@ from app.db import Database
 from app.engine import Shop
 from app.features.galla import sales_estimate
 from app.features.upi import _parse_bulk, _stage_bulk, daily_upi_entries, daily_upi_totals, received_entries, upi_totals
+from app.fmt import money
 
 
 def review(shop, text, key=None):
@@ -131,4 +132,32 @@ def test_single_and_bulk_receipts_share_range_trace_and_galla_totals():
     estimate = sales_estimate(shop.db, shop.shop_id, end)
     assert estimate["lines"]["upi_received"]["entries"] == entries
     assert estimate["lines"]["upi_received"]["amount_paise"] == expected["received_paise"]
-    assert estimate["upi_paise"] == 8000
+    assert estimate["upi_paise"] == 0
+    assert estimate["unclassified_upi_paise"] == 8000
+
+
+def test_spoken_gross_matches_home_and_galla_without_recounting_a_linked_bill():
+    shop = Shop(Database(":memory:"))
+    shop.handle("ek Maggi")
+    linked = shop.open_bill_state()[0]["total_paise"]
+    notice = f"You received INR {linked // 100}.{linked % 100:02}. UPI Ref SYNC1234"
+    assert shop.handle(notice)["status"] == "asked"
+    assert shop.handle("haan")["status"] == "done"
+
+    shop.handle("do Maggi")
+    counter = shop.open_bill_state()[0]["total_paise"]
+    assert shop.handle("UPI se aa gaye")["status"] == "asked"
+    assert shop.handle("haan")["status"] == "done"
+    assert shop.handle("You received Rs 151. UPI Ref SYNC1510")["status"] == "done"
+
+    gross = linked + counter + 15100
+    reply = shop.handle("aaj UPI kitna aaya", "voice")
+    assert reply["reply"]["text"] == f"Aaj UPI se {money(gross)} aaye."
+    assert reply["card"]["received_paise"] == gross
+    assert reply["state"]["today"]["upi_received_paise"] == gross
+    features = reply["state"]["features"]
+    assert features["upi"]["today"]["received_paise"] == gross
+    receipts = features["galla"]["sales_estimate"]["lines"]["upi_received"]
+    assert receipts["amount_paise"] == gross
+    assert len(receipts["entries"]) == 3
+    assert sum(row["reference"] == "SYNC1234" for row in receipts["entries"]) == 1

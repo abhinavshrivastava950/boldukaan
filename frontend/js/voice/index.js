@@ -11,7 +11,7 @@ export { Speaker };
 
 const HOLD_MS = 350;
 const FOLLOW_UP_MS = 10000;
-const REPLY_MS = 3500;
+const REPLY_MS = 6000;
 const HEARD_MS = 180;
 const errorMessages = {
   'audio-capture': 'Mic nahi mila. Check your microphone.',
@@ -55,10 +55,16 @@ export function mountVoice(ctx, {
   const { toggle: wakeToggle, status: wakeStatus } = mountWakeControl();
   if (wakeStatus) controls['wake-indicator'].hidden = true;
   const gate = createWakeGate();
-  const bar = bindVoiceBar(pressVoice, releaseVoice);
+  const bar = bindVoiceBar(pressVoice, releaseVoice, { onRead: updateReading, onUndo: undoReply });
   const ears = bar ? null : createEars(bubbleRoot, exitEars,
     (text, source) => (ctx.route ?? ctx.send)(text, { source, language }));
-  let alwaysOn = readPreference('boldukaan.voice.alwaysOn', '0') === '1';
+  let alwaysOn = readPreference('boldukaan.voice.alwaysOn', '1') === '1';
+  let microphonePermission;
+  let gestureRequired = false;
+  let permissionBlocked = false;
+  let observingPermission = false;
+  let wakeGestureTried = false;
+  let micVerified = false;
   let handsFree = false;
   let earsActive = false;
   let pendingReply = false;
@@ -81,6 +87,9 @@ export function mountVoice(ctx, {
   let barTimer;
   let heardUntil = 0;
   let replyUntil = 0;
+  let readingSince = 0;
+  let undoUntil = 0;
+  let undoTimer;
   let meterActive = false;
   let error = '';
   let transcript = '';
@@ -110,6 +119,7 @@ export function mountVoice(ctx, {
         cueWake(text, keyword);
       }
       replyUntil = 0;
+      readingSince = 0;
       if (bar) reply = '';
       transcript = text;
       onTranscript(text, 'interim');
@@ -151,7 +161,9 @@ export function mountVoice(ctx, {
         render();
         return;
       }
+      clearUndo();
       replyUntil = 0;
+      readingSince = 0;
       if (bar) {
         heardUntil = performance.now() + HEARD_MS;
         scheduleBar(HEARD_MS);
@@ -170,12 +182,14 @@ export function mountVoice(ctx, {
       }
       if (code === 'not-allowed') {
         handsFree = false;
-        setAlwaysOn(false);
+        permissionBlocked = microphonePermission?.state === 'denied';
+        gestureRequired = alwaysOn && !permissionBlocked && !wakeGestureTried;
       } else if (handsFree) {
         retryAt = performance.now() + Math.min(30000, 500 * 2 ** Math.min(failures++, 6));
       }
       resetTurn();
       error = errorMessages[code] ?? 'Mic shuru nahi ho paaya.';
+      if (gestureRequired) error = 'Tap or press a key once to start Hey BolDukaan.';
       if (handsFree) error += ' Retrying…';
       onError(code);
       render();
@@ -227,8 +241,13 @@ export function mountVoice(ctx, {
   }
 
   function replyOpen() {
-    return Boolean((ears && earsActive && reply) || (bar && performance.now() < replyUntil)
+    return Boolean((ears && earsActive && reply) || barReplyVisible()
       || document.querySelector('#reply-sheet:not([hidden])'));
+  }
+
+  function barReplyVisible(now = performance.now()) {
+    if (!bar || !reply || !replyUntil) return false;
+    return Boolean(readingSince || now < replyUntil || bar.reading());
   }
 
   function scheduleBar(duration) {
@@ -239,8 +258,39 @@ export function mountVoice(ctx, {
   function showBarReply() {
     if (!bar || !reply) return;
     heardUntil = 0;
-    replyUntil = performance.now() + REPLY_MS;
-    scheduleBar(REPLY_MS);
+    const now = performance.now();
+    replyUntil = Math.max(now + REPLY_MS, undoUntil);
+    readingSince = bar.reading() ? now : 0;
+    if (readingSince) clearTimeout(barTimer);
+    else scheduleBar(replyUntil - now);
+  }
+
+  function updateReading() {
+    if (!bar || !replyUntil) return;
+    const now = performance.now();
+    if (bar.reading()) {
+      if (!readingSince && now < replyUntil) {
+        readingSince = now;
+        clearTimeout(barTimer);
+      }
+    } else if (readingSince) {
+      replyUntil += now - readingSince;
+      readingSince = 0;
+      scheduleBar(Math.max(0, replyUntil - now));
+    }
+    render();
+  }
+
+  function clearUndo() {
+    clearTimeout(undoTimer);
+    undoUntil = 0;
+  }
+
+  function undoReply() {
+    if (performance.now() >= undoUntil || ctx.busy?.() || sending) return;
+    clearUndo();
+    render();
+    void ctx.send('galat ho gaya', { source: 'button', language });
   }
 
   function setMeter(active) {
@@ -329,13 +379,13 @@ export function mountVoice(ctx, {
       wakeToggle.setAttribute('aria-pressed', String(alwaysOn));
     }
     const indicator = wakeStatus ?? controls['wake-indicator'];
-    const [state, status] = error ? [handsFree ? 'retrying' : 'off', error]
+    const [state, status] = error ? [alwaysOn ? 'retrying' : 'off', error]
       : flowEnabled ? ['off', 'Wispr Flow mode']
         : !handsFree ? ['off', alwaysOn ? 'Tap to allow the microphone' : 'Wake word off']
           : speaker.speaking ? ['speaking', 'Speaking']
             : sending || ctx.busy?.() ? ['thinking', 'Thinking']
               : heard ? ['heard', reply ? 'Listening for a follow-up…' : 'Heard you · Listening']
-                : ['listening', listening ? 'Listening for “Hey BolDukaan”' : 'Waiting for the microphone…'];
+              : ['listening', listening ? 'Hey BolDukaan sun raha hai' : 'Waiting for the microphone…'];
     indicator.dataset.state = state;
     if (indicator.textContent !== status) indicator.textContent = status;
     controls.review.hidden = !previewField;
@@ -350,13 +400,13 @@ export function mountVoice(ctx, {
       ears.update({ mode: error || (speaker.speaking ? 'Jawab bol raha hai…' : mode), transcript, reply, asking: pendingReply });
     }
     const now = performance.now();
-    const showReply = now < replyUntil;
+    const showReply = barReplyVisible(now);
     const focused = voice.active && (!handsFree || wakePreview || (gate.armed && !reply));
     setMeter(listening && !speaker.speaking && (!handsFree || (Boolean(bar) && focused)));
     bar?.update({
-      error, speaking: speaker.speaking, heard: now < heardUntil, thinking: sending || ctx.busy?.(),
+      error: showReply ? '' : error, speaking: speaker.speaking, heard: now < heardUntil, thinking: sending || ctx.busy?.(),
       reply: speaker.speaking || showReply ? reply : '', waking: wakePreview,
-      listening: focused, transcript,
+      listening: focused, transcript, undo: now < undoUntil && !sending && !ctx.busy?.(),
     });
   }
 
@@ -451,6 +501,8 @@ export function mountVoice(ctx, {
     reply = '';
     heardUntil = 0;
     replyUntil = 0;
+    readingSince = 0;
+    clearUndo();
     clearTimeout(barTimer);
     pause();
     transcript = '';
@@ -468,17 +520,45 @@ export function mountVoice(ctx, {
     render();
   }
 
+  function startWake(fromGesture = false) {
+    if (!alwaysOn || flowEnabled || permissionBlocked || ctx.suspended?.()) return;
+    gestureRequired = false;
+    if (fromGesture) wakeGestureTried = true;
+    handsFree = true;
+    prepareChime();
+    speechConnected();
+    if (fromGesture) start();
+    else scheduleListening();
+    render();
+  }
+
   async function resumeWake() {
-    if (!alwaysOn || handsFree || flowEnabled) return;
-    try {
-      const permission = await navigator.permissions?.query({ name: 'microphone' });
-      if (permission?.state !== 'granted' || !alwaysOn || flowEnabled) return;
-      handsFree = true;
-      prepareChime();
-      scheduleListening();
+    if (!alwaysOn || flowEnabled || handsFree || gestureRequired || !voice.supported) return;
+    if (!observingPermission) {
+      observingPermission = true;
+      try {
+        microphonePermission = await navigator.permissions?.query({ name: 'microphone' });
+        microphonePermission?.addEventListener?.('change', () => {
+          permissionBlocked = microphonePermission.state === 'denied';
+          if (microphonePermission.state === 'granted') {
+            gestureRequired = false;
+            startWake();
+          }
+        });
+      } catch {
+        // A browser without a microphone permission query can still start from a gesture.
+      }
+    }
+    if (!alwaysOn || flowEnabled || handsFree) return;
+    permissionBlocked = microphonePermission?.state === 'denied';
+    if (micVerified || microphonePermission?.state === 'granted') startWake();
+    else if (!microphonePermission) {
+      gestureRequired = true;
+      error = 'Tap or press a key once to start Hey BolDukaan.';
       render();
-    } catch {
-      // A browser without a microphone permission query can still start from a tap.
+    } else if (permissionBlocked) {
+      error = errorMessages['not-allowed'];
+      render();
     }
   }
 
@@ -502,6 +582,7 @@ export function mountVoice(ctx, {
     if (speaker.speaking) speaker.cancel();
     prepareChime();
     replyUntil = 0;
+    readingSince = 0;
     heardUntil = 0;
     if (handsFree) {
       if (bar) {
@@ -552,6 +633,7 @@ export function mountVoice(ctx, {
     if (speaking) {
       resetTurn();
       replyUntil = 0;
+      readingSince = 0;
       clearTimeout(barTimer);
     } else {
       armReply();
@@ -609,12 +691,19 @@ export function mountVoice(ctx, {
   });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) pause();
-    else scheduleListening();
+    else if (handsFree) scheduleListening();
+    else void resumeWake();
   });
-  document.addEventListener('close', scheduleListening, true);
-  document.addEventListener('pointerdown', () => {
+  document.addEventListener('close', () => {
+    if (handsFree) scheduleListening();
+    else void resumeWake();
+  }, true);
+  const activateWake = (event) => {
     if (handsFree && sound?.state === 'suspended') prepareChime();
-  }, { passive: true });
+    if (gestureRequired && event.isTrusted && !event.target.closest?.('#voice-wake-toggle')) startWake(true);
+  };
+  document.addEventListener('pointerdown', activateWake, { passive: true });
+  document.addEventListener('keydown', activateWake, true);
   window.addEventListener('online', () => {
     speechConnected();
     scheduleListening();
@@ -622,17 +711,18 @@ export function mountVoice(ctx, {
   });
 
   wakeToggle?.addEventListener('click', () => {
-    if (alwaysOn && handsFree) {
+    if (alwaysOn) {
       stop();
       return;
     }
     prepareChime();
     speechConnected();
     setAlwaysOn(true);
-    handsFree = true;
+    permissionBlocked = microphonePermission?.state === 'denied';
     resetTurn();
     if (voice.active) pause();
-    scheduleListening();
+    if (!permissionBlocked) startWake(true);
+    else error = errorMessages['not-allowed'];
     render();
   });
   controls.open.addEventListener('click', () => {
@@ -738,7 +828,19 @@ export function mountVoice(ctx, {
       scheduleListening();
       render();
     },
-    presentReply(text, asked) {
+    enableWakeAfterMicTest() {
+      if (!alwaysOn) return;
+      micVerified = true;
+      permissionBlocked = false;
+      gestureRequired = false;
+      if (!ctx.suspended?.()) startWake();
+    },
+    presentReply(text, asked, { undoable = false } = {}) {
+      clearUndo();
+      if (undoable) {
+        undoUntil = performance.now() + FOLLOW_UP_MS;
+        undoTimer = setTimeout(render, FOLLOW_UP_MS);
+      }
       reply = text;
       pendingReply = asked;
       resetTurn();

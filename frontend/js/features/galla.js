@@ -42,6 +42,7 @@ const LINE_EN = {
   supplier_refund: 'supplier cash refund',
   upi_received: 'UPI received',
   upi_repayments: 'UPI khata payments',
+  upi_sales: 'UPI sales',
 };
 
 function entryLabel(key, entry, ctx) {
@@ -75,6 +76,7 @@ const ESTIMATE_LINES = [
   ['supplier_refund', 'Supplier se nakad wapas', -1],
   ['upi_received', 'UPI se aaye', 1],
   ['upi_repayments', 'UPI khata jama', -1],
+  ['upi_sales', 'UPI bikri', 1],
 ];
 
 function estimateEntry(key, entry, ctx) {
@@ -90,14 +92,17 @@ function estimateEntry(key, entry, ctx) {
 
 export function estimateCard(estimate, ctx) {
   if (!estimate) return null;
-  const { lines, total_paise: total, cash_paise: cash, upi_paise: upi } = estimate;
+  const { lines, total_paise: total, cash_paise: cash, upi_paise: upi, unclassified_upi_paise: pendingUpi } = estimate;
   const missing = lines.opening.entries.length ? 'Galla giniye.' : 'Galle ki shuru ki rakam boliye.';
+  const trace = ESTIMATE_LINES.filter(([key]) =>
+    key in lines && !(lines.upi_sales && ['upi_received', 'upi_repayments'].includes(key)));
   return h('section', { class: 'card galla-card' },
     h('header', { class: 'card-head' }, h('h2', { class: 'card-title' }, 'Andaazi bikri'),
       total == null ? null : h('strong', { class: 'num galla-estimate-total' }, moneyPaise(total))),
     total == null ? h('p', { class: 'empty' }, missing) : null,
     h('p', {}, `Nakad ${cash == null ? '—' : moneyPaise(cash)} · UPI ${moneyPaise(upi)}`),
-    ESTIMATE_LINES.filter(([key]) => key in lines).map(([key, label, sign]) => {
+    pendingUpi ? h('p', {}, `${moneyPaise(pendingUpi)} UPI ka hisaab baaki`) : null,
+    trace.map(([key, label, sign]) => {
       const { entries, amount_paise: amount } = lines[key];
       const change = amount == null || (key === 'opening' && !entries.length)
         ? '—' : `${amount ? (sign < 0 ? '−' : '+') : ''}${moneyPaise(amount)}`;
