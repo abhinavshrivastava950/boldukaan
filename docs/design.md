@@ -45,6 +45,9 @@
 
 ## 4. Coordinated Markup & View Contracts
 
+- **Close today (`frontend/js/features/insights.js`):** the Galla view exposes `#close-today.close-today`, `#close-today-summary.close-today-summary`, `.close-today-head`, `.close-today-sales`, `.close-today-totals` / `.close-today-total`, `#close-today-classification.close-today-classification`, and `#close-today-review.close-today-review`. The summary shows sales basis, cash and UPI sales, new udhaar, repayments, expenses, counted cash, and expected cash. The review slot holds estimate evidence and the command reply sheet continues to host typed review cards.
+- **Ears mode shell (`frontend/index.html`):** Awaaz can open `#ears-mode[data-ears-shell]` as a modal dialog, announce recognized text in `[data-ears-heard]`, the spoken reply in `[data-ears-reply]`, and voice-confirmation buttons in `[data-ears-actions]`. `[data-ears-exit]` is the exit control. Chitrakar owns its visual styling; this shell defines the structure and live regions.
+
 - **Simple home (`styles.css`, `css/shell.css`):**
   - `#counter-view.simple-home`, `.home-voice`, `.home-ledger`
   - `#today.home-hisaab` with `.home-hisaab-metrics` / `.home-hisaab-metric` (plus `.today .tiles` / `.tile`) in a responsive 2-column UPI grid (`1fr` below `350px`), hiding `.sales-chart` on home.

@@ -177,9 +177,10 @@ export function mountTour(root, { send, reset, state, reply, dismissReply }) {
     if (view === 'welcome') {
       const launch = button([
         h('span', { lang: 'hi' }, 'देखिए कैसे चलता है'),
-        h('span', { class: 'tour-english', lang: 'en' }, 'Take the 60-second tour'),
-      ], () => show('intro'));
-      launch.classList.add('tour-launch');
+        h('span', { class: 'tour-english', lang: 'en' }, 'Try a no-bill close'),
+      ], () => { ctx.navigate('galla'); void send('close today', { source: 'button' }); });
+      launch.classList.add('tour-launch', 'btn-no-bill-close');
+      launch.dataset.say = 'Aaj ka close shuru karein|Try a no-bill close';
       root.replaceChildren(launch);
       if (moveFocus) launch.focus();
       return;
