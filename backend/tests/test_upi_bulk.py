@@ -132,7 +132,8 @@ def test_single_and_bulk_receipts_share_range_trace_and_galla_totals():
     estimate = sales_estimate(shop.db, shop.shop_id, end)
     assert estimate["lines"]["upi_received"]["entries"] == entries
     assert estimate["lines"]["upi_received"]["amount_paise"] == expected["received_paise"]
-    assert estimate["upi_paise"] == 8000
+    assert estimate["upi_paise"] == 0
+    assert estimate["unclassified_upi_paise"] == 8000
 
 
 def test_spoken_gross_matches_home_and_galla_without_recounting_a_linked_bill():
