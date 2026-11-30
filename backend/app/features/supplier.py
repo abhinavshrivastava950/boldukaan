@@ -426,14 +426,19 @@ def _quantity_span(words, start=0):
     return value * factor, unit, end + bool(unit)
 
 
-def _price(words):
+def _price_quote(words):
     for start in range(len(words)):
         amount, unit, end = _quantity_span(words, start)
         if amount is not None and unit is None and end < len(words):
             marker = _marker(words[end:end + 1], "rupaye", "rupay", "rupees", "rupee", "rs")
             if marker:
-                return _to_paise(amount)
+                return _to_paise(amount), start
     return None
+
+
+def _price(words):
+    quote = _price_quote(words)
+    return quote[0] if quote else None
 
 
 def _to_paise(amount):
@@ -524,6 +529,36 @@ def _received_then_promised(words, matcher):
                    "total_paise": _price(words[expected[1]:])}
 
 
+def _promised_then_received(words, matcher, *, prefix_promise):
+    contrast = _marker(words, "but only", "lekin sirf", "par sirf", "but", "lekin", "par", "only", "sirf")
+    if not contrast:
+        return {}
+    promised_words = words[:contrast[0]]
+    promise = _marker(promised_words, "bole the", "bola tha", "kahe the", "kaha tha")
+    if not promise and not prefix_promise:
+        return {}
+    promised, promised_unit, end = _quantity_span(promised_words)
+    if promised is None or promised <= 0:
+        return {}
+    delivery = words[contrast[1]:]
+    received, received_unit, received_end = _quantity_span(delivery)
+    arrived = _marker(delivery, "hi aaye", "hi aae", "hi aaya", "aaye", "aae", "aaya", "came", "arrived")
+    if received is None or not 0 <= received < promised or arrived is None or arrived[0] != received_end:
+        return {}
+    invoice = _marker(promised_words[end:], "bill", "invoice")
+    quote = _price_quote(promised_words)
+    item_end = min(promise[0] if promise else len(promised_words),
+                   end + invoice[0] if invoice else len(promised_words),
+                   quote[1] if quote else len(promised_words))
+    item = _item_details(promised_words[end:item_end], matcher)
+    if not item:
+        return {}
+    return item | {"promised_qty": promised, "received_qty": received,
+                   "unit": promised_unit or received_unit,
+                   "unit_conflict": bool(promised_unit and received_unit and promised_unit != received_unit),
+                   "total_paise": quote[0] if quote else None}
+
+
 def _reference_and_date(words):
     fields = {}
     reference = _marker(words, "bill number", "bill no", "bill nambar", "reference")
@@ -551,13 +586,18 @@ def detect(u: Utterance) -> Parse | None:
             return Parse("supplier.follow_up", 1, u.text,
                          extra={"strong": True, "supplier_id": int(supplier_id)})
         return None
-    markers = _marker(words, "wale ne", "wala ne", "ne", "se", "ko", "ka")
+    markers = _marker(words, "wale ne", "wala ne", "ne", "se", "ko", "ka", "said", "promised")
     start, end = markers if markers else (0, 0)
     name_words = words[:start]
     if _marker(name_words[:1], "supplier"):
         name_words = name_words[1:]
     rest = words[end:]
-    if _marker(rest, "free bole", "free kaha tha", "aane the", "aane tha", "aana tha",
+    prefix_promise = _marker(words[start:end], "said", "promised") is not None
+    if name_words and (report := _promised_then_received(rest, u.m, prefix_promise=prefix_promise)):
+        op, fields = "report", report | _reference_and_date(rest)
+    elif prefix_promise:
+        return None
+    elif _marker(rest, "free bole", "free kaha tha", "aane the", "aane tha", "aana tha",
                "milne the", "kam bheja", "kam bheje", "kam bheji"):
         op, fields = "report", _report_fields(rest, u.m) | _reference_and_date(rest)
     elif name_words and (shortfall := _received_then_promised(rest, u.m)):
