@@ -1,21 +1,26 @@
 import { $, replay, rupees, setMoney } from './ui.js';
 
 const sales = $('#today-sales');
+const salesLabel = $('#today-sales-label');
 const cash = $('#today-cash');
 const upi = $('#today-upi');
 const udhaar = $('#today-udhaar');
 
-export function renderToday({ today, shop }, flashAll, firstPaint) {
-  renderAmount(sales, today?.sales_total_paise, flashAll, firstPaint);
+export function renderToday({ today, features }, flashAll, firstPaint) {
+  const gallaToday = features?.galla?.today;
+  const closedByEstimate = gallaToday?.basis === 'count' || gallaToday?.basis === 'close';
+  const estimatedSales = closedByEstimate && Number.isInteger(gallaToday.sales_paise);
+  renderAmount(sales, estimatedSales ? gallaToday.sales_paise : today?.sales_total_paise, flashAll, firstPaint);
+  salesLabel.textContent = closedByEstimate ? 'Bikri (close se)' : 'Sales';
   renderAmount(udhaar, today?.udhaar_given_paise, flashAll, firstPaint);
-  if (firstPaint || shop?.locked || Number.isInteger(today?.cash_paise) || Number.isInteger(today?.upi_paise)) {
-    renderTodayPayments(today);
-  }
+  renderTodayPayments(today, null, gallaToday, features?.upi?.today);
 }
 
-export function renderTodayPayments(today, day) {
-  renderAmount(cash, today?.cash_paise ?? day?.cash_paise, false, true);
-  renderAmount(upi, today?.upi_paise ?? day?.upi_paise, false, true);
+export function renderTodayPayments(today, day, gallaToday, upiToday) {
+  const closedByEstimate = gallaToday?.basis === 'count' || gallaToday?.basis === 'close';
+  const estimatedCash = closedByEstimate && Number.isInteger(gallaToday.cash_sales_paise);
+  renderAmount(cash, (estimatedCash ? gallaToday.cash_sales_paise : null) ?? today?.cash_paise ?? day?.cash_paise, false, true);
+  renderAmount(upi, upiToday?.received_paise ?? today?.upi_paise ?? day?.upi_paise, false, true);
 }
 
 function renderAmount(el, amount, flashAll, firstPaint) {
