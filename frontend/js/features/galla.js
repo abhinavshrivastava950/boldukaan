@@ -235,7 +235,7 @@ export function closeRecord(record, ctx) {
       closeTotals(original.evidence), receiptEvidence(original.evidence)) : null,
     cashBreakdown(value),
     receiptEvidence(value),
-    ctx && !record.preview ? renderCloseUpi(record.estimate.lines.upi_received.entries, ctx) : null,
+    ctx && !record.preview ? renderCloseUpi(record.estimate?.lines.upi_received.entries ?? value.receipts, ctx) : null,
     value.questions.length ? h('ul', {}, value.questions.map((question) => h('li', {}, question))) : null,
     record.preview ? null : h('div', { class: 'galla-actions' },
       h('button', { type: 'button', class: 'btn', 'data-say': 'Share close|Hisaab share karein', onclick: async () => {

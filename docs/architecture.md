@@ -271,6 +271,12 @@ Each applied correction reads back the draft and issues a new confirmation
 ID. An ambiguous correction keeps the review open and asks for the row number
 or full customer name.
 
+**Inline voice corrections** — a correction inside the original utterance
+updates the affected name, amount or quantity before intent parsing.
+For example, `Ramesh, nahi Mohan ko 200 udhaar` reads back Mohan's account
+and `do kilo, nahi teen kilo cheeni` adds 3 kg. The original transcript
+remains in the command history.
+
 **Chained commands** — submit the transcript after the wake word to
 `POST /api/command`. A chain starts with a screen command, followed by
 clauses separated by pauses represented as punctuation or by words such as

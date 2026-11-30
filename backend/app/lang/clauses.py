@@ -2,6 +2,7 @@
 
 import re
 
+from .corrections import starts_correction
 
 _BOUNDARY = re.compile(
     r"(?<!\d),|,(?!\d)|\.(?!\d)|[;!?।\n]+|\s+(?:aur|and|phir|then|और|फिर)\s+",
@@ -11,5 +12,13 @@ _LEADING_JOIN = re.compile(r"^(?:aur|and|phir|then|और|फिर)\s+", re.IGN
 
 
 def split_clauses(text: str) -> list[str]:
-    return [part for raw in _BOUNDARY.split(text)
-            if (part := _LEADING_JOIN.sub("", raw.strip()).strip())]
+    parts = []
+    for raw in _BOUNDARY.split(text):
+        part = _LEADING_JOIN.sub("", raw.strip()).strip()
+        if not part:
+            continue
+        if parts and starts_correction(part):
+            parts[-1] += f", {part}"
+        else:
+            parts.append(part)
+    return parts

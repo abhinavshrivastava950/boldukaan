@@ -70,7 +70,7 @@ def _prepare(text: str) -> str:
         text = text.replace(ch, rep)
     # "₹50", "Rs.50", "rs 50" -> "50 rupaye": the currency word goes after the
     # number, the way it is spoken, so "₹50 ka tel" stays an amount.
-    text = re.sub(r"(?:₹|\b[Rr][Ss]\.?)\s*(\d[\d,]*(?:\.\d+)?)", r" \1 rupaye ", text)
+    text = re.sub(r"(?:₹|\b[Rr][Ss]\.?)\s*(\d(?:[\d,]*\d)?(?:\.\d+)?)", r" \1 rupaye ", text)
     text = text.replace("₹", " rupaye ")
     if has_devanagari(text):
         text = transliterate(text)

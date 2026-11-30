@@ -14,6 +14,7 @@ from .items import lookup as lookup_item
 from .langs import extra_aliases, rewrite
 from .lexicon import FILLER_KEYS, FUNCTION_KEYS, REQUEST_KEYS, UNIT_KEYS, tags_for
 from .navigation import navigation_view
+from .corrections import correct_inline
 from .normalize import Token, canonical, pkey, tokenize
 from .translit import has_devanagari
 from .numbers import AMBIGUOUS, is_numberish, read_number
@@ -373,13 +374,17 @@ def _extract_items(tokens: list[Token], m: Matcher, skip: set[int]) -> list[Item
                     k += 1
                     while k < n and tags_for(tokens[k].key) & {"KA"}:
                         k += 1
-                    if m.product_at(tokens, k, allow_verbish=True):
+                    if (m.product_at(tokens, k, allow_verbish=True)
+                            or (k > j + 1 and cur is not None and cur["pid"] is not None
+                                and cur["value"] is None)):
                         unit = "rs"
                     else:
                         i = k  # a money amount, not an item
                         continue
-                elif (value >= 5 and k + 1 < n and tags_for(tokens[k].key) & {"KA"}
-                      and m.product_at(tokens, k + 1, allow_verbish=True)):
+                elif (value >= 5 and k < n and tags_for(tokens[k].key) & {"KA"}
+                      and (m.product_at(tokens, k + 1, allow_verbish=True)
+                           or (k + 1 == n and cur is not None and cur["pid"] is not None
+                               and cur["value"] is None))):
                     # "pachaas ka tel", "bees ki chai patti": a price, not a count
                     unit = "rs"
                     k += 1
@@ -610,7 +615,10 @@ def _line_edit(tokens: list[Token], m: Matcher) -> tuple[ItemReq, ItemReq | None
 
 
 def parse(text: str, m: Matcher, language: str | None = None) -> Parse:
-    text = rewrite(text, language)
+    return parse_normalized(correct_inline(rewrite(text, language), m), m)
+
+
+def parse_normalized(text: str, m: Matcher) -> Parse:
     tokens = tokenize(text)
     heard = canonical(text)
     words = _content(tokens)

@@ -215,6 +215,16 @@ def test_changed_opening_prompts_with_the_latest_amount_before_writing(counter):
     assert drawer(shop)["latest_count"] is None
 
 
+def test_close_reads_back_an_inline_count_correction_in_the_same_row(counter):
+    shop, _ = counter
+    phrase = DAY_CLOSE.replace("₹4,200 hain", "₹5,000, nahi ₹4,200 hain")
+    proposal = shop.handle(phrase)
+    assert proposal["card"]["ready"]
+    assert len(proposal["card"]["rows"]) == 4
+    assert proposal["card"]["rows"][-1]["amount_paise"] == 420000
+    assert "₹5,000" not in proposal["reply"]["text"]
+
+
 def test_owner_cash_and_supplier_refund_are_distinct_close_rows(counter):
     from app.features.supplier import _ensure_supplier
 

@@ -25,12 +25,13 @@ from .fmt import (UNIT_SAY, days_ago_say, days_ago_text, join_en, join_hi, line_
 from .lang.langs import rewrite
 from .lang.chatter import split_chatter
 from .lang.clauses import split_clauses
+from .lang.corrections import correct_inline
 from .lang.normalize import Token, canonical, tokenize
 from .lang.lexicon import tags_for
 from .lang.navigation import SCREENS
 from .lang.numbers import read_number
 from .lang.translit import has_devanagari
-from .lang.parse import CustomerRef, ItemReq, Matcher, Parse, parse, parse_price_answer, pretty_name
+from .lang.parse import CustomerRef, ItemReq, Matcher, Parse, parse, parse_normalized, parse_price_answer, pretty_name
 from .services import InvalidRecord, MissingRecord, analytics, credit, inventory, sales
 from .services.inventory import MAX_PAISE, MAX_QTY
 
@@ -372,17 +373,20 @@ class Shop:
     # The command entry point
     # =====================================================================
     def parse_command(self, text: str, matcher: Matcher, language: str | None = None) -> Parse:
-        core = parse(text, matcher, language)
+        normalized = rewrite(text, language)
+        corrected = correct_inline(normalized, matcher)
+        core = parse_normalized(corrected, matcher)
         core.transcript = text
         if core.intent == "set_price":
             return core
         navigates = core.intent.startswith("nav.")
         if navigates and core.intent != "nav.online":
             return core
-        tokens = tokenize(rewrite(text, language))
+        tokens = tokenize(corrected)
         words = [token for token in tokens if not token.sep]
         tags = set().union(*(tags_for(token.key) for token in words))
-        utterance = features.Utterance(text, tokens, words, tags, core, matcher, language)
+        utterance = features.Utterance(text if corrected == normalized else corrected,
+                                       tokens, words, tags, core, matcher, language)
         for feature in features.FEATURES:
             claim = feature.detect(utterance)
             if claim is None:
