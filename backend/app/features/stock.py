@@ -402,7 +402,8 @@ def keys(text):
 
 SACK_KEYS = keys("bori boriyaan boriyan sack sacks बोरी बोरियाँ")
 ARRIVAL_KEYS = keys("aaya aaye aayi aain aae ayi arrived received आया आए आये आई आईं")
-ADD_KEYS = keys("add jod jodo jodiye dal dalo daalo ऐड जोड़ जोड़ो जोड़िए डाल डालो")
+ADD_KEYS = keys("add jod jodo jodiye dalo daalo ऐड जोड़ जोड़ो जोड़िए डालो")
+DAL_KEY = pkey("dal")
 ASR_ADD_KEYS = keys("at ad एट ऐट एड")
 STOCK_DESTINATION_KEYS = keys("in into to इन इंटू टू")
 STOCK_ARTICLE_KEYS = keys("the थे द")
@@ -492,10 +493,17 @@ def parse_receipt(tokens, marker):
 
 
 def parse_stock_add(tokens):
+    # Bare dal/daal is also the shop's lentil alias. Only drop it in the verb slot of "dal do".
     verbs = ADD_KEYS | SET_KEYS
-    if len(tokens) >= 2 and tokens[-2].key in verbs and tokens[-1].key == pkey("do"):
+    if ends_with_dal_do(tokens):
+        tokens = tokens[:-2]
+    elif len(tokens) >= 2 and tokens[-2].key in verbs and tokens[-1].key == pkey("do"):
         tokens = tokens[:-1]
     return split_item(tokens, FILLER_KEYS | verbs | STOCK_KEYS | STOCK_LOCATION_KEYS)
+
+
+def ends_with_dal_do(tokens):
+    return len(tokens) >= 2 and tokens[-2].key == DAL_KEY and tokens[-1].key == pkey("do")
 
 
 def heard_stock_add(tokens):
@@ -555,7 +563,8 @@ class StockFeature(Feature):
         op = None
         data = {}
         heard_add = heard_stock_add(u.tokens)
-        explicit_receive = bool(words & STOCK_KEYS and (words & ADD_KEYS or heard_add) and not words & RETURN_KEYS)
+        stock_add = words & ADD_KEYS or ends_with_dal_do(u.tokens)
+        explicit_receive = bool(words & STOCK_KEYS and (stock_add or heard_add) and not words & RETURN_KEYS)
         phrase_key = tuple(t.key for t in u.words)
         reorder_list = phrase_key in (name_key("restock list"), name_key("reorder list"))
         if reorder_list or (words & keys("mangwana mangana order मँगवाना मंगवाना") and words & keys("kya what क्या")):
