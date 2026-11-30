@@ -178,19 +178,19 @@
 }
 
 .close-row[data-kind="payout"]::before {
-  content: "Galle se diye";
+  content: "Nakad gaya";
   color: var(--red);
   background: var(--red-soft);
 }
 
 .close-row[data-kind="cash_repayment"]::before {
-  content: "Nakad jama";
+  content: "Nakad aaya";
   color: var(--green);
   background: var(--green-soft);
 }
 
 .close-row[data-kind="count"]::before {
-  content: "Galla ginti";
+  content: "Ginti";
 }
 
 .close-row[data-kind="owner_cash"],
@@ -199,14 +199,9 @@
   background: var(--marigold-soft);
 }
 
-.close-row[data-kind="owner_cash"]::before {
-  content: "Owner cash";
-  color: var(--marigold-ink);
-  background: var(--card);
-}
-
+.close-row[data-kind="owner_cash"]::before,
 .close-row[data-kind="supplier_refund"]::before {
-  content: "Supplier refund";
+  content: "Nakad aaya";
   color: var(--marigold-ink);
   background: var(--card);
 }

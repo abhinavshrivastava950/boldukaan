@@ -133,16 +133,38 @@
   max-width: 100%;
 }
 
-.upi-classify-row {
+.close-classify .upi-entries {
   display: grid;
   gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.upi-classify-row,
+.upi-entries li.upi-classify-row,
+.upi-entries li.upi-classify-row:last-child {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px 12px;
   min-width: 0;
   max-width: 100%;
   padding: 14px 16px;
   border: 1.5px solid var(--line-2);
+  border-block-end: 1.5px solid var(--line-2);
   border-radius: var(--radius);
   background: var(--card);
   overflow-wrap: anywhere;
+}
+
+.upi-classify-row > :is(.upi-actions, .classify-actions, .upi-stack),
+.upi-classify-row > div:first-child:has(.num) {
+  grid-column: 1 / -1;
+}
+
+.upi-classify-row > .num {
+  white-space: nowrap;
 }
 
 .upi-classify-row .num {
