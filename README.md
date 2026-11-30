@@ -4,17 +4,23 @@
   <img src="docs/readme/hero.svg" alt="BolDukaan: say the close, review every row, save with one confirmation" width="100%">
 </p>
 
-<p align="center">
-  <img src="docs/img/voice-turn.gif" alt="A voice close becomes editable rows, is confirmed, then appears as a dated record" width="100%">
-</p>
-
 **Say the day’s cash and khata changes in one sentence; review every row, say “haan” once, and save a dated close you can undo.**
 
 [![CI](https://github.com/abhinavshrivastava950/boldukaan/actions/workflows/ci.yml/badge.svg)](https://github.com/abhinavshrivastava950/boldukaan/actions/workflows/ci.yml) [![Docker Compose](https://img.shields.io/badge/Docker-Compose%20up-2496ED?logo=docker&logoColor=white)](docker-compose.yml) [![No API key](https://img.shields.io/badge/Core-0%20API%20keys-16875B)](.env.example) [![13 input varieties](https://img.shields.io/badge/Parser-13%20input%20varieties-6C5CE7)](#say-it-like-this) [![MIT License](https://img.shields.io/badge/License-MIT-222222)](LICENSE)
 
 CI runs on pushes to `main` and on pull requests. The core parser and ledger run without API keys. Use browser speech input where available, type a command, or dictate with Wispr Flow. Say “Hey BolDukaan” to arm the wake word; Ears mode keeps large text and spoken replies, and visible controls can be triggered by saying their labels.
 
-**Navigate:** [The close](#one-close-one-review-one-save) · [What's different](#what-makes-boldukaan-different) · [Quickstart](#30-second-quickstart) · [Screenshots](#390px-screenshot-tour) · [Say it like this](#say-it-like-this) · [Architecture](#architecture-and-safeguards) · [Evidence](#evidence) · [Limits](#honest-limits)
+<div align="center">
+<table>
+  <tr>
+    <td align="center" valign="top" width="33%"><img src="docs/img/voice-turn.gif" width="240" alt="Saying Ramesh ko 200 udhaar likho: BolDukaan reads it back, haan saves it and the khata shows the new balance"><br><sub><b>Bolo, bas</b><br>Wake word, read-back, one <i>haan</i></sub></td>
+    <td align="center" valign="top" width="33%"><img src="docs/img/close-review.png" width="240" alt="One spoken close sentence drafted as editable rows"><br><sub><b>Din band, ek sentence mein</b><br>Editable rows before anything is saved</sub></td>
+    <td align="center" valign="top" width="33%"><img src="docs/img/close-saved.png" width="240" alt="Dated close with estimated paid sales and UPI still to classify"><br><sub><b>Dated close</b><br>Estimate, UPI to classify, one undo</sub></td>
+  </tr>
+</table>
+</div>
+
+**Navigate:** [The close](#one-close-one-review-one-save) · [What's different](#what-makes-boldukaan-different) · [Quickstart](#30-second-quickstart) · [Screenshots](#screenshot-tour) · [Say it like this](#say-it-like-this) · [Architecture](#architecture-and-safeguards) · [Evidence](#evidence) · [Limits](#honest-limits)
 
 ## One close, one review, one save
 
@@ -30,20 +36,26 @@ BolDukaan drafts four editable rows. Check them, correct anything that is wrong,
 
 ### The one demo sequence
 
-The animated capture is one close from spoken sentence to saved record. The exact example and resulting rows appear below; amounts shown in the refreshed screenshots are synthetic demo data, not a forecast or a claim about a real shop.
+The animation above is one close, from the spoken sentence to the saved record. Amounts in the screenshots are synthetic demo data, not a claim about a real shop.
 
-## 390px screenshot tour
+## Screenshot tour
 
-Each portrait capture is a 390 CSS-pixel viewport at 2x image resolution. The wide capture is 1440px across. Images are from the running app.
+<div align="center">
+<table>
+  <tr>
+    <td align="center" valign="top" width="33%"><img src="docs/img/home.png" width="240" alt="BolDukaan home screen with the voice capsule at the centre"><br><sub><b>Home</b><br>One voice capsule, today and khata</sub></td>
+    <td align="center" valign="top" width="33%"><img src="docs/img/upi-classify.png" width="240" alt="UPI receipts with sale and pending classifications"><br><sub><b>UPI receipts</b><br>Sale, old udhaar, apna paisa or split</sub></td>
+    <td align="center" valign="top" width="33%"><img src="docs/img/ears-mode.png" width="240" alt="Large spoken reply with Haan and Nahi controls in ears mode"><br><sub><b>Ears mode</b><br>Big reply, <i>haan</i> or <i>nahi</i> by voice</sub></td>
+  </tr>
+</table>
+</div>
 
-| Screen | Capture and caption |
-|---|---|
-| Home | <img src="docs/img/home.png" width="260" alt="BolDukaan home screen at 390 pixels"> Home before the close conversation. |
-| UPI receipts | <img src="docs/img/upi-classify.png" width="260" alt="UPI receipts with sale and pending classifications"> Review receipts and classify them as sale, old udhaar, or split. |
-| Close review | <img src="docs/img/close-review.png" width="260" alt="Editable close rows awaiting confirmation"> Edit the proposed rows before confirmation. |
-| Saved close | <img src="docs/img/close-saved.png" width="260" alt="Dated close with estimated sales and unclassified UPI"> The dated record keeps the estimate and unclassified receipts visible. |
-| Ears mode | <img src="docs/img/ears-mode.png" width="260" alt="Large spoken reply and confirmation controls in ears mode"> Large reply text and visible Haan/Nahi controls. |
-| Wide review | <img src="docs/img/close-review-wide.png" width="520" alt="Close review on a wide desktop screen"> Close review at a 1440px viewport. |
+<p align="center">
+  <img src="docs/img/close-review-wide.png" width="100%" alt="Close review on a 1440 pixel desktop screen"><br>
+  <sub><b>Desktop</b> · the same close review at 1440px</sub>
+</p>
+
+Phone captures are 390 CSS px at 2x, taken from the running app with synthetic demo data.
 
 ## What makes BolDukaan different
 
