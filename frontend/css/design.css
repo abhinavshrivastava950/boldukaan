@@ -1314,8 +1314,7 @@ body:has(#voice-bar:not([data-placement="hero"])) #view-root {
   font-size: 1rem;
 }
 
-.topbar .icon-btn,
-#create-shop-btn.create-shop-compact {
+.topbar .icon-btn {
   flex-shrink: 0;
   width: 48px;
   height: 48px;
@@ -1323,8 +1322,26 @@ body:has(#voice-bar:not([data-placement="hero"])) #view-root {
   min-height: 48px;
 }
 
-#create-shop-btn.create-shop-compact::before {
-  line-height: 48px;
+/* Create shop: a full text pill on tablets and desktops, a 48px "+" only on phones */
+#create-shop-btn.create-shop-compact {
+  flex-shrink: 0;
+  width: auto;
+  min-height: 48px;
+  padding: 0 18px;
+  white-space: nowrap;
+}
+
+@media (max-width: 759px) {
+  #create-shop-btn.create-shop-compact {
+    width: 48px;
+    height: 48px;
+    min-width: 48px;
+    padding: 0 !important;
+  }
+
+  #create-shop-btn.create-shop-compact::before {
+    line-height: 48px;
+  }
 }
 
 #judge-tour .btn,
