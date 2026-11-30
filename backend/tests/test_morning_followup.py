@@ -6,7 +6,7 @@ import pytest
 from app import features
 from app.db import Database, IST
 from app.engine import Shop
-from app.features import close_today, supplier
+from app.features import close_today, galla, supplier
 from app.services import credit, shops
 
 
@@ -66,7 +66,7 @@ def test_next_morning_links_yesterdays_unclassified_receipt_to_a_dated_correctio
     for command in ("kal ka baaki kaam", "pending kya hai", "what is pending from yesterday", "कल का बाकी काम"):
         result = shop.handle(command)
         assert result["card"]["type"] == "morning_followup.yesterday"
-        assert result["card"] == followup(shop)
+        assert result["card"] == {**followup(shop), "pending_balances": []}
         assert [row["id"] for row in result["card"]["receipts"]] == [waiting]
 
     shop.handle(f"UPI classify {waiting} split 3000 12000")
@@ -118,3 +118,26 @@ def test_missing_close_is_a_safe_read_and_shop_scoped(shop, monkeypatch):
     for current in (shop, other):
         assert followup(current) is None
         assert current.handle("pending kya hai")["reply"]["text"] == "Kal ka close abhi darj nahi hai."
+
+
+def test_voice_followup_reads_yesterdays_collection_balances_from_galla(shop, monkeypatch):
+    ramesh = credit.add_customer(shop.ctx, "Ramesh Kumar", "रमेश कुमार")
+    credit.record(shop.ctx, ramesh, "credit", 50000, "Purana udhaar", at=YESTERDAY)
+    saved = close(shop)
+    monkeypatch.setattr(features, "now", lambda: MORNING)
+    row = {
+        "id": 51, "customer_id": ramesh, "customer_name": "Ramesh Kumar", "collected_paise": 15000,
+        "close_date": saved["business_date"], "close_id": saved["id"], "method": "cash",
+        "created_at": saved["created_at"], "resolved_at": None, "opening_paise": None,
+    }
+    today = {**row, "id": 52, "close_date": MORNING.date().isoformat()}
+    waiting = [row, today]
+    existing_state = galla.FEATURE.state
+    monkeypatch.setattr(galla.FEATURE, "state", lambda ctx: {
+        **existing_state(ctx), "pending_balances": waiting,
+    })
+    reply = shop.handle("what is pending from yesterday")
+    assert reply["card"]["pending_balances"] == [row]
+    assert "Ramesh Kumar ne ₹150 jama kiye" in reply["reply"]["text"]
+    waiting.remove(row)
+    assert shop.handle("pending kya hai")["card"]["pending_balances"] == []
