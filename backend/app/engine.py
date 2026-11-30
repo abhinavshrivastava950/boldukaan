@@ -326,6 +326,8 @@ class Shop:
                     return True
         pending = self._pending()
         if pending:
+            if pending.get("action", {}).get("type") == "counter_batch":
+                return True
             return p.intent not in {"deny", "cancel", "undo"} and _protected_pending(pending)
         if p.intent in {"undo", "cancel"}:
             stack = self.db.get_kv("undo", [], shop_id=self.shop_id)
@@ -426,6 +428,8 @@ class Shop:
                          if (not pending or batch_pending) and source != "share" else None)
                 p = (Parse("counter_batch", 1, clean, extra=batch) if batch is not None
                      else self.parse_command(clean, matcher, language))
+                if batch_pending:
+                    p.extra["batch_language"] = language
                 used_ai = False
                 if (p.intent == "unknown" and (pending or {}).get("kind") != "price" and not batch_pending
                         and self.khata_unlocked and ai.enabled()):
@@ -478,6 +482,10 @@ class Shop:
         if p.intent == "counter_batch":
             return counter_batch.review(self, p.extra)
         if pending and pending.get("action", {}).get("type") == "counter_batch":
+            correction = counter_batch.edit(self, pending, p.transcript or p.heard, p.extra.get("batch_language"))
+            if correction is not None:
+                p.intent = "counter_batch_edit"
+                return correction
             if p.intent in {"confirm", "deny", "cancel", "undo"}:
                 answer = self._answer_pending(p, pending)
                 if answer is not None:

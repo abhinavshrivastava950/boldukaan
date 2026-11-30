@@ -104,3 +104,52 @@ def test_batch_is_protected_by_the_shop_pin(counter):
     assert locked.handle("haan")["status"] == "failed"
     assert locked.handle(DAY_CLOSE)["card"] is None
     assert drawer(shop)["latest_count"] is None
+
+
+def test_voice_corrections_change_only_the_draft_and_require_new_confirmation(counter):
+    shop, ramesh = counter
+    mohan = credit.add_customer(shop.ctx, "Mohan Lal", "मोहन लाल")
+    original = shop.handle(DAY_CLOSE)
+    payout = shop.handle("260 nahi 250")
+    assert payout["intent"] == "counter_batch_edit"
+    assert payout["card"]["rows"][1]["amount_paise"] == 25000
+    repayment = shop.handle("Ramesh nahi Mohan")
+    assert repayment["card"]["rows"][2]["customer_name"] == "Mohan Lal"
+    assert "Mohan Lal" in repayment["reply"]["text"]
+    assert "cash" in repayment["reply"]["text"]
+    numbered = shop.handle("dusri entry 240 karo")
+    assert numbered["card"]["rows"][1]["amount_paise"] == 24000
+    assert shop.handle("haan", pending_id=original["actions"][0]["pending_id"])["intent"] == "stale_confirmation"
+    assert shop.balance(ramesh) == 50000
+    assert shop.balance(mohan) == 0
+    assert not drawer(shop)["latest_count"]
+    assert shop.handle("haan", pending_id=numbered["actions"][0]["pending_id"])["status"] == "done"
+    assert shop.balance(ramesh) == 50000
+    assert shop.balance(mohan) == -15000
+    assert drawer(shop)["lines"]["payouts"]["amount_paise"] == 24000
+
+
+def test_an_ambiguous_edit_leaves_the_review_open(counter):
+    shop, _ = counter
+    original = shop.handle(DAY_CLOSE.replace("₹260", "₹150"))
+    correction = shop.handle("150 nahi 200")
+    assert correction["status"] == "asked"
+    assert correction["card"] == original["card"]
+    assert correction["actions"] == original["actions"]
+    assert "Kaunsi entry" in correction["reply"]["text"]
+    assert not drawer(shop)["latest_count"]
+
+
+def test_missing_opening_and_suggested_customer_can_be_resolved_in_place(counter):
+    shop, customer_id = counter
+    review = shop.handle("Rames ne 150 rupaye diye aur ab galle mein 4200 hain")
+    assert not review["card"]["ready"]
+    choice = next(action for action in review["actions"] if action["label"] == "Ramesh Kumar")
+    picked = shop.handle(choice["send"], source="button", pending_id=choice["pending_id"])
+    assert picked["card"]["rows"][0]["customer_id"] == customer_id
+    assert not picked["card"]["ready"]
+    opening = shop.handle("badal do 500")
+    assert opening["card"]["ready"]
+    assert shop.handle("haan")["status"] == "done"
+    assert drawer(shop)["lines"]["opening"]["amount_paise"] == 50000
+    assert shop.balance(customer_id) == 35000

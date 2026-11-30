@@ -264,6 +264,13 @@ reviewed entries in one transaction, recording the count after its inputs.
 The closing reply uses the usual `galla.count` card. One undo reverses the
 entire batch.
 
+The open review accepts corrections such as `260 nahi 250`,
+`Ramesh nahi Mohan`, and `dusri entry 250 karo`. Screen controls may send
+`entry 2 250` or `entry 3 khata Mohan Lal` through the same command endpoint.
+Each applied correction reads back the draft and issues a new confirmation
+ID. An ambiguous correction keeps the review open and asks for the row number
+or full customer name.
+
 The screen builds against these shapes; the backend owner implements them.
 Money is always `*_paise` (integers).
 
