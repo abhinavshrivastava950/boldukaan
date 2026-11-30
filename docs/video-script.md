@@ -1,38 +1,23 @@
 # BolDukaan demo video script
 
-Target cut: **2:45**. Use the synthetic demo shop and keep the amounts labelled
-**Demo data**. The central moment is one spoken close sentence, one editable
-four-row review, one confirmation and one dated record. Do not present the
-estimate as a bank total or audited sales figure.
+Target cut: **2:50**. Use the synthetic demo shop and keep **Demo data** visible. The story stays on one real counter job: speak a close, review it, confirm once, and see what still needs classifying. Do not present the estimate as a bank total or audited sales figure.
 
 ## Rehearse
 
-Run `docker compose up` without an `.env` file or API keys. Select **Demo
-dukaan dekhiye**, then choose **Start fresh demo** on the tour card. Mute
-spoken replies if recording narration separately. Use the UPI notification
-fixture in [README.md](../README.md); confirm the unique receipts, choose
-**Sita Devi ka khata**, then confirm the second review. The tour reads Sita's
-balance before and after. Restart before recording.
+Run `docker compose up` without an `.env` file or API keys. Select **Demo dukaan dekhiye**, tap **Try a no-bill close**, then start the fresh demo tour. Mute spoken replies if recording narration separately. Reset before each take. For the mixed-language clips, use the exact passing lines in [MIXED_CLOSE](../backend/tests/test_regional_day_close.py).
 
 ## Record in this order
 
 | Time | Say or do | Show |
 |---|---|---|
-| **0:00-0:15** | Narrate: "Some kiranas close from a drawer count and UPI receipts. BolDukaan can make that close without itemised bills." | Demo home and **Try a no-bill close**. Keep the demo label visible. |
-| **0:15-0:40** | Choose **Start fresh demo**. In the tour, review Sharma's Surf deal and confirm. | Supplier card: 12 promised, 10 received, 2 pending; Rs 80 quoted and Rs 96 received per packet. |
-| **0:40-0:55** | Run the supplier follow-up step. | A WhatsApp draft for owner review. Do not send it. |
-| **0:55-1:27** | Paste the three UPI messages from the README. Press **Haan**, choose **Sita Devi ka khata**, and press **Haan** again. | Two unique receipts, Rs 500 total; duplicate reference counted once. Sita changes from Rs 120 owing to Rs 30 credit. |
-| **1:27-2:00** | Run the close sentence: `Subah 500 the, doodh wale ko 260 diye, Ramesh ne 150 purana udhaar cash diya, aur ab galle mein 4200 hain.` | Four editable rows: opening Rs 500, payout Rs 260, Ramesh cash repayment Rs 150, drawer count Rs 4,200. The card also shows Rs 350 UPI still to classify. |
-| **2:00-2:22** | Read the review aloud, then press **Haan** once. | Dated close saved; zero itemised bills; Rs 4,070 estimated paid sales; Rs 350 remains unclassified. Hold on the cash calculation and UPI receipt evidence. |
-| **2:22-2:45** | Narrate: "The owner can see what went into the estimate and what still needs classifying. BolDukaan's core runs without API keys." | Close record and tour completion. Keep **Estimated paid sales** and **UPI still to classify** in frame. |
+| **0:00-0:20** | Say: `Subah 500 the, doodh wale ko 260 diye, Ramesh ne 150 purana udhaar cash diya, aur ab galle mein 4200 hain`. | The four editable rows appear in one close review. No write has happened yet. |
+| **0:20-0:42** | Read the opening Rs 500, payout Rs 260, cash repayment Rs 150 and Rs 4,200 drawer count. Say **haan** once. | The dated close is saved; one undo reverses the group. The seeded tour shows Rs 4,070 estimated paid sales, Rs 350 UPI still to classify and zero itemised bills. |
+| **0:42-1:08** | Open UPI classification. Explain the choices: old udhaar, today's sale, or a split. | Keep the unclassified receipt separate from the estimate. Show the dated record's share action. Say that next-morning statement reconciliation appends a correction and preserves the original. |
+| **1:08-1:40** | Read these two real mixed-language close lines: 1) `Subah 500 cash the, દૂધવાળાને 260 rupees આપ્યા, Ramesh ने 150 purana udhaar cash ચૂકવ્યા, aur હવે ગલ્લામાં 4200 rupees છે.` 2) `સવારે 500 rupees હતા, doodh wale ko 260 cash diye, Ramesh ne જૂના ઉધારના 150 cash चुका दियो, aur ab galle mein 4200 cash hain.` | The parser produces the same opening, payout, repayment and count rows from each. These exact transcripts pass `test_regional_day_close.py`. |
+| **1:40-2:12** | Say "Hey BolDukaan", turn on Ears mode, then speak a visible control label in Hindi or English. | Show the large-text listening view, transcript and spoken reply. Put the screen aside after activation to show hands-free use. |
+| **2:12-2:35** | In a fresh draft, say `260 nahi 250`, `Ramesh nahi Mohan`, then `dusri entry 250 karo`. | Show the row changing in place and the confirmation becoming necessary again. |
+| **2:35-2:50** | Narrate: "One sentence gives the owner a reviewed close. The record shows the estimate and what still needs a decision." | End on the close review and its UPI classification status. Keep **Estimated paid sales** and **UPI still to classify** legible. |
 
 ## Recording notes
 
-The current tour seed includes a Rs 200 payout and Rs 60 cash expense. The
-spoken close adds another Rs 260 payout, a Rs 150 cash repayment and a Rs 4,200
-count against Rs 500 opening cash. Those values produce Rs 4,070 estimated
-paid sales. The matched Rs 150 UPI receipt is old khata; the other Rs 350 is
-unclassified and stays out of that estimate. If seed data or code changes,
-rehearse and use the app's displayed figures. Phrase transcripts and staged
-receipts are synthetic; the microphone and Wispr Flow service are not part of
-the backend phrase evaluation.
+The tour reset retains a seeded Rs 200 payout and Rs 60 cash expense. The close sentence adds a Rs 260 payout and Rs 150 cash repayment against Rs 500 opening cash and Rs 4,200 counted cash. The UPI fixture contains two unique receipts totalling Rs 500: one Rs 150 old-khata receipt and one Rs 350 unclassified receipt; a duplicate reference is counted once. This produces the tour's Rs 4,070 estimated paid sales. Reset and rehearse if seed data changes. Phrase transcripts and staged receipts are synthetic; microphone recognition and Wispr Flow are not measured by backend phrase evaluation.
