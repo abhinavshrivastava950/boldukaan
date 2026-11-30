@@ -7,6 +7,22 @@ export const flowShortcut = android
     ? 'Hold Fn or your configured Wispr Flow shortcut to dictate.'
     : 'Hold Ctrl + Win to dictate with Wispr Flow, or use your configured shortcut.';
 
+export function mountWakeControl() {
+  const toggle = document.getElementById('voice-wake-toggle');
+  const status = document.getElementById('voice-wake-status');
+  const header = document.querySelector('.topbar');
+  if (toggle || status || !header) return { toggle, status };
+
+  // Older shells can mount the same control until the app bar provides its own hooks.
+  const row = document.createElement('div');
+  row.className = 'topbar-inner';
+  row.innerHTML = '<button id="voice-wake-toggle" class="btn" type="button" aria-pressed="false"'
+    + ' aria-describedby="voice-wake-status" data-say="जगाने वाला माइक|jagane wala mic|toggle wake word">Hey BolDukaan</button>'
+    + '<span id="voice-wake-status" role="status">Wake word off</span>';
+  header.append(row);
+  return { toggle: row.firstElementChild, status: row.lastElementChild };
+}
+
 export function createVoicePanel(settingsRoot, bubbleRoot) {
   settingsRoot.innerHTML = `
     <div class="voice-settings">
