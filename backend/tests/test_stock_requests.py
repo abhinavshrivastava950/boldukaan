@@ -346,7 +346,8 @@ def test_owner_day_arrivals_match_canonical_catalog_without_touching_bill(counte
 
 
 @pytest.mark.parametrize("phrase", [
-    "Amul doodh 3 din mein expire", "अमूल दूध तीन दिन में एक्सपायर", "Milk expires in 3 days",
+    "Amul doodh 3 din mein expire", "Amul doodh 3 din mein expire hoga",
+    "अमूल दूध तीन दिन में एक्सपायर होगा", "Milk expires in 3 days",
 ])
 def test_expiry_voice_confirmation_alerts_and_undo(counter, frozen_clock, phrase):
     expires_on = (frozen_clock.date() + timedelta(days=3)).isoformat()
