@@ -22,6 +22,15 @@ def test_chained_navigation_balance_and_reminder_uses_the_named_account(shop):
     assert shop.handle(text, source="flow", request_id="chain-1") == result
 
 
+def test_command_chain_uses_the_picked_language_for_raw_joiners(shop):
+    result = shop.handle("khata kholo ar Ramesh ka hisaab dikhao ar reminder bhejo",
+                         source="flow", language="mwr-IN")
+    assert result["status"] == "done" and result["intent"] == "command_chain"
+    assert result["reply"]["navigate"] == "khata"
+    assert "Ramesh Kumar ke liye" in result["reply"]["text"]
+    assert result["link"]["url"].startswith("https://wa.me/")
+
+
 def test_chain_stops_at_readback_and_requires_a_separate_confirmation(shop):
     customer_id = shop.customers()[0]["id"]
     before = shop.balance(customer_id)

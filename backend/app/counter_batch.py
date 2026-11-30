@@ -202,7 +202,7 @@ def _missing_amount(row: dict) -> bool:
 
 
 def propose(shop: Shop, text: str, matcher: Matcher, language: str | None) -> dict | None:
-    fragments = split_clauses(_ENGLISH_NUMBER_AND.sub(" ", text))
+    fragments = split_clauses(_ENGLISH_NUMBER_AND.sub(" ", text), language)
     if len(fragments) < 2:
         return None
     parses = [shop.parse_command(fragment, matcher, language) for fragment in fragments]

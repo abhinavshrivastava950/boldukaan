@@ -38,6 +38,20 @@ def drawer(shop):
     return galla.drawer_report(shop.db, shop.shop_id, NOW)
 
 
+@pytest.mark.parametrize("language", [None, "kn-IN"])
+def test_close_proposal_uses_regional_joiners_without_punctuation(counter, language):
+    shop, customer_id = counter
+    phrase = ("ಬೆಳಿಗ್ಗೆ 500 ರೂಪಾಯಿ ಇತ್ತು ಮತ್ತು ಹಾಲಿನವನಿಗೆ 260 ರೂಪಾಯಿ ಕೊಟ್ಟೆ ಮತ್ತು "
+              "ರಮೇಶ್ ಹಳೆಯ ಬಾಕಿಗೆ 150 ರೂಪಾಯಿ ನಗದಾಗಿ ಕೊಟ್ಟರು ಮತ್ತೆ ಈಗ ಗಲ್ಲಾದಲ್ಲಿ 4,200 ರೂಪಾಯಿ ಇದೆ")
+    response = shop.handle(phrase, source="flow", language=language)
+    card = response["card"]
+    assert card["type"] == "galla.close_review" and card["ready"]
+    assert [(row["kind"], row["amount_paise"], row["customer_id"]) for row in card["rows"]] == [
+        ("opening", 50000, None), ("payout", 26000, None),
+        ("cash_repayment", 15000, customer_id), ("count", 420000, None),
+    ]
+
+
 @pytest.mark.parametrize(("sentence", "expected"), [
     (FOUNDER_CLOSE, HERO),
     (DAY_CLOSE, HERO),
