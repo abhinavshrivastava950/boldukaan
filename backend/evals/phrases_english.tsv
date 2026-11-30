@@ -1,0 +1,84 @@
+# English controls and exact en-IN captures from the 40-command Google speech sweep.
+# One fresh demo per turn. Undo and confirmation have an explicit setup.
+# Clip 15 was heard as valid tea. Ask tea or ghee without adding either, then replay the owner's correction.
+# phrase	intent	items	customer	rupees	payments	language	flow	required reply	forbidden reply	status	setup	answer	required answer reply
+add two kg sugar	add_items					typed	text	2 kg Cheeni jod diya. Total ₹88		done
+show khata	nav.khata					typed	text	Khata khol diya		done
+how much does Sita owe	balance_query					typed	text	Sita Devi ka ₹120 baaki		done
+Sita paid 100 by UPI	record_payment					typed	text	Sita Devi se ₹100 jama karun?		asked
+add 10 kg rice in the stock	stock.receive					typed	text	10 kg Chawal stock mein jodun?		asked
+open bills	nav.bills					typed	text	Bills khol diya		done
+mark 300 credit for Mohan	credit_amount					typed	text	Mohan Lal ke khaate mein ₹300 likhun?		asked
+what are today's sales	sales_today					typed	text	Aaj ₹1,265 ki bikri		done
+close today	galla.close					typed	text	Galle mein abhi kitne rupaye hain?		asked
+Ramesh returned 2 Maggi	returns.return					typed	text	Ramesh Kumar ka matching bill nahi mila. Sirf stock mein 2 packet Maggi wapas jodun?		asked
+add five Parle-G and two Maggi	add_items					typed	text	5 packet Parle-G aur 2 packet Maggi jod diya. Total ₹78		done
+add half a litre of milk	add_items					typed	text	500 ml Doodh (1 packet) jod diya. Total ₹30		done
+add one dozen eggs	add_items					typed	text	12 piece Ande jod diya. Total ₹84		done
+add 500 grams of dal	add_items					typed	text	½ kg Toor Dal jod diya. Total ₹70		done
+add a quarter kilo of ghee	add_items					typed	text	¼ litre Ghee jod diya. Total ₹150		done
+add two packets of bread	add_items					typed	text	2 packet Bread jod diya. Total ₹90		done
+how much is two kilos of atta	price_query					typed	text	2 kg Aata: ₹90		done
+how much rice is left in stock	stock_query					typed	text	Chawal: 30 kg bacha hai		done
+we received 20 bread today	stock.receive					typed	text	20 packet Bread stock mein jodun?		asked
+Maggi is out of stock	stock.count					typed	text	Maggi ka stock 0 packet karun?		asked
+set Maggi price to 14 rupees	set_price					typed	text	Maggi ka daam ₹14 ek packet rakhun?		asked
+give change from 500 for a bill of 340	stock.change					typed	text	₹160 wapas dijiye		done
+open stock	nav.stock					typed	text	Stock khol diya		done
+show suppliers	nav.suppliers					typed	text	Suppliers khol diya		done
+show the UPI inbox	nav.upi					typed	text	UPI khol diya		done
+open settings	nav.settings					typed	text	Settings khol diya		done
+show online shop	nav.online					typed	text	Dukaan Online khol diya		done
+send a reminder to Sunil Sharma	send_reminder					typed	text	Sunil Sharma ke liye ₹800 ka reminder		done
+Mohan paid 150 in cash	record_payment					typed	text	Mohan Lal se ₹150 jama karun?		asked
+write off 50 rupees for Ramesh	insights.write_off					typed	text	Ramesh Kumar ke khaate se ₹50 maaf karun?		asked
+how much did we receive via UPI today	upi.today					typed	text	Aaj ka koi UPI payment abhi likha nahi hai		done
+did we receive 500 rupees via UPI	upi.claim					typed	text	Aaj ₹500 ka koi UPI nahi aaya		done
+what was the last UPI payment	upi.latest					typed	text	Abhi koi UPI payment nahi mila		done
+download accounts	export.open					typed	text	Hisaab ki CSV files		done
+show yesterday’s accounts	insights.day					typed	text	Kal ka hisaab		done
+how much did we sell this week	insights.week					typed	text	Pichhle 7 din		done
+who owes me money	insights.dues					typed	text	Lene hain Sunil Sharma ₹800		done
+show my morning briefing	briefing.morning					typed	text	Kal ka close darj nahi hai		done
+undo that	undo					typed	text	Hata diya: 1 packet Maggi. Total ₹0		done	ek Maggi
+yes	confirm					typed	text	Ramesh Kumar ke khaate mein ₹200. Ab kul ₹650 baaki		done	Ramesh ko 200 udhaar likho
+are 2 kg sugar	add_items					en-IN	voice	2 kg Cheeni jod diya. Total ₹88		done
+show Katha	nav.khata					en-IN	voice	Khata khol diya		done
+how much does Sita o	balance_query					en-IN	voice	Sita Devi ka ₹120 baaki		done
+Sita paid 100 by upi	record_payment					en-IN	voice	Sita Devi se ₹100 jama karun?		asked
+at 10 kg rice in the stock	stock.receive					en-IN	voice	10 kg Chawal stock mein jodun?		asked
+open bills	nav.bills					en-IN	voice	Bills khol diya		done
+mark 300 credit for Mohan	credit_amount					en-IN	voice	Mohan Lal ke khaate mein ₹300 likhun?		asked
+what are today's sales	sales_today					en-IN	voice	Aaj ₹1,265 ki bikri		done
+close today	galla.close					en-IN	voice	Galle mein abhi kitne rupaye hain?		asked
+Ramesh returned to Maggi	returns.return					en-IN	voice	Ramesh Kumar ka matching bill nahi mila. Sirf stock mein 2 packet Maggi wapas jodun?		asked
+at five Parle-G and to Maggi	add_items					en-IN	voice	5 packet Parle-G aur 2 packet Maggi jod diya. Total ₹78		done
+add half a litre of milk	add_items					en-IN	voice	500 ml Doodh (1 packet) jod diya. Total ₹30		done
+at what does an eggs	add_items					en-IN	voice	12 piece Ande jod diya. Total ₹84		done
+at 500 G of Dal	add_items					en-IN	voice	½ kg Toor Dal jod diya. Total ₹70		done
+add a quarter kilo of tea	stock.tea_ghee					en-IN	voice	Quarter kilo tea ya ghee?		asked		ghee	¼ litre Ghee jod diya. Total ₹150
+are two packets of bread	add_items					en-IN	voice	2 packet Bread jod diya. Total ₹90		done
+how much is 2 kilos of Atta	price_query					en-IN	voice	2 kg Aata: ₹90		done
+how much rice is left in stock	stock_query					en-IN	voice	Chawal: 30 kg bacha hai		done
+we receive 20 bread today	stock.receive					en-IN	voice	20 packet Bread stock mein jodun?		asked
+monkey is out of stock	stock.count					en-IN	voice	Maggi ka stock 0 packet karun?		asked
+set Maggi price to 14 rupees	set_price					en-IN	voice	Maggi ka daam ₹14 ek packet rakhun?		asked
+give change from 500 for a bill of 340	stock.change					en-IN	voice	₹160 wapas dijiye		done
+open stock	nav.stock					en-IN	voice	Stock khol diya		done
+show suppliers	nav.suppliers					en-IN	voice	Suppliers khol diya		done
+show the upi inbox	nav.upi					en-IN	voice	UPI khol diya		done
+open settings	nav.settings					en-IN	voice	Settings khol diya		done
+show online shop	nav.online					en-IN	voice	Dukaan Online khol diya		done
+send a reminder to Sunil Sharma	send_reminder					en-IN	voice	Sunil Sharma ke liye ₹800 ka reminder		done
+Mohan paid 150 in cash	record_payment					en-IN	voice	Mohan Lal se ₹150 jama karun?		asked
+right of Rs 50 for Ramesh	insights.write_off					en-IN	voice	Ramesh Kumar ke khaate se ₹50 maaf karun?		asked
+how much did we receive via upi today	upi.today					en-IN	voice	Aaj ka koi UPI payment abhi likha nahi hai		done
+did we receive Rs 500 via upi	upi.claim					en-IN	voice	Aaj ₹500 ka koi UPI nahi aaya		done
+what was the last upi payment	upi.latest					en-IN	voice	Abhi koi UPI payment nahi mila		done
+download accounts	export.open					en-IN	voice	Hisaab ki CSV files		done
+show yesterday's accounts	insights.day					en-IN	voice	Kal ka hisaab		done
+how much did we sell this week	insights.week					en-IN	voice	Pichhle 7 din		done
+who is me money	insights.dues					en-IN	voice	Lene hain Sunil Sharma ₹800		done
+show my morning briefing	briefing.morning					en-IN	voice	Kal ka close darj nahi hai		done
+under that	undo					en-IN	voice	Hata diya: 1 packet Maggi. Total ₹0		done	ek Maggi
+yes	confirm					en-IN	voice	Ramesh Kumar ke khaate mein ₹200. Ab kul ₹650 baaki		done	Ramesh ko 200 udhaar likho
