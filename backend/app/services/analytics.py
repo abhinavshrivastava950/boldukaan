@@ -15,7 +15,8 @@ def today(ctx: Ctx) -> dict:
     start = iso(ctx.now().replace(hour=0, minute=0, second=0, microsecond=0))
     sold = sales.summary(ctx, start)
     payments = sold["payments_paise"]
-    return {"sales_total_paise": sold["sales_total_paise"], "cash_total_paise": payments["cash"] + payments["upi"],
+    return {"sales_total_paise": sold["sales_total_paise"], "cash_total_paise": payments["cash"],
+            "upi_total_paise": payments["upi"],
             "bills_count": sold["bills_count"],
             **{f"{key}_paise": value for key, value in credit.period_totals(ctx, start).items()}}
 

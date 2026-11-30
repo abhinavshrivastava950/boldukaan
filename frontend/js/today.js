@@ -6,6 +6,7 @@ const unclassifiedUpi = $('#today-sales-unclassified');
 const cash = $('#today-cash');
 const upi = $('#today-upi');
 const udhaar = $('#today-udhaar');
+const empty = $('#today-empty');
 
 export function renderToday({ today, features }, flashAll, firstPaint) {
   const gallaToday = features?.galla?.today;
@@ -17,14 +18,17 @@ export function renderToday({ today, features }, flashAll, firstPaint) {
   unclassifiedUpi.hidden = !Number.isInteger(unclassified) || unclassified <= 0;
   unclassifiedUpi.textContent = unclassifiedUpi.hidden ? '' : `${formatMoney(rupees(unclassified))} UPI baaki`;
   renderAmount(udhaar, today?.udhaar_given_paise, flashAll, firstPaint);
-  renderTodayPayments(today, null, gallaToday, features?.upi?.today);
+  empty.hidden = !today || estimatedSales || today.bills_count !== 0
+    || [today.sales_total_paise, today.cash_total_paise, today.upi_received_paise ?? today.upi_total_paise,
+      today.udhaar_given_paise, today.collected_paise].some((amount) => Number.isInteger(amount) && amount !== 0);
+  renderTodayPayments(today, null, gallaToday);
 }
 
-export function renderTodayPayments(today, day, gallaToday, upiToday) {
+export function renderTodayPayments(today, day, gallaToday) {
   const closedByEstimate = gallaToday?.basis === 'count' || gallaToday?.basis === 'close';
   const estimatedCash = closedByEstimate && Number.isInteger(gallaToday.cash_sales_paise);
-  renderAmount(cash, (estimatedCash ? gallaToday.cash_sales_paise : null) ?? today?.cash_paise ?? day?.cash_paise, false, true);
-  renderAmount(upi, upiToday?.received_paise ?? today?.upi_paise ?? day?.upi_paise, false, true);
+  renderAmount(cash, (estimatedCash ? gallaToday.cash_sales_paise : null) ?? today?.cash_total_paise ?? day?.cash_paise, false, true);
+  renderAmount(upi, today?.upi_received_paise ?? today?.upi_total_paise ?? day?.upi_paise, false, true);
 }
 
 function renderAmount(el, amount, flashAll, firstPaint) {

@@ -700,7 +700,7 @@ function applyState(state, highlight = null) {
   void refreshCustomerDrawer(ctx);
   screen.render();
   updateSalesChart(state.shop?.id, (day) => renderTodayPayments(state.today, day,
-    state.features?.galla?.today, state.features?.upi?.today));
+    state.features?.galla?.today));
   updateVoiceStatus();
 }
 

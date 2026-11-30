@@ -120,19 +120,45 @@ class Shop:
                 else:
                     credit.record(self.ctx, cid, "payment", to_paise(what), "Cash diya", at=at, notify=False)
             if mode == "default":
-                from datetime import timedelta
-                midnight = t0.replace(hour=0, minute=0, second=0, microsecond=0)
-                count = len(seed.TODAY_CASH)
-                for index, (hour, what) in enumerate(seed.TODAY_CASH):
-                    at = t0.replace(hour=hour, minute=12, second=0, microsecond=0)
-                    if at >= t0:
-                        # Early in the day (or a demo run at night): keep the sample
-                        # sales, placed just before now so "today" is never empty.
-                        at = max(midnight + timedelta(seconds=index), t0 - timedelta(minutes=5 * (count - index)))
-                    lines = [(by_name[name], qty) for name, qty in what]
-                    sales.close(self.ctx, lines, None, [_payment("cash", sales.total_for(lines))], at, adjust_stock=False)
+                self._seed_demo_day(t0, by_name)
+            if mode == "no_bills":
+                db.set_kv("demo_no_bills_day", t0.date().isoformat(), shop_id=self.shop_id)
             for feature in features.FEATURES:
                 feature.seed(self.ctx, t0)
+
+    def _seed_demo_day(self, at, products: dict) -> None:
+        midnight = at.replace(hour=0, minute=0, second=0, microsecond=0)
+        prices = {name: to_paise(price) for name, _, _, price, *_ in seed.PRODUCTS}
+        for index, (hour, items) in enumerate(seed.TODAY_CASH):
+            sold_at = at.replace(hour=hour, minute=12, second=0, microsecond=0)
+            if sold_at >= at:
+                sold_at = max(midnight, at - timedelta(minutes=5 * (len(seed.TODAY_CASH) - index)))
+            lines = [(dict(products[name], price_paise=prices[name]), qty) for name, qty in items]
+            sales.close(self.ctx, lines, None, [_payment("cash", sales.total_for(lines))],
+                        sold_at, adjust_stock=False)
+
+    def refresh_demo_day(self) -> None:
+        """Add today's sample bills to a stale demo while preserving its history."""
+        if self.shop_id != 1:
+            return
+        db = self.db
+        with db.lock, db.transaction():
+            if not db.one("SELECT id FROM shops WHERE id = ? AND is_demo = 1", (self.shop_id,)):
+                return
+            at = now()
+            if db.get_kv("demo_no_bills_day", shop_id=self.shop_id) == at.date().isoformat():
+                return
+            midnight = iso(at.replace(hour=0, minute=0, second=0, microsecond=0))
+            active = db.one("""
+                SELECT 1 WHERE EXISTS (SELECT 1 FROM bills WHERE shop_id = :shop AND created_at >= :day)
+                   OR EXISTS (SELECT 1 FROM ledger WHERE shop_id = :shop AND created_at >= :day)
+                   OR EXISTS (SELECT 1 FROM voice_commands WHERE shop_id = :shop AND created_at >= :day)
+                   OR EXISTS (SELECT 1 FROM stock_movements WHERE shop_id = :shop AND created_at >= :day)
+                """, {"shop": self.shop_id, "day": midnight})
+            if active is None:
+                products = {row["name"]: row for row in self.products()}
+                if all(name in products for _, items in seed.TODAY_CASH for name, _ in items):
+                    self._seed_demo_day(at, products)
 
     # =====================================================================
     # Reading
@@ -181,6 +207,14 @@ class Shop:
 
     def today(self) -> dict:
         totals = analytics.today(self.ctx)
+        if self.khata_unlocked and features.get("upi") is not None:
+            from .features.upi import received_entries
+
+            at = self.ctx.now()
+            start = at.replace(hour=0, minute=0, second=0, microsecond=0)
+            unbilled = sum(row["amount_paise"] for row in received_entries(self.ctx, start, at)
+                           if row["source"] in {"upi_inbox", "upi_statement"} and row["bill_id"] is None)
+            totals["upi_received_paise"] = totals["upi_total_paise"] + unbilled
         return {**totals, **{key.removesuffix("_paise"): amount / 100
                              for key, amount in totals.items() if key.endswith("_paise")}}
 
@@ -1842,10 +1876,11 @@ class Shop:
         t = self.today()
         if t["bills_count"] == 0 and t["collected_paise"] == 0:
             return Reply("Aaj abhi tak koi bikri nahi hui.", "आज अभी तक कोई बिक्री नहीं हुई।", highlight={"type": "today"})
-        udhaar_bills = t["sales_total_paise"] - t["cash_total_paise"]
-        text = (f"Aaj {money(t['sales_total_paise'])} ki bikri, {t['bills_count']} bill: {money(t['cash_total_paise'])} cash/UPI, "
+        paid = t["cash_total_paise"] + t["upi_total_paise"]
+        udhaar_bills = t["sales_total_paise"] - paid
+        text = (f"Aaj {money(t['sales_total_paise'])} ki bikri, {t['bills_count']} bill: {money(paid)} cash/UPI, "
                 f"{money(udhaar_bills)} udhaar.")
-        say = (f"आज {money_say(t['sales_total_paise'])} की बिक्री हुई। {money_say(t['cash_total_paise'])} नकद, "
+        say = (f"आज {money_say(t['sales_total_paise'])} की बिक्री हुई। {money_say(paid)} नकद और यूपीआई, "
                f"{money_say(udhaar_bills)} उधार।")
         if t["collected_paise"] > 0:
             text += f" {money(t['collected_paise'])} purana udhaar wapas aaya."
@@ -2149,7 +2184,8 @@ def _locked_state(state: dict) -> dict:
         bills=dict(state["bills"], list=[hide_customer(bill) for bill in state["bills"]["list"]]),
         khata={"locked": True, "customers": []}, activity=[], features={}, pending=pending,
         today={key: value for key, value in state["today"].items()
-               if key not in {"udhaar_given", "udhaar_given_paise", "collected", "collected_paise"}},
+               if key not in {"udhaar_given", "udhaar_given_paise", "collected", "collected_paise",
+                              "upi_received", "upi_received_paise"}},
     )
 
 

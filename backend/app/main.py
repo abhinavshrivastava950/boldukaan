@@ -47,6 +47,7 @@ app = FastAPI(title="BolDukaan", version="0.1.0", docs_url="/api/docs", redoc_ur
 # Fail fast on a bad PUBLIC_ORIGIN; share links read it in features/online.py.
 _configured_public_origin(os.environ.get("PUBLIC_ORIGIN", ""))
 shop = Shop(Database())
+shop.refresh_demo_day()
 app.state.db = shop.db
 app.state.shop = AppShop(shop)
 SelectedShop = Annotated[Shop, Depends(get_shop)]

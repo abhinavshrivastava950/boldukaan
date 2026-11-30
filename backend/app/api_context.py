@@ -57,7 +57,9 @@ def select_shop(request: Request, shop_id: int) -> Shop:
     with db.lock:
         digest = shops.pin_hash(db, shop_id)
         unlocked = not digest or _has_unlock(request, shop_id, digest)
-        return Shop(db, shop_id, khata_unlocked=unlocked)
+        shop = Shop(db, shop_id, khata_unlocked=unlocked)
+        shop.refresh_demo_day()
+        return shop
 
 
 def get_shop(request: Request) -> Shop:
