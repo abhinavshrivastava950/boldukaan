@@ -312,7 +312,8 @@ def close_evidence(ctx, day, at, rows=(), cash_checked=()):
             udhaar += amount
         key = keys.get(kind)
         if not key or (key == "cash_repayments" and
-                       (not row["customer_id"] or (kind == "repayment" and row["pay_mode"] != "cash"))):
+                       (not (row["customer_id"] or row.get("create_customer"))
+                        or (kind == "repayment" and row["pay_mode"] != "cash"))):
             continue
         if kind in {"opening", "count"}:
             lines[key] = {"amount_paise": 0, "entries": []}

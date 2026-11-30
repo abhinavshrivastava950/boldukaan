@@ -775,7 +775,7 @@ class Shop:
         prompt = f"{ref.name} naam ka khata nahi mila. {' ya '.join(names)}?"
         say = f"{name_hi} नाम का खाता नहीं मिला। {' या '.join(names_hi)}?"
         new_option = None
-        if _allows_new_customer(action) or (action.get("type") == "payment" and not action.get("full")):
+        if _allows_new_customer(action):
             new_option = f"Naya khata {ref.name}"
             options.append({"label": new_option, "send": new_option})
             prompt += f" Ya naya khata {ref.name}?"
@@ -989,7 +989,8 @@ class Shop:
                 return counter_batch.review(self, action)
             try:
                 with self._batch_transaction():
-                    saved = save_close(self.ctx, action["rows"], action)
+                    rows = counter_batch.resolve_new_accounts(self, action["rows"])
+                    saved = save_close(self.ctx, rows, action)
                     self.push_undo({"feature": "galla", "label": "Aaj ka hisaab", "close_id": saved["close_id"]})
             except (ValueError, MissingRecord):
                 return Reply("Hisaab badal gaya. Entries phir boliye.", "हिसाब बदल गया। एंट्रियाँ फिर बोलिए।",
@@ -1003,7 +1004,7 @@ class Shop:
         self._batch_undo = entries
         try:
             with self._batch_transaction():
-                for row in rows:
+                for row in counter_batch.resolve_new_accounts(self, rows):
                     if row["kind"] == "opening" and opening:
                         if opening["amount_paise"] == row["amount_paise"]:
                             continue
@@ -1924,7 +1925,9 @@ def _bill_payment_status(payments: list[dict]) -> str:
 
 
 def _allows_new_customer(action: dict) -> bool:
-    return "feature" in action or action.get("type") in {"udhaar_bill", "split_bill", "credit", "open_customer_bill"}
+    kind = action.get("type")
+    return ("feature" in action or kind in {"udhaar_bill", "split_bill", "credit", "open_customer_bill"}
+            or (kind == "payment" and not action.get("full")))
 
 
 def _protected_pending(pending: dict | None) -> bool:
