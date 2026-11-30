@@ -25,7 +25,7 @@ import segno
 from starlette.concurrency import run_in_threadpool
 
 from . import Ctx, Feature, Utterance
-from . import upi_classification
+from . import close_balances, upi_classification
 from ..db import IST, iso
 from ..fmt import money, money_say
 from ..lang.normalize import canonical, tokenize
@@ -492,6 +492,8 @@ def _save_inbox(ctx: Ctx, payment: dict, at: datetime) -> int:
 
 
 def _completed_inbox(ctx: Ctx, inbox_id: int) -> bool:
+    if close_balances.reserves_inbox(ctx, inbox_id):
+        return True
     return ctx.db.one(
         "SELECT 1 FROM upi_inbox_matches m"
         " LEFT JOIN ledger l ON l.shop_id = m.shop_id AND l.id = m.ledger_id"
@@ -632,9 +634,32 @@ def received_entries(ctx: Ctx, start: datetime, end: datetime, *,
         receipts = _include_statement_receipts(_reconcile_receipts(statements, books), books, allocations)
     else:
         receipts = _recorded_receipts(ctx, start, end, classified_at=classified_at)
+    pending = close_balances.receipts(ctx.db, ctx.shop_id, start, end, "upi")
+    by_inbox = {row["id"]: row for row in receipts if row["source"] == "upi_inbox"}
+    for item in pending:
+        if row := by_inbox.get(item["inbox_id"]):
+            row.update(matched="khata", old_udhaar_paise=item["amount_paise"], unclassified_paise=0,
+                       pending_balance_id=item["id"])
+        else:
+            receipts.append({
+                "id": item["id"], "receipt_id": f"galla_pending_balance:{item['id']}", "source": "galla_pending_balance",
+                "created_at": item["effective_at"], "amount_paise": item["amount_paise"], "payer": item["customer_name"],
+                "reference": item["reference"], "ref": item["reference"], "matched": "khata",
+                "ledger_id": None, "bill_id": None, "customer_id": None, "matched_at": None,
+                "classification_id": None, "sale_paise": 0, "old_udhaar_paise": item["amount_paise"],
+                "owner_paise": 0, "unclassified_paise": 0, "pending_balance_id": item["id"],
+            })
     first, last = iso(start), iso(end)
     return sorted((row for row in receipts if first <= row["created_at"] <= last),
                   key=lambda row: (row["created_at"], row["source"], row["id"]))
+
+
+def link_close_repayment(ctx: Ctx, inbox_id: int, ledger_id: int):
+    """Link a reviewed old-udhaar payment to the existing inbox receipt."""
+    if (_inbox_entry(ctx, inbox_id) is None or _completed_inbox(ctx, inbox_id)
+            or inbox_id in upi_classification.active_classifications(ctx, ctx.now())):
+        raise ValueError("UPI receipt is no longer available")
+    FEATURE._link_match(ctx, inbox_id, ledger_id=ledger_id)
 
 
 def daily_upi_entries(ctx: Ctx, start: datetime, end: datetime, *,

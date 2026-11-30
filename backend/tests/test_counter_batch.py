@@ -233,7 +233,7 @@ def test_missing_opening_keeps_all_entries_in_review(counter):
 @pytest.mark.parametrize("use_button", [False, True])
 def test_unknown_close_repayment_can_open_a_khata_on_confirmation(counter, use_button):
     shop, _ = counter
-    asked = shop.handle(FOUNDER_CLOSE.replace("Ramesh", "Fatima Begum"))
+    asked = shop.handle(FOUNDER_CLOSE.replace("Ramesh", "Fatima Begum").replace("purana udhaar ", ""))
     assert not asked["card"]["ready"]
     assert "Naya khata kholun?" in asked["reply"]["text"]
     option = next(a for a in asked["actions"] if "Naya khata" in a["label"])
@@ -254,7 +254,7 @@ def test_unknown_close_repayment_can_open_a_khata_on_confirmation(counter, use_b
 
 def test_failed_close_rolls_back_new_customer(counter, monkeypatch):
     shop, _ = counter
-    shop.handle(FOUNDER_CLOSE.replace("Ramesh", "Fatima Begum"))
+    shop.handle(FOUNDER_CLOSE.replace("Ramesh", "Fatima Begum").replace("purana udhaar ", ""))
     assert shop.handle("naya khata")["card"]["ready"]
 
     def reject(*args, **kwargs):
@@ -323,7 +323,9 @@ def test_voice_corrections_change_only_the_draft_and_require_new_confirmation(co
     assert shop.balance(ramesh) == 50000
     assert shop.balance(mohan) == 0
     assert not drawer(shop)["latest_count"]
-    assert shop.handle("haan", pending_id=numbered["actions"][0]["pending_id"])["status"] == "done"
+    confirm = numbered["actions"][0]
+    assert confirm["send"] == "haan, advance"
+    assert shop.handle(confirm["send"], pending_id=confirm["pending_id"])["status"] == "done"
     assert shop.balance(ramesh) == 50000
     assert shop.balance(mohan) == -15000
     assert drawer(shop)["lines"]["payouts"]["amount_paise"] == 24000
