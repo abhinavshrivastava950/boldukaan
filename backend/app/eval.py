@@ -16,6 +16,7 @@ from pathlib import Path
 
 from .db import Database
 from .engine import Shop
+from .lang.close_answer import parse_close_answer
 from .lang.parse import Matcher
 
 DEFAULT = Path(__file__).resolve().parents[1] / "tests" / "phrases.tsv"
@@ -24,6 +25,7 @@ DEVANAGARI_PHRASES = DEFAULT.parent.parent / "evals" / "phrases_devanagari.tsv"
 ENGLISH_PHRASES = DEVANAGARI_PHRASES.with_name("phrases_english.tsv")
 ENGLISH_DEVANAGARI_PHRASES = DEVANAGARI_PHRASES.with_name("phrases_english_devanagari.tsv")
 TRILINGUAL_PHRASES = DEVANAGARI_PHRASES.with_name("phrases_trilingual.tsv")
+CLOSE_ANSWER_PHRASES = DEVANAGARI_PHRASES.with_name("phrases_close_answers.tsv")
 
 
 def load(path: Path) -> list[dict]:
@@ -74,6 +76,15 @@ def check_flow(case: dict, language: str | None) -> tuple[bool, str]:
 def check(shop: Shop, matcher: Matcher, case: dict) -> tuple[bool, str]:
     locale = case["language"]
     language = "hi-IN" if locale == "hi" else locale if locale.endswith("-IN") else None
+    if case["flow"] == "close_answer":
+        code = case["language"]
+        locale = code if "-" in code else f"{code}-IN" if code else None
+        answer = parse_close_answer(case["phrase"], locale)
+        kind = answer.kind if answer else "unrecognized"
+        paise = answer.amount_paise if answer else None
+        expected_paise = round(float(case["amount"]) * 100) if case["amount"] else None
+        return ((kind, paise) == (case["intent"], expected_paise),
+                f"answer {(kind, paise)!r} (want {(case['intent'], expected_paise)!r})")
     if case["flow"] in {"voice", "text"}:
         return check_flow(case, language)
     p = shop.parse_command(case["phrase"], matcher, language)
@@ -144,6 +155,6 @@ if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     targets = ([Path(sys.argv[1])] if len(sys.argv) > 1
                else [DEFAULT, FEATURE_PHRASES, DEVANAGARI_PHRASES, ENGLISH_PHRASES,
-                     ENGLISH_DEVANAGARI_PHRASES, TRILINGUAL_PHRASES])
+                     ENGLISH_DEVANAGARI_PHRASES, TRILINGUAL_PHRASES, CLOSE_ANSWER_PHRASES])
     results = [run(target) for target in targets]
     sys.exit(0 if all(passed == total for passed, total, _ in results) else 1)

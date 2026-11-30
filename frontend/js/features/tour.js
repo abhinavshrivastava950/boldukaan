@@ -17,9 +17,10 @@ const steps = [
   },
   {
     title: 'Record UPI receipts together',
-    caption: 'Review three sample notifications. The repeated receipt counts once, and Sita’s payment goes to khata.',
+    caption: 'Review the sample notifications. The repeated receipt counts once, Sita’s payment goes to khata, and another ₹150 stays to classify.',
     text: 'You received ₹350.00. UPI Ref: DEMO3501\n'
       + 'You received ₹150.00 from Sita. UPI Ref: DEMO1502\n'
+      + 'You received ₹150.00. UPI Ref: DEMO1503\n'
       + 'You received ₹350.00. UPI Ref: DEMO3501',
     bulkUpi: true,
     language: 'en-IN',
@@ -50,6 +51,7 @@ export function mountTour(root, { send, reset, state, dismissReply }) {
   const khataBalance = (paise) => paise > 0 ? `${formatMoney(paise / 100)} due`
     : paise < 0 ? `${formatMoney(-paise / 100)} advance` : `${formatMoney(0)} (settled)`;
   let sitaChoice = null;
+  let saleReceiptId = null;
   let tourPhase = null;
   let busy = false;
   let message = '';
@@ -81,6 +83,7 @@ export function mountTour(root, { send, reset, state, dismissReply }) {
     sitaBefore = null;
     sitaProof = null;
     sitaChoice = null;
+    saleReceiptId = null;
     tourPhase = null;
     message = '';
     draw();
@@ -107,6 +110,7 @@ export function mountTour(root, { send, reset, state, dismissReply }) {
     sitaBefore = (startingState.khata?.customers ?? []).find((customer) => /sita/i.test(customer.name))?.balance_paise ?? null;
     sitaProof = null;
     sitaChoice = null;
+    saleReceiptId = null;
     tourPhase = null;
     show('step');
   }
@@ -152,9 +156,38 @@ export function mountTour(root, { send, reset, state, dismissReply }) {
       return;
     }
     if (tourPhase === 'sita-proof') {
+      const receipt = (state()?.features?.upi?.inbox ?? []).find((row) => row.reference === 'DEMO3501'
+        && row.amount_paise === 35000 && !row.classification_id && row.matched === false);
+      if (!receipt) {
+        message = 'The ₹350 receipt could not be found to classify as sales.';
+        draw(true);
+        return;
+      }
+      saleReceiptId = receipt.id;
+      busy = true;
+      draw();
+      const result = await send(`UPI classify ${saleReceiptId} sale`, {
+        source: 'button', language: 'en-IN', id: newRequestId(), liveResult: true,
+      });
+      busy = false;
+      if (result?.ok && result.state?.pending?.kind === 'confirm') {
+        const action = result.actions?.find(({ send }) => send === 'haan');
+        if (action) {
+          pending = { ...action, prompt: result.state.pending.prompt };
+          tourPhase = 'sale-confirm';
+          draw(true);
+          return;
+        }
+      }
+      message = 'The ₹350 receipt could not be reviewed as sales. Tap Next to try again.';
+      draw(true);
+      return;
+    }
+    if (tourPhase === 'sale-proof') {
       pending = null;
       tourPhase = null;
       sitaProof = null;
+      saleReceiptId = null;
       index += 1;
       show(index === steps.length ? 'done' : 'step');
       return;
@@ -204,6 +237,13 @@ export function mountTour(root, { send, reset, state, dismissReply }) {
         draw(true);
         return;
       }
+    }
+    if (step.bulkUpi && pending && tourPhase === 'sale-confirm' && result.ok
+        && result.intent === 'confirm' && result.status === 'done') {
+      pending = null;
+      tourPhase = 'sale-proof';
+      draw(true);
+      return;
     }
     if (result.ok && result.intent === expectedIntent) {
       if (step.review && !pending && result.state.pending?.kind === 'confirm') {
@@ -280,7 +320,8 @@ export function mountTour(root, { send, reset, state, dismissReply }) {
       ? `Close saved for ${closingDate}. Estimated paid sales ${formatMoney(closingEstimate / 100)}; ${formatMoney(closingUnclassified / 100)} UPI remains to classify.`
       : tourPhase === 'sita-choice' ? 'Choose Sita Devi’s khata for ₹150. The repeated ₹350 receipt counts once.'
         : tourPhase === 'sita-proof' && sitaProof
-          ? `Sita’s khata changed from ${khataBalance(sitaProof.before)} to ${khataBalance(sitaProof.after)} after her ₹150 UPI receipt.`
+          ? `Sita’s khata changed from ${khataBalance(sitaProof.before)} to ${khataBalance(sitaProof.after)} after her ₹150 UPI receipt. Next, classify ₹350 as today’s sale.`
+          : tourPhase === 'sale-proof' ? '₹350 is today’s sale. The other ₹150 UPI receipt remains unclassified.'
           : message || (pending ? `Step ${index + 1} of ${steps.length} · ${pending.prompt}`
             : `Step ${index + 1} of ${steps.length} · ${step?.title ?? title.textContent}: ${caption}`);
     root.replaceChildren(h('section', { class: 'tour-card tour-bar-caption', 'aria-labelledby': 'judge-tour-title', 'aria-busy': busy },

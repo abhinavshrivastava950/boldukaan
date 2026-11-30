@@ -321,14 +321,25 @@ def _as_aware(timestamp: datetime) -> datetime:
     return timestamp if timestamp.utcoffset() is not None else timestamp.replace(tzinfo=IST)
 
 
+def _bank_statement_timestamp(value: str) -> datetime:
+    for pattern in ("%d/%m/%Y", "%d-%m-%Y", "%d %b %Y"):
+        try:
+            return datetime.strptime(value, pattern).replace(tzinfo=IST)
+        except ValueError:
+            continue
+    raise ValueError("expected a bank transaction date such as 29/11/2026")
+
+
 def parse_statement_csv(content: str) -> list[StatementEntry]:
-    """Read a credit-only settlement CSV with rupee amounts and ISO datetimes."""
+    """Read settlement CSVs or bank exports with separate debit and credit columns."""
     reader = csv.reader(StringIO(content.lstrip("\ufeff"), newline=""), strict=True)
     try:
         headers = next(reader, [])
         normalized = [re.sub(r"[^a-z0-9]+", " ", header.lower()).strip() for header in headers]
         columns = {}
-        for field, aliases in _STATEMENT_COLUMNS.items():
+        bank_columns = {"timestamp": {"txn date"}, "description": {"description"}, "amount": {"credit"}, "debit": {"debit"}}
+        bank_export = all(aliases & set(normalized) for aliases in bank_columns.values())
+        for field, aliases in (bank_columns if bank_export else _STATEMENT_COLUMNS).items():
             choices = [i for i, header in enumerate(normalized) if header in aliases]
             if len(choices) != 1:
                 raise ValueError(f"Expected one {field} column")
@@ -342,13 +353,23 @@ def parse_statement_csv(content: str) -> list[StatementEntry]:
                 if len(row) != len(headers):
                     raise ValueError("wrong number of columns")
                 values = {field: row[column].strip() for field, column in columns.items()}
+                if bank_export:
+                    match = re.match(r"UPI/CR/([0-9]{12})(?:/|$)", values["description"], re.I)
+                    if not match or not values["amount"] or values["amount"] in {"-", "0", "0.00"}:
+                        continue
+                    if values["debit"] not in {"", "-", "0", "0.00"}:
+                        raise ValueError("a UPI credit also has a debit amount")
+                    values["reference"] = match[1]
                 currency_amount = _MONEY.fullmatch(values["amount"])
                 amount = _rupees_to_paise(currency_amount[1] if currency_amount else values["amount"])
                 if amount is None:
                     raise ValueError("expected a positive rupee amount")
-                if not re.search(r"[T ]\d\d:\d\d", values["timestamp"]):
-                    raise ValueError("expected an ISO date and time")
-                timestamp = _as_aware(datetime.fromisoformat(values["timestamp"]))
+                if bank_export:
+                    timestamp = _bank_statement_timestamp(values["timestamp"])
+                else:
+                    if not re.search(r"[T ]\d\d:\d\d", values["timestamp"]):
+                        raise ValueError("expected an ISO date and time")
+                    timestamp = _as_aware(datetime.fromisoformat(values["timestamp"]))
                 reference = values["reference"].upper() or None
                 if reference and not re.fullmatch(r"[A-Z0-9][A-Z0-9-]{3,63}", reference):
                     raise ValueError("invalid UPI reference")
@@ -868,7 +889,9 @@ def _include_statement_receipts(result: Reconciliation, books: list[dict], alloc
         allocated = allocations.get(receipt_id)
         if allocated and allocated["classification_id"] and booked["matched"] == "unassigned" and not booked["classification_id"]:
             del by_id[book.id]
-            by_id[receipt_id] = dict(allocated, reference=entry.reference, ref=entry.reference)
+            by_id[receipt_id] = dict(allocated, reference=entry.reference, ref=entry.reference, statement_match=True)
+        else:
+            by_id[book.id] = dict(booked, statement_match=True)
     return list(by_id.values())
 
 
@@ -1829,11 +1852,17 @@ class UpiFeature(Feature):
                         " ORDER BY i.id DESC LIMIT 30", (ctx.shop_id,))
         settings = shop_payment_details(ctx)
         vpa = configured_vpa(settings["upi_id"])
+        at = ctx.now()
+        classified = upi_classification.active_classifications(ctx, at)
+        matched = ({book.id for _, book in statement_reconciliation(ctx, cutoff=at).matched}
+                   if rows and ctx.db.one("SELECT 1 FROM upi_statements WHERE shop_id = ? LIMIT 1", (ctx.shop_id,)) else set())
         return {"configured": bool(vpa), "upi_id": vpa,
                 "payee": settings["upi_name"] or settings["name"],
                 "demo": bool(settings["is_demo"] and not vpa),
-                "today": daily_upi_totals(ctx, ctx.now().date()),
-                "inbox": [dict(row, matched=_completed_inbox(ctx, row["id"])) for row in rows]}
+                "today": daily_upi_totals(ctx, at.date()),
+                "inbox": [dict(row, matched=_completed_inbox(ctx, row["id"]),
+                               statement_match=f"upi_inbox:{row['id']}" in matched,
+                               classification_id=classified.get(row["id"], {}).get("id")) for row in rows]}
 
 
 FEATURE = UpiFeature()

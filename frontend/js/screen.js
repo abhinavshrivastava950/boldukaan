@@ -104,6 +104,7 @@ export function createScreen(ctx, renderSettings) {
     { id: 'settings', label: 'Settings', labelHi: 'सेटिंग्स', icon: 'settings', order: 70, render: renderSettings },
   ];
   const homePanels = $('#home-panels');
+  const morningPanels = $('#morning-panels');
   const counterPanels = $('#counter-panels');
   const settingsPanels = h('div');
   let active = 'counter';
@@ -146,6 +147,7 @@ export function createScreen(ctx, renderSettings) {
     if (active === 'counter' && view.render === defaults[0].render) {
       if (commandSurface.parentElement !== counter) counter.prepend(commandSurface);
       placeView(null);
+      drawPanels(morningPanels, 'morning', state, ctx);
       counter.hidden = false;
       secondary.hidden = true;
       return;

@@ -1,5 +1,5 @@
-# 60 English commands written as hi-IN recognizer text.
-# Founder examples and constructed coverage of alternate number forms.
+# English commands written as hi-IN recognizer text.
+# Constructed examples for lexical and number coverage.
 एड टू केजी शुगर	add_items	2 kg Cheeni				hi
 गिव मी वन मैगी	add_items	1 packet Maggi				hi
 गिव मी थ्री पैकेट्स ब्रेड	add_items	3 packet Bread				hi
@@ -27,38 +27,50 @@
 गिव मी वन डजन एग्स	add_items	12 piece Ande				hi
 हाउ मच डज सीता ओ	balance_query		Sita Devi			hi
 सीता पेड हंड्रेड बाय यूपीआई	record_payment		Sita Devi	100		hi
-# Exact Google hi-IN captures of en-IN-NeerjaNeural clips from Khazanchi's c62dc22 sweep.
-# Clips 11, 13, 15, 20, 30, 37 and 39 lost essential meaning in recognition.
-अरे 2 केजी शुगर	add_items	2 kg Cheeni				hi
-शो कथा	nav.khata					hi
-हाउ मच दोएस सीता तो	balance_query		Sita Devi			hi
-सीता पैड 100 में यूपीआई	record_payment		Sita Devi	100		hi
-अत 10 केजी राइस इन थे स्टॉक	stock.receive					hi	voice	10 kg Chawal stock mein jodun?
-ओपन बिल	nav.bills					hi
-मार्क 300 क्रेडिट का मोहन	credit_amount		Mohan Lal	300		hi
-व्हाट अरे टुडे'एस सेल्स	sales_today					hi	voice	₹1,265
-क्लोज टुडे	galla.close					hi	voice	Galle mein abhi kitne rupaye
-रमेश रिटर्न्ड तो मैगी	returns.return					hi	voice	2 packet Maggi
-एड हॉफ ए लीटर का मिल्क	add_items	1 packet Doodh				hi
-अत 500 जी का दल	add_items	0.5 kg Toor Dal				hi
-अरे दो पैकेट का ब्रेड	add_items	2 packet Bread				hi
-हाउ मच इस 2 किलोज का अत्ता	price_query					hi	voice	2 kg Aata: ₹90
-हाउ मच राइस इस लेफ्ट इन स्टॉक	stock_query					hi	voice	Chawal:
-वे रिसीव 20 ब्रेड टुडे	stock.receive					hi	voice	20 packet Bread stock mein jodun?
-सेट मैगी प्राइस तो 14 रुपीस	set_price			14		hi
-गिव चेंज फ्रॉम 500 फॉर ए बिल का 340	stock.change					hi	voice	₹160 wapas
-ओपन स्टॉक	nav.stock					hi
-शो सप्लायर	nav.suppliers					hi
-शो द यूपीआई इनबॉक्स	nav.upi					hi
-ओपन सैटिंग्स	nav.settings					hi
-शो ऑनलाइन शॉप	nav.online					hi
-सेंड ए रिमाइंडर टू सुनील शर्मा	send_reminder		Sunil Sharma			hi
-मोहन पैड 150 इन कैश	record_payment		Mohan Lal	150		hi
-हाउ मच डिड वे रिसीव वा यूपीआई टुडे	upi.today					hi	voice	UPI payment
-डिड वे रिसीव आईएस 500 वा यूपीआई	upi.claim					hi	voice	₹500
-व्हाट वास द लास्ट यूपीआई पेमेंट	upi.latest					hi	voice	UPI payment
-डाउनलोड अकाउंट्स	export.open					hi	voice	CSV files
-शो यस्टरडे'एस अकाउंट्स	insights.day					hi	voice	Kal ka hisaab
-हाउ मच डिड वे सेल थिस वीक	insights.week					hi	voice	Pichhle 7 din
-शो मी मॉर्निंग ब्रीफिंग	briefing.morning					hi	voice	purana udhaar
-यस	confirm					hi
+एड 500 जी का दल	add_items	0.5 kg Toor Dal				hi
+अत फाइव हंड्रेड जी का दल	add_items	0.5 kg Toor Dal				hi
+अनडू दैट	undo					hi	voice	Hata diya: 1 packet Maggi. Total ₹0		done	ek Maggi
+अंडू	undo					hi	voice	Hata diya: 1 packet Maggi. Total ₹0		done	ek Maggi
+शो यूपीआई इनबॉक्स	nav.upi					hi
+हाउ मच यूपीआई टुडे	upi.today					hi	voice	Aaj ka koi UPI payment abhi likha nahi hai		done	ek Maggi
+# Exact Google hi-IN captures of all 40 en-IN-NeerjaNeural clips from c62dc22, in clip order.
+अरे 2 केजी शुगर	add_items					hi	voice	2 kg Cheeni jod diya. Total ₹88		done
+शो कथा	nav.khata					hi	voice	Khata khol diya		done
+हाउ मच दोएस सीता तो	balance_query					hi	voice	Sita Devi ka ₹120 baaki		done
+सीता पैड 100 में यूपीआई	record_payment					hi	voice	Sita Devi se ₹100 jama karun?		asked
+अत 10 केजी राइस इन थे स्टॉक	stock.receive					hi	voice	10 kg Chawal stock mein jodun?		asked
+ओपन बिल	nav.bills					hi	voice	Bills khol diya		done
+मार्क 300 क्रेडिट का मोहन	credit_amount					hi	voice	Mohan Lal ke khaate mein ₹300 likhun?		asked
+व्हाट अरे टुडे'एस सेल्स	sales_today					hi	voice	Aaj ₹1,265 ki bikri		done
+क्लोज टुडे	galla.close					hi	voice	Galle mein abhi kitne rupaye hain?		asked
+रमेश रिटर्न्ड तो मैगी	returns.return					hi	voice	Ramesh Kumar ka matching bill nahi mila. Sirf stock mein 2 packet Maggi wapas jodun?		asked
+एटी फाइव पारले-जी और तो मैगी	add_items					hi	voice	5 packet Parle-G aur 2 packet Maggi jod diya. Total ₹78		done
+एड हॉफ ए लीटर का मिल्क	add_items					hi	voice	500 ml Doodh (1 packet) jod diya. Total ₹30		done
+एट व्हाट दोएस एन एग्स	add_items					hi	voice	12 piece Ande jod diya. Total ₹84		done
+अत 500 जी का दल	add_items					hi	voice	½ kg Toor Dal jod diya. Total ₹70		done
+एड ए क्वार्टर किलो का टी	stock.tea_ghee					hi	voice	Quarter kilo tea ya ghee?		asked		ghee	¼ litre Ghee jod diya. Total ₹150
+अरे दो पैकेट का ब्रेड	add_items					hi	voice	2 packet Bread jod diya. Total ₹90		done
+हाउ मच इस 2 किलोज का अत्ता	price_query					hi	voice	2 kg Aata: ₹90		done
+हाउ मच राइस इस लेफ्ट इन स्टॉक	stock_query					hi	voice	Chawal: 30 kg bacha hai		done
+वे रिसीव 20 ब्रेड टुडे	stock.receive					hi	voice	20 packet Bread stock mein jodun?		asked
+मंकी इस आउट ऑफ़ स्टॉक	stock.count					hi	voice	Maggi ka stock 0 packet karun?		asked
+सेट मैगी प्राइस तो 14 रुपीस	set_price					hi	voice	Maggi ka daam ₹14 ek packet rakhun?		asked
+गिव चेंज फ्रॉम 500 फॉर ए बिल का 340	stock.change					hi	voice	₹160 wapas dijiye		done
+ओपन स्टॉक	nav.stock					hi	voice	Stock khol diya		done
+शो सप्लायर	nav.suppliers					hi	voice	Suppliers khol diya		done
+शो द यूपीआई इनबॉक्स	nav.upi					hi	voice	UPI khol diya		done
+ओपन सैटिंग्स	nav.settings					hi	voice	Settings khol diya		done
+शो ऑनलाइन शॉप	nav.online					hi	voice	Dukaan Online khol diya		done
+सेंड ए रिमाइंडर टू सुनील शर्मा	send_reminder					hi	voice	Sunil Sharma ke liye ₹800 ka reminder		done
+मोहन पैड 150 इन कैश	record_payment					hi	voice	Mohan Lal se ₹150 jama karun?		asked
+राइट का रस 50 पर रमेश	insights.write_off					hi	voice	Ramesh Kumar ke khaate se ₹50 maaf karun?		asked
+हाउ मच डिड वे रिसीव वा यूपीआई टुडे	upi.today					hi	voice	Aaj ka koi UPI payment abhi likha nahi hai		done
+डिड वे रिसीव आईएस 500 वा यूपीआई	upi.claim					hi	voice	Aaj ₹500 ka koi UPI nahi aaya		done
+व्हाट वास द लास्ट यूपीआई पेमेंट	upi.latest					hi	voice	Abhi koi UPI payment nahi mila		done
+डाउनलोड अकाउंट्स	export.open					hi	voice	Hisaab ki CSV files		done
+शो यस्टरडे'एस अकाउंट्स	insights.day					hi	voice	Kal ka hisaab		done
+हाउ मच डिड वे सेल थिस वीक	insights.week					hi	voice	Pichhle 7 din		done
+हु इस में मनी	insights.dues					hi	voice	Lene hain Sunil Sharma ₹800		done
+शो मी मॉर्निंग ब्रीफिंग	briefing.morning					hi	voice	Kal ka close darj nahi hai		done
+अंदर था	undo					hi	voice	Hata diya: 1 packet Maggi. Total ₹0		done	ek Maggi
+यस	confirm					hi	voice	Ramesh Kumar ke khaate mein ₹200. Ab kul ₹650 baaki		done	Ramesh ko 200 udhaar likho

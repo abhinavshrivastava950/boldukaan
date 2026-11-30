@@ -1,5 +1,7 @@
 const prefix = 'boldukaan-shell-';
-const version = prefix + '5';
+const version = prefix + '6';
+const statementCache = 'boldukaan-shared-statements';
+const statementBytes = 250_000;
 const shell = [
   '/', '/index.html', '/share.html', '/manifest.json', '/styles.css', '/css/shell.css',
   '/js/app.js', '/js/api.js', '/js/activity.js', '/js/bill.js', '/js/counter.js',
@@ -29,6 +31,64 @@ function shellAsset(path) {
   return shell.includes(path) || /^\/(?:js|css)\/[\w/.-]+\.(?:js|css)$/.test(path);
 }
 
+async function readShareForm(request) {
+  const reader = request.body?.getReader();
+  if (!reader) throw new Error('The share is empty.');
+  const chunks = [];
+  let size = 0;
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > 300_000) {
+      await reader.cancel();
+      throw new Error('Share one CSV up to 250 KB.');
+    }
+    chunks.push(value);
+  }
+  return new Response(new Blob(chunks), {
+    headers: { 'Content-Type': request.headers.get('Content-Type') || '' },
+  }).formData();
+}
+
+async function stashStatement(file) {
+  const cache = await caches.open(statementCache);
+  const now = Date.now();
+  for (const key of await cache.keys()) {
+    const response = await cache.match(key);
+    if (Number(response?.headers.get('X-Share-Expires')) <= now) await cache.delete(key);
+  }
+  const id = crypto.randomUUID();
+  const key = new URL(`/.shared-upi-statement/${id}`, self.location.origin);
+  await cache.put(key.href, new Response(file, { headers: { 'X-Share-Expires': String(now + 15 * 60_000) } }));
+  return id;
+}
+
+async function receiveShare(request) {
+  const target = new URL('/', self.location.origin);
+  try {
+    const data = await readShareForm(request);
+    const files = data.getAll('statement').filter((value) => value instanceof File && (value.name || value.size));
+    if (files.length) {
+      const [file] = files;
+      if (files.length !== 1 || !file.size || file.size > statementBytes
+          || (!/\.csv$/i.test(file.name) && file.type !== 'text/csv')) {
+        throw new Error('Share one CSV up to 250 KB.');
+      }
+      target.searchParams.set('view', 'galla');
+      target.hash = new URLSearchParams({ statement: await stashStatement(file) }).toString();
+    } else {
+      const text = data.getAll('text').filter((entry) => typeof entry === 'string' && entry.trim()).join('\n')
+        || data.get('title') || data.get('url') || '';
+      if (typeof text !== 'string' || text.length > 32000) throw new Error('Share up to 32,000 characters at a time.');
+      target.hash = new URLSearchParams({ share: text }).toString();
+    }
+  } catch {
+    target.hash = 'share-error=1';
+  }
+  return Response.redirect(target.href, 303);
+}
+
 self.addEventListener('message', (event) => {
   const { type, assets } = event.data ?? {};
   if (type !== 'cache-shell' || !Array.isArray(assets)) return;
@@ -46,19 +106,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
   if (request.method === 'POST' && url.pathname === '/share.html' && request.mode === 'navigate') {
-    event.respondWith((async () => {
-      const data = await request.formData();
-      const text = data.getAll('text').filter((entry) => typeof entry === 'string' && entry.trim()).join('\n')
-        || data.get('title') || data.get('url') || '';
-      if (text.length > 32000) {
-        return new Response('Share up to 32,000 characters at a time.', {
-          status: 413, headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        });
-      }
-      const target = new URL('/', self.location.origin);
-      target.hash = new URLSearchParams({ share: text }).toString();
-      return Response.redirect(target.href, 303);
-    })());
+    event.respondWith(receiveShare(request));
     return;
   }
   if (request.method !== 'GET' || !shellAsset(url.pathname)) return;

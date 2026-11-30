@@ -2,6 +2,7 @@
 
 import re
 
+from .english_asr import rewrite_english_asr
 
 _AMOUNT = r"\d[\d,]*(?:\.\d+)?"
 _MONEY = r"(?:₹\s*|rs\.?\s*)?"
@@ -44,5 +45,7 @@ def rewrite_english(text):
 
 
 def ambiguous_tea_utterance(text, language):
-    return ((language or "").replace("_", "-").casefold() == "en-in"
-            and english_phrase(text).casefold() == "add a quarter kilo of tea")
+    locale = (language or "").replace("_", "-").casefold()
+    if locale == "hi-in":
+        text = rewrite_english_asr(text, language)
+    return locale in {"en-in", "hi-in"} and english_phrase(text).casefold() == "add a quarter kilo of tea"

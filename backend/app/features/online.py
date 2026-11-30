@@ -19,6 +19,7 @@ from .upi import DEMO_QR_TEXT, configured_vpa, qr_image, qr_svg, shop_payment_de
 from ..fmt import money, qty_label
 from ..lang.normalize import canonical
 from ..lang.parse import Parse
+from ..visitor_demos import can_read_public
 
 if TYPE_CHECKING:
     from ..db import Database
@@ -72,9 +73,9 @@ def _catalog(db: Database, shop_id: int) -> list[dict]:
     )]
 
 
-def _storefront_shop(db: Database, slug: str) -> dict:
-    row = db.one("SELECT id, name, slug, upi_id, upi_name, is_demo FROM shops WHERE slug = ?", (slug,))
-    if row is None:
+def _storefront_shop(request: Request, db: Database, slug: str) -> dict:
+    row = db.one("SELECT id, name, slug, upi_id, upi_name, is_demo, visitor_session FROM shops WHERE slug = ?", (slug,))
+    if row is None or not can_read_public(request, row["visitor_session"]):
         raise HTTPException(404, "Dukaan nahi mili")
     return dict(row)
 
@@ -118,7 +119,7 @@ def _payment_section(uri: str | None, label: str, *, demo: bool = False) -> str:
 def _storefront(request: Request, slug: str):
     db = request.app.state.shop.db
     with db.lock:
-        shop = _storefront_shop(db, slug)
+        shop = _storefront_shop(request, db, slug)
         catalog = _catalog(db, shop["id"])
     title = shop["name"]
     rows = "".join(
@@ -134,14 +135,14 @@ def _storefront(request: Request, slug: str):
     body = (f'<header class="public-heading"><h1>{escape(title)}</h1></header>'
             f'<section class="public-section"><h2>Stock mein</h2>{order}</section>'
             + _payment_section(_pay_url(shop), "UPI se pay karein", demo=bool(shop["is_demo"])))
-    return _page(title, body)
+    return _page(title, body, private=shop["visitor_session"] is not None)
 
 
 @public_router.get("/dukaan/{slug}/order")
 def _order(request: Request, slug: str, item: list[int] = Query(default=[])):
     db = request.app.state.shop.db
     with db.lock:
-        shop = _storefront_shop(db, slug)
+        shop = _storefront_shop(request, db, slug)
         selected = set(item)
         products = [row for row in _catalog(db, shop["id"]) if row["id"] in selected][:40]
     if not products:
@@ -159,7 +160,9 @@ def _customer_page(request: Request, token: str):
         if customer is None:
             raise HTTPException(404, "Khata nahi mila", headers=_PRIVATE_HEADERS)
         args = (customer["shop_id"], customer["id"])
-        settings = dict(db.one("SELECT name, upi_id, upi_name, is_demo FROM shops WHERE id = ?", args[:1]))
+        settings = dict(db.one("SELECT name, upi_id, upi_name, is_demo, visitor_session FROM shops WHERE id = ?", args[:1]))
+        if not can_read_public(request, settings["visitor_session"]):
+            raise HTTPException(404, "Khata nahi mila", headers=_PRIVATE_HEADERS)
         ledger = db.q("SELECT created_at, delta_paise, type FROM ledger WHERE shop_id = ? AND customer_id = ? ORDER BY created_at, id", args)
     running = 0
     entries = []

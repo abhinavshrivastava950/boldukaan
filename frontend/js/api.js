@@ -1,6 +1,27 @@
+const visitorHeader = 'X-Boldukaan-Visitor';
+let visitorStartup;
+
+function startVisitor() {
+  if (!visitorStartup) {
+    const start = async () => {
+      const response = await fetch('/api/visitor', { method: 'POST', headers: { [visitorHeader]: 'start' } });
+      if (!response.ok) throw new Error('Demo dukaan nahi khuli.');
+    };
+    // Serialize a first visit across tabs as well as parallel requests in this page.
+    visitorStartup = (navigator.locks ? navigator.locks.request('boldukaan-visitor', start) : start())
+      .finally(() => { visitorStartup = undefined; });
+  }
+  return visitorStartup;
+}
+
 /** Fetch JSON from a BolDukaan endpoint with the usual fetch options. */
 export async function api(path, init) {
-  const response = await fetch(path, init);
+  let response = await fetch(path, init);
+  if ((!init?.method || init.method === 'GET') && response.status === 428
+      && response.headers.get(visitorHeader) === 'required') {
+    await startVisitor();
+    response = await fetch(path, init);
+  }
   const data = await response.json().catch(() => null);
   if (!response.ok) {
     const message = [data?.detail, data?.error].find((value) => typeof value === 'string');

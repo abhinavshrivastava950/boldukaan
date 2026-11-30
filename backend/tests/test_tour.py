@@ -42,6 +42,9 @@ def test_tour_demo_reset_preserves_examples_and_starts_without_todays_bills(monk
         assert any(item["name"] == "Surf" for item in shop.products())
         assert any(row["name"] == "Ramesh Kumar" for row in state["khata"]["customers"])
         assert any(row["name"] == "Sharma Traders" for row in state["features"]["supplier"]["suppliers"])
+        assert state["features"]["galla"]["lines"]["opening"]["entries"] == []
+        assert state["features"]["galla"]["lines"]["payouts"]["entries"] == []
+        assert state["features"]["expenses"]["entries"] == []
         assert db.one("SELECT name FROM shops WHERE id = ?", (2,))["name"] == "Other"
 
         shop.handle("help")
