@@ -930,7 +930,16 @@ class Shop:
             feature = features.get(action["feature"])
             if feature is None:
                 return self._do_unknown(Parse("unknown", 0, ""))
-            return feature.confirmed(self.ctx, self._with_new_customer(action))
+            if not action.get("new_name") or action.get("customer_id"):
+                return feature.confirmed(self.ctx, action)
+            try:
+                with self._batch_transaction():
+                    reply = feature.confirmed(self.ctx, self._with_new_customer(action))
+                    if reply.status == "failed":
+                        raise _AbortBatch(reply)
+                    return reply
+            except _AbortBatch as aborted:
+                return aborted.reply
         kind = action.get("type")
         if kind == "counter_batch":
             return self._apply_counter_batch(action)
@@ -1962,7 +1971,7 @@ def _locked_reply() -> Reply:
 
 
 _PUBLIC_EVENT_IDS = ("bill_id", "ledger_id", "movement_id", "product_id", "event_id",
-                     "entry_id", "reverses_id", "inbox_id", "issue_id", "supplier_id")
+                     "entry_id", "reverses_id", "inbox_id", "issue_id", "supplier_id", "return_id")
 _PAYMENT_MODES = {"cash", "upi", "udhaar"}
 
 

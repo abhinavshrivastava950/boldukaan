@@ -77,6 +77,7 @@ def payment_entries(db: Database, shop_id: int, start: datetime, end: datetime, 
         args = (*args, pay_mode)
     rows = db.q(
         "SELECT e.* FROM ledger e WHERE e.shop_id = ? AND e.created_at BETWEEN ? AND ? AND e.type = 'payment'"
+        " AND COALESCE(e.pay_mode, 'cash') != 'udhaar'"
         " AND NOT EXISTS (SELECT 1 FROM ledger r"
         " WHERE r.shop_id = e.shop_id AND r.reverses_id = e.id AND r.created_at <= ?)"
         f"{mode_filter} ORDER BY e.created_at, e.id", args,
@@ -87,20 +88,22 @@ def payment_entries(db: Database, shop_id: int, start: datetime, end: datetime, 
 def period_totals(ctx: Ctx, start: str) -> dict:
     return dict(ctx.db.one(
         "SELECT COALESCE(SUM(CASE WHEN type = 'credit' THEN amount_paise END), 0) AS udhaar_given,"
-        " COALESCE(SUM(CASE WHEN type = 'payment' THEN amount_paise END), 0) AS collected"
+        " COALESCE(SUM(CASE WHEN type = 'payment' AND COALESCE(pay_mode, 'cash') != 'udhaar'"
+        " THEN amount_paise END), 0) AS collected"
         " FROM ledger WHERE shop_id = ? AND reversed = 0 AND created_at >= ?", (ctx.shop_id, start)))
 
 
 def record(ctx: Ctx, customer_id: int, kind: str, amount_paise: int, note: str, bill_id: int | None = None,
            at=None, *, reverses: int | None = None, delta: int | None = None,
-           pay_mode: str | None = None, ref: str | None = None, notify: bool = True) -> int:
+           pay_mode: str | None = None, ref: str | None = None, notify: bool = True,
+           return_credit: bool = False) -> int:
     """Append an entry and notify features in the caller's transaction."""
     customer(ctx, customer_id)
     if type(amount_paise) is not int or not 0 < amount_paise <= 2**63 - 1:
         raise InvalidRecord("amount must be positive integer paise")
     if kind == "credit" and pay_mode not in {None, "udhaar"}:
         raise InvalidRecord("credit uses udhaar")
-    if kind == "payment" and pay_mode not in {None, "cash", "upi"}:
+    if kind == "payment" and pay_mode not in {None, "cash", "upi"} and not (return_credit and pay_mode == "udhaar"):
         raise InvalidRecord("payment uses cash or UPI")
     if kind not in {"credit", "payment", "reversal"}:
         raise InvalidRecord("unknown ledger entry type")
@@ -119,6 +122,12 @@ def record(ctx: Ctx, customer_id: int, kind: str, amount_paise: int, note: str, 
         ctx.shop.emit(event, customer_id=customer_id, amount_paise=amount_paise, pay_mode=pay_mode,
                       bill_id=bill_id, ledger_id=entry_id, ref=ref)
     return entry_id
+
+
+def adjust_return(ctx: Ctx, customer_id: int, amount_paise: int, bill_id: int, at=None) -> int:
+    """Credit returned goods to a khata without booking a cash or UPI collection."""
+    return record(ctx, customer_id, "payment", amount_paise, "Maal wapas", bill_id, at,
+                  pay_mode="udhaar", notify=False, return_credit=True)
 
 
 def reverse(ctx: Ctx, entry_id: int, note: str) -> int | None:
