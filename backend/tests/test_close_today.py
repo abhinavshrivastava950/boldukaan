@@ -120,7 +120,8 @@ def test_no_bill_close_keeps_unassigned_upi_out_and_preserves_a_statement_correc
                 (shop.shop_id, "demo", statement, iso(tomorrow)))
     corrected = approve(shop, shop.handle("kal ka close milao"))["card"]
     assert corrected["business_date"] == NOW.date().isoformat()
-    assert corrected["original"] == {key: val for key, val in saved.items() if key not in {"type", "original", "estimate"}}
+    assert corrected["original"] == {key: val for key, val in saved.items()
+                                      if key not in {"type", "original", "estimate", "close_id"}}
     assert corrected["evidence"]["estimated_paid_sales_paise"] == 419000
     assert corrected["evidence"]["unclassified_paise"] == 0
     assert corrected["evidence"]["old_udhaar_paise"] == 12000

@@ -389,6 +389,9 @@ questions. Only classified sales UPI enters the paid-sales estimate.
 `galla.close_saved` carries the dated record and its original version when
 showing a statement correction. A statement-only entry remains a question
 until it is recorded and classified. Confirmed corrections append a revision.
+An opening row matching today's float reuses the original entry. A different
+amount appends an opening revision. Reversing the close restores the original
+active opening and reverses all rows written by that close.
 Both cards expose the UPI controls' receipt rows at
 `estimate.lines.upi_received.entries`. Each row includes `receipt_id`,
 `classification_id`, `sale_paise`, `old_udhaar_paise`, and `unclassified_paise`.
