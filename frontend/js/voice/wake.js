@@ -1,3 +1,5 @@
+import { speechLabel } from './router.js';
+
 const words = [
   'hey boldukaan', 'hey bol dukaan', 'hey bol dukan', 'hey boldukan',
   'suno dukaan', 'suno dukan', 'bol dukaan', 'bol dukan',
@@ -19,6 +21,10 @@ function pattern(aliases) {
 }
 const siteWake = pattern(words);
 const bhaiyaWake = pattern([...words, 'bhaiya', 'bhayya', 'भैया', 'भइया']);
+const replyCommands = new Set([
+  'haan', 'han', 'हाँ', 'हां', 'nahi', 'nahin', 'नहीं', 'नही',
+  'galat ho gaya', 'गलत हो गया', 'undo', 'wapas', 'vapas', 'वापस',
+]);
 
 export function stripWake(text, wake) {
   const prefix = wake === 'bhaiya' ? bhaiyaWake : siteWake;
@@ -28,20 +34,23 @@ export function stripWake(text, wake) {
 
 export function createWakeGate(now = () => performance.now()) {
   let until = 0;
+  function allowsBare(text, replyOpen) {
+    return now() < until || (replyOpen && replyCommands.has(speechLabel(text)));
+  }
   return {
     arm(milliseconds = 10000) { until = now() + milliseconds; },
     reset() { until = 0; },
     get armed() { return now() < until; },
-    preview(text, wake) {
-      return this.armed || stripWake(text, wake) !== null;
+    preview(text, wake, replyOpen = false) {
+      return allowsBare(text, replyOpen) || stripWake(text, wake) !== null;
     },
-    accept(text, wake) {
+    accept(text, wake, replyOpen = false) {
       const command = stripWake(text, wake);
       if (command === '') {
         this.arm();
         return { ready: true };
       }
-      if (command === null && !this.armed) return {};
+      if (command === null && !allowsBare(text, replyOpen)) return {};
       this.reset();
       return { command: command ?? text };
     },

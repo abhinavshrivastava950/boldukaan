@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import re
+from collections import Counter
+from dataclasses import replace
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
@@ -10,8 +13,8 @@ from .fmt import money, money_say
 from .lang.clauses import split_clauses
 from .lang.langs import rewrite
 from .lang.lexicon import tags_for
-from .lang.normalize import tokenize
-from .lang.numbers import read_number
+from .lang.normalize import Token, pkey, tokenize
+from .lang.numbers import is_numberish, read_number
 from .lang.parse import Matcher, Parse
 from .services.inventory import MAX_PAISE
 
@@ -27,10 +30,36 @@ LABELS = {
     "owner_cash": ("Apne paise galle mein", "अपने पैसे गल्ले में"),
     "supplier_refund": ("Supplier se cash wapas", "सप्लायर से नकद वापस"),
 }
+# What to ask, in plain words, when a row is missing its amount or khata.
+ASK_AMOUNT = {
+    "opening": ("Galle ki shuru ki rakam boliye: subah kitne the?", "गल्ले की शुरुआती रकम बताइए: सुबह कितने थे?"),
+    "count": ("Galle mein abhi kitne rupaye hain?", "गल्ले में अभी कितने रुपये हैं?"),
+    "payout": ("Galle se kitne diye?", "गल्ले से कितने दिए?"),
+    "cash_repayment": ("Purane udhaar mein kitna cash mila?", "पुराने उधार में कितना नकद मिला?"),
+    "owner_cash": ("Apne kitne paise galle mein rakhe?", "अपने कितने पैसे गल्ले में रखे?"),
+    "supplier_refund": ("Supplier se kitna cash wapas mila?", "सप्लायर से कितना नकद वापस मिला?"),
+}
+ASK_CUSTOMER = ("Kiska purana udhaar jama hua? Naam boliye ya neeche chuniye.", "किसका पुराना उधार जमा हुआ? नाम बताइए।")
 DRAWER_KINDS = {"opening", "payout", "count", "owner_cash", "supplier_refund"}
 ROW_FIELDS = ("id", "kind", "amount_paise", "note", "customer_id", "customer_name")
-_OPENING = {"subah", "morning", "shuru"}
+_OPENING = {"subah", "morning", "shuru", "opening"}
 _PAYOUT_END = {"diye", "diya", "die", "dediye", "dediya", "paid"}
+_CLOSE_FILLERS = {"haan", "han", "to", "toh", "dekho", "dekhiye", "aaj", "today", "the", "well", "so"}
+_SUPPLIER = {pkey(word) for word in ("supplier", "saplaayar", "wholesaler", "distributor")}
+_OPENING_WORDS = _OPENING | {
+    "was", "were", "is", "with", "at", "started", "cash", "balance", "float", "in", "the", "this",
+    "galla", "galle", "mein", "men", "se", "ki", "rakam", "tha", "thi", "hai", "hain", "zero",
+}
+_DRAWER_NOUNS = {"drawer", "till", "register"}
+_DRAWER_BALANCE = {"has", "held", "holds", "counted", "is", "contains"}
+_DRAWER_WORDS = _DRAWER_NOUNS | _DRAWER_BALANCE | {
+    "cash", "in", "the", "i", "there", "now", "right", "currently", "remaining", "left", "total", "my", "zero",
+}
+_ENGLISH_NUMBER_AND = re.compile(
+    r"(?:(?<=\bhundred)|(?<=\bthousand))\s+and\s+(?=(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
+    r"thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|"
+    r"sixty|seventy|eighty|ninety)\b)", re.IGNORECASE,
+)
 _ORDINALS = {
     "pehli": 1, "pehla": 1, "first": 1, "dusri": 2, "doosri": 2, "dusra": 2, "second": 2,
     "tisri": 3, "teesri": 3, "tisra": 3, "third": 3, "chauthi": 4, "chautha": 4, "fourth": 4,
@@ -39,51 +68,116 @@ _ROW_WORDS = {"entry", "entri", "row", "line", "number", "nambar"}
 _EDIT_END = {"karo", "kardo", "kariye", "rakho", "set"}
 
 
-def _owner_cash(tokens) -> bool:
-    return (any(expenses.has_phrase(tokens, phrase) for phrase in ("maine", "main ne", "apne paise"))
-            and expenses.has_phrase(tokens, "galle mein")
-            and any(token.roman in {"daale", "dale", "daala", "dala", "rakhe", "rakha", "jode"} for token in tokens))
+def _cash_amount(tokens: list[Token]) -> int | None:
+    # “For milk” does not contain the number four despite sharing a phonetic key.
+    return expenses.spoken_amount([
+        replace(token, is_number=True, value=0) if token.roman == "zero" else token
+        for token in tokens if token.roman != "for"
+    ])
 
 
-def _supplier_refund(shop: Shop, tokens, tags: set[str]) -> str | None:
-    if (expenses.payment_mode(tokens) != "cash" or tags & {"UDHAAR", "KHATA"}
-            or not any(token.roman in {"wapas", "vapas", "lautaye", "lautaya", "refund"} for token in tokens)
-            or not any("PAY_VERB" in tags_for(token.key) for token in tokens)):
+def _drawer_kind(tokens: list[Token], p: Parse) -> str | None:
+    words = [token.roman for token in tokens]
+    if p.intent in {"galla.opening", "galla.payout", "galla.count"}:
+        if p.intent == "galla.count" and "KITNA" in p.tags and _cash_amount(tokens) is None:
+            return None
+        return p.extra["kind"]
+    vocabulary = {word.roman for word in tokens if not is_numberish(word) and "MONEY" not in tags_for(word.key)}
+    if vocabulary <= _OPENING_WORDS and (vocabulary & _OPENING or words[:2] == ["started", "with"]):
+        return "opening"
+    hindi_count = (expenses.has_phrase(tokens, "galle mein")
+                   and vocabulary & {"bache", "bacha", "gina", "gine", "ginne"})
+    english_count = (vocabulary <= _DRAWER_WORDS and vocabulary & _DRAWER_NOUNS
+                     and vocabulary & _DRAWER_BALANCE)
+    if (hindi_count or english_count) and _cash_amount(tokens) is not None:
+        return "count"
+    return None
+
+
+def _owner_cash(tokens: list[Token]) -> bool:
+    words = {token.roman for token in tokens}
+    if {"my", "own", "cash"} <= words and words & {"added", "put", "topped"}:
+        return True
+    return (any(expenses.has_phrase(tokens, phrase) for phrase in ("maine", "mainne", "main ne", "apne paise"))
+            and ("apne" in words or expenses.has_phrase(tokens, "galle mein"))
+            and bool(words & {"daale", "dale", "daala", "dala", "rakhe", "rakha", "jode"}))
+
+
+def _supplier_refund(shop: Shop, tokens: list[Token], tags: set[str]) -> tuple[str, int | None] | None:
+    if tags & {"UDHAAR", "KHATA", "DIGITAL"}:
         return None
-    marker = next((i for i, token in enumerate(tokens) if tags_for(token.key) & {"NE", "SE"}), 0)
+    words = {token.roman for token in tokens}
+    refunded = words & {"refunded", "refund"}
+    if not refunded and not (words & {"wapas", "vapas", "vaapas", "lautaye", "lautaya"} and "PAY_VERB" in tags):
+        return None
+    marker = next((i for i, token in enumerate(tokens)
+                   if tags_for(token.key) & {"NE", "SE"} or token.roman in {"refunded", "refund"}), 0)
     name = " ".join(t.raw for t in tokens[:marker])
     if not name:
         return None
-    if any(t.roman in {"supplier", "wholesaler", "distributor"} for t in tokens[:marker]):
-        return name
-    hits = supplier.find_supplier(shop.ctx, name)
-    return hits[0]["name"] if len(hits) == 1 else None
+    amount = _cash_amount(tokens[marker + 1:])
+    if any(t.key in _SUPPLIER for t in tokens[:marker]):
+        return name, amount
+    if expenses.payment_mode(tokens) == "cash":
+        hits = supplier.find_supplier(shop.ctx, name)
+        if len(hits) == 1:
+            return hits[0]["name"], amount
+    return None
 
 
-def _row(shop: Shop, p: Parse, fragment: str, matcher: Matcher, drawer: bool) -> dict | None:
-    tokens = tokenize(p.heard)
-    amount = expenses.spoken_amount(tokens)
+def _payout(tokens: list[Token], tags: set[str]) -> tuple[str, int | None] | None:
+    if tags & {"UDHAAR", "KHATA", "DIGITAL", "NE", "SE"}:
+        return None
+    words = [token.roman for token in tokens]
+    if words[:1] == ["paid"] or words[:2] == ["i", "paid"]:
+        return " ".join(words), _cash_amount(tokens)
+    recipient_end = next((i for i, token in enumerate(tokens) if "KO" in tags_for(token.key)), 0)
+    if not recipient_end or not set(words[recipient_end + 1:]) & _PAYOUT_END:
+        return None
+    return " ".join(words[:recipient_end]), _payout_amount(tokens, recipient_end)
+
+
+def _payout_amount(tokens: list[Token], recipient_end: int) -> int | None:
+    # An amount can precede or follow a recipient. Exclude the name itself.
+    start = 2 if expenses.has_phrase(tokens[:2], "galle se") else 0
+    if start < recipient_end and "MONEY" in tags_for(tokens[start].key):
+        start += 1
+    # "Chai" can share a number key, but here it names the vendor.
+    prefix = (read_number(tokens, start)
+              if start < recipient_end and tokens[start].roman not in {"chai", "chay", "chaay"} else None)
+    before = None
+    if prefix:
+        end = prefix[1]
+        if end < recipient_end and "MONEY" in tags_for(tokens[end].key):
+            end += 1
+        before = _cash_amount(tokens[start:end])
+    after = tokens[recipient_end + 1:]
+    if before is None:
+        return _cash_amount(after)
+    return None if any(is_numberish(token) for token in after) else before
+
+
+def _row(shop: Shop, p: Parse, tokens: list[Token], kind: str | None,
+         fragment: str, matcher: Matcher, drawer: bool) -> dict | None:
+    amount = _cash_amount(tokens)
     row = {"amount_paise": amount, "note": "", "customer_id": None, "customer_name": None, "candidates": []}
     intent = p.intent
     if intent == "galla.cash_addition":
         return dict(row, kind=p.extra["kind"], note=fragment)
-    if _owner_cash(tokens):
+    if drawer and "DIGITAL" not in p.tags and _owner_cash(tokens):
         return dict(row, kind="owner_cash")
-    if refund := _supplier_refund(shop, tokens, p.tags):
-        return dict(row, kind="supplier_refund", note=refund)
-    if intent in {"galla.opening", "galla.payout", "galla.count"}:
-        kind = p.extra["kind"]
+    if drawer and (refund := _supplier_refund(shop, tokens, p.tags)):
+        return dict(row, kind="supplier_refund", note=refund[0], amount_paise=refund[1])
+    if kind:
         if kind == "payout":
             row["note"] = fragment
+            # Vendor labels like "chai wale" can sound like a separate numeral.
+            recipient_end = next((i for i, token in enumerate(tokens) if "KO" in tags_for(token.key)), None)
+            if recipient_end is not None:
+                row["amount_paise"] = _payout_amount(tokens, recipient_end)
         return dict(row, kind=kind)
-    if drawer and tokens and tokens[0].roman in _OPENING and not p.tags & {"PAY_VERB", "UDHAAR", "KHATA"}:
-        return dict(row, kind="opening")
-    if drawer and tokens and tokens[-1].roman in _PAYOUT_END and not p.tags & {
-        "NE", "SE", "UDHAAR", "KHATA", "DIGITAL",
-    }:
-        recipient_end = next((i for i, token in enumerate(tokens) if "KO" in tags_for(token.key)), 0)
-        if recipient_end and read_number(tokens, recipient_end + 1):
-            return dict(row, kind="payout", note=" ".join(token.raw for token in tokens[:recipient_end]))
+    if drawer and (payout := _payout(tokens, p.tags)):
+        return dict(row, kind="payout", note=payout[0], amount_paise=payout[1])
     old_cash = (intent == "checkout_split" and {"NE", "PAY_VERB", "UDHAAR"} <= p.tags
                 and expenses.payment_mode(tokens) == "cash" and amount is not None)
     if (intent == "record_payment" or old_cash) and not p.full and "DIGITAL" not in p.tags:
@@ -97,16 +191,30 @@ def _row(shop: Shop, p: Parse, fragment: str, matcher: Matcher, drawer: bool) ->
     return None
 
 
+def _ask_order(row: dict) -> tuple[int, int]:
+    """Missing amounts are asked one at a time: the drawer count first, then the opening float."""
+    return ({"count": 0, "opening": 1}.get(row["kind"], 2), row["id"])
+
+
+def _missing_amount(row: dict) -> bool:
+    amount = row["amount_paise"]
+    return amount is None or amount > MAX_PAISE or (row["kind"] not in {"opening", "count"} and amount <= 0)
+
+
 def propose(shop: Shop, text: str, matcher: Matcher, language: str | None) -> dict | None:
-    fragments = split_clauses(text)
+    fragments = split_clauses(_ENGLISH_NUMBER_AND.sub(" ", text), language)
     if len(fragments) < 2:
         return None
     parses = [shop.parse_command(fragment, matcher, language) for fragment in fragments]
-    drawer = any(p.intent in {"galla.opening", "galla.payout", "galla.count"} or _owner_cash(tokenize(p.heard))
-                 for p in parses)
+    clauses = [tokenize(p.heard) for p in parses]
+    clauses = [tokens[next((i for i, token in enumerate(tokens) if token.roman not in _CLOSE_FILLERS), len(tokens)):]
+               for tokens in clauses]
+    kinds = [_drawer_kind(tokens, p) for tokens, p in zip(clauses, parses)]
+    drawer = any(kinds) or any(_owner_cash(tokens) and expenses.has_phrase(tokens, "galle mein")
+                               for tokens in clauses)
     rows, unresolved = [], []
-    for fragment, p in zip(fragments, parses):
-        row = _row(shop, p, fragment, matcher, drawer)
+    for fragment, p, tokens, kind in zip(fragments, parses, clauses, kinds):
+        row = _row(shop, p, tokens, kind, fragment, matcher, drawer)
         if row is None:
             unresolved.append(fragment)
         else:
@@ -136,27 +244,35 @@ def review(shop: Shop, action: dict) -> Reply:
     if counts and current_opening is None and not opening:
         rows = [*rows, {"id": max(row["id"] for row in rows) + 1, "kind": "opening", "amount_paise": None, "note": "",
                         "customer_id": None, "customer_name": None, "candidates": []}]
-    problems = []
+    asks = []  # (order, Roman question, Hindi question); the reply asks only the first one
     if opening > 1 or counts > 1:
-        problems.append("Shuru ki rakam aur ginti ek-ek baar boliye.")
+        asks.append(((-1, 0), "Shuru ki rakam aur ginti ek-ek baar boliye.", "शुरू की रकम और गिनती एक-एक बार बोलिए।"))
     if unresolved:
-        problems.append("Yeh hissa samajh nahi aaya. Poora hisaab dobara boliye.")
+        asks.append(((-1, 1), "Yeh hissa samajh nahi aaya. Poora hisaab dobara boliye.",
+                     "यह हिस्सा समझ नहीं आया। पूरा हिसाब दोबारा बोलिए।"))
+    repeated = Counter(row["kind"] for row in rows if _missing_amount(row))
+    unnamed = sum(row["kind"] == "cash_repayment" and row["customer_id"] is None for row in rows)
     public_rows, row_meta, text, say = [], {}, [], []
     options = []
     for row in rows:
         label, label_hi = LABELS[row["kind"]]
         amount = row["amount_paise"]
-        missing_amount = (amount is None or amount > MAX_PAISE
-                          or (row["kind"] not in {"opening", "count"} and amount <= 0))
+        missing_amount = _missing_amount(row)
         missing_customer = row["kind"] == "cash_repayment" and row["customer_id"] is None
         public = {key: row[key] for key in ROW_FIELDS}
         meta = {"label": label, "missing": [], "corrected": bool(row.get("corrected"))}
         if missing_amount:
             meta["missing"].append("amount_paise")
-            problems.append(f"Entry {row['id']} ki rakam boliye.")
+            question, question_hi = ASK_AMOUNT[row["kind"]]
+            if repeated[row["kind"]] > 1:
+                question, question_hi = f"Entry {row['id']}: {question}", f"एंट्री {row['id']}: {question_hi}"
+            asks.append((_ask_order(row), question, question_hi))
         if missing_customer:
             meta["missing"].append("customer_id")
-            problems.append(f"Entry {row['id']} ka khata chuniye.")
+            question, question_hi = ASK_CUSTOMER
+            if unnamed > 1:
+                question, question_hi = f"Entry {row['id']}: {question}", f"एंट्री {row['id']}: {question_hi}"
+            asks.append(((3, row["id"]), question, question_hi))
             meta["customers"] = [shop.customer(cid)["name"] for cid in row["candidates"]]
             options.extend({"label": name, "send": f"entry {row['id']} khata {name}"}
                            for name in meta["customers"])
@@ -180,6 +296,8 @@ def review(shop: Shop, action: dict) -> Reply:
         suffix = f" · {detail}" if detail else ""
         text.append(f"{label} {money(amount) if amount is not None else '?'}{suffix}")
         say.append(f"{label_hi} {money_say(amount) if amount is not None else 'कितना?'}{suffix}")
+    asks.sort(key=lambda ask: ask[0])
+    problems = [question for _, question, _ in asks]
     confirmation_id = uuid4().hex
     draft = {"rows": public_rows, "row_meta": row_meta, "ready": not problems,
             "problems": problems, "unresolved": unresolved, "pending_id": confirmation_id}
@@ -203,11 +321,14 @@ def review(shop: Shop, action: dict) -> Reply:
         reply = shop.confirm(action, ". ".join(text) + ". Sab likhun?", "। ".join(say) + "। सब लिखूँ?", card)
         shop._set_pending(dict(shop._pending(), card=card))
         return reply
-    prompt = " ".join(problems)
-    spoken = "कुछ जानकारी बाकी है। नीचे दिखी एंट्री की रकम या खाता बताइए।"
-    if any(row["kind"] == "opening" and row_meta[str(row["id"])]["missing"] for row in rows):
-        prompt = "Galle ki shuru ki rakam boliye. " + prompt
-        spoken = "गल्ले की शुरुआती रकम बताइए।"
+    # One question at a time, so a bare spoken amount always answers the question that was asked.
+    prompt, spoken = asks[0][1], asks[0][2]
+    if action.get("close") and not unresolved and all(_missing_amount(row) for row in rows):
+        # A bare "close today": show the one sentence that closes the day.
+        example = ("doodh wale ko 260 diye, ab galle mein 4200 hain" if current_opening is not None
+                   else "subah 500 the, doodh wale ko 260 diye, ab galle mein 4200 hain")
+        prompt += f" Ya poora hisaab ek line mein boliye: '{example}'."
+        spoken += " या पूरा हिसाब एक लाइन में बोलिए।"
     options = [dict(option, pending_id=action["confirmation_id"]) for option in options]
     shop._set_pending({"kind": "confirm", "action": action, "prompt": prompt, "options": options,
                        "card": card})
@@ -219,8 +340,8 @@ def edit(shop: Shop, pending: dict, text: str, language: str | None = None) -> R
     from .engine import Reply
 
     def retry() -> Reply:
-        return Reply("Kaunsi entry? Entry ka number aur nayi rakam ya poora naam boliye.",
-                     "कौन सी एंट्री? नंबर और नई रक़म या पूरा नाम बोलिए।",
+        return Reply("Kaunsi entry? Aise boliye: 'dusri entry 250 karo' ya poora naam.",
+                     "कौन सी एंट्री? ऐसे बोलिए: 'दूसरी एंट्री 250 करो' या पूरा नाम।",
                      "ask", actions=pending["options"], status="asked", card=pending["card"])
 
     action = pending["action"]
@@ -254,6 +375,8 @@ def edit(shop: Shop, pending: dict, text: str, language: str | None = None) -> R
         selected = [row for row in rows if pending["card"]["row_meta"][str(row["id"])]["missing"] == ["amount_paise"]]
         if not selected:
             return None
+        # A bare amount answers the one question the review asked (see _ask_order).
+        selected = sorted(selected, key=_ask_order)[:1]
         edit_kind = "amount"
     else:
         return None

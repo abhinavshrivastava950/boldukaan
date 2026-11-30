@@ -22,6 +22,11 @@ const ICON_PATHS = {
 
 const $ = (selector) => document.querySelector(selector);
 
+// A control can expose several equivalent spoken names, separated by pipes.
+function spokenAliases(...phrases) {
+  return [...new Set(phrases.filter(Boolean).map(phrase => phrase.replaceAll('|', ' ').trim()).filter(Boolean))].join('|');
+}
+
 /**
  * Build an element. Text children become text nodes, so nothing the
  * shopkeeper says is ever parsed as HTML.
@@ -179,7 +184,7 @@ function setMoney(el, value, animate = true) {
 }
 
 export {
-  $, h, icon, langOf, setLang, formatMoney, rupees, formatQty, countLabel, clock, toDate,
+  $, h, icon, langOf, setLang, spokenAliases, formatMoney, rupees, formatQty, countLabel, clock, toDate,
   dayLabel, formatWhen, initials, safeUrl, errorText, replay, desktop, finePointer,
   scrollBehavior, setMoney,
 };

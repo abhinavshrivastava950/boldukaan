@@ -63,16 +63,17 @@ export function createOfflineCommands({ root, prefs, busy, refreshState, replay 
   banner.className = 'voice-queue';
   const status = document.createElement('p');
   status.setAttribute('role', 'status');
-  function button(text) {
+  function button(text, say) {
     const element = document.createElement('button');
     element.type = 'button';
     element.className = 'btn';
     element.textContent = text;
+    element.setAttribute('data-say', say);
     element.hidden = true;
     return element;
   }
-  const retry = button('Retry queued commands');
-  const clear = button('Clear offline queue');
+  const retry = button('Retry queued commands', 'रुकी बातें फिर भेजें|ruki baatein phir bhejein|retry queued commands');
+  const clear = button('Clear offline queue', 'रुकी बातें हटाएँ|ruki baatein hatayein|clear offline queue');
   const actions = document.createElement('div');
   actions.className = 'voice-queue-actions';
   actions.append(retry, clear);

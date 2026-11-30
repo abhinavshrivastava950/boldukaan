@@ -14,6 +14,18 @@ NUMBERS = cardinals("""
 शंभर|shambhar
 """)
 
+CLOSE_WORDS = {
+    "subah": "सकाळी|sakaali|sakali",
+    "doodh wale ko": "दूधवाल्याला|doodhwaalyala|dudhvalyala",
+    "purana udhaar": "जुनी उधारी|juni udhaari|जुन्या उधारीचे|junya udhariche",
+    "cash": "रोख|rokh",
+    "diye": "दिले|dile",
+    "ab": "आता|aata",
+    "galle mein": "गल्ल्यात|gallyaat|gallyat",
+    "hai": "होते|hote|आहेत|aahet|ahet",
+}
+CLOSE_JOINERS = "आणि|aani|मग|mag"
+
 WORDS = {
     "please": "कृपया|krupaya|पाहिजे|pahije|हवं|hava|घ्या|ghya|द्याल का|dyaal ka",
     "daam": "किंमत|kimat",
@@ -26,7 +38,7 @@ WORDS = {
     "kg": "किलो", "gram": "ग्रॅम|ग्राम", "litre": "लिटर|लीटर", "packet": "पाकीट|पॅकेट|paakit",
     "dozen": "डझन|dazan",
     "de do": "द्या|दे|dya", "khata mein likho": "खात्यात लिहा|खात्यात टाका|khatyat liha|khatyat taka|उधारीवर लिहा|udharivar liha",
-    "chuka diya": "भरले|दिले|bharle|dile", "paid": "पैसे दिले|paise dile",
+    "chuka diya": "भरले|भरली|दिले|bharle|bharli|dile", "paid": "पैसे दिले|paise dile",
     "kitna": "किती|kiti", "baaki": "बाकी|शिल्लक|shillak", "remind": "आठवण करून द्या|aathavan karun dya",
     "hatao": "काढून टाका|काढा|kadhun taka|kaadha", "aaj ki bikri": "आजची विक्री|aajchi vikri",
     "undo": "रद्द करा|मागे घ्या|radda kara|rad kara|mage ghya",

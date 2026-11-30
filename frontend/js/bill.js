@@ -30,10 +30,11 @@ export function renderOpenBills(bills, onSelect, onCreate) {
   const focus = els.openBills.contains(document.activeElement) ? document.activeElement.dataset.bill : null;
   const available = Array.isArray(bills?.list);
   els.openBills.hidden = !available;
-  const buttons = (available ? bills.list : []).map((bill) => {
+  const buttons = (available ? bills.list : []).map((bill, index) => {
     const active = bill.id === bills.active;
     return h('button', {
       type: 'button', class: 'btn bill-tab', 'aria-pressed': String(active),
+      'data-say': `बिल ${index + 1} खोलें|bill ${index + 1} kholo|open bill ${index + 1}`,
       dataset: { bill: bill.id }, onclick: () => { if (!active) onSelect(bill.id); },
     },
     h('strong', {}, bill.label),
@@ -41,7 +42,7 @@ export function renderOpenBills(bills, onSelect, onCreate) {
     h('span', { class: 'num' }, `${countLabel(bill.count, 'item')} · ${formatMoney(rupees(bill.total_paise))}`));
   });
   if (available) buttons.push(h('button', {
-    type: 'button', class: 'btn bill-tab', dataset: { bill: '' }, onclick: onCreate,
+    type: 'button', class: 'btn bill-tab', 'data-say': 'नया बिल|naya bill|new bill', dataset: { bill: '' }, onclick: onCreate,
   }, '+ New bill'));
   els.openBills.replaceChildren(...buttons);
   if (focus != null) (buttons.find((button) => button.dataset.bill === focus) ?? buttons.at(-1))?.focus();

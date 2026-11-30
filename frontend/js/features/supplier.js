@@ -1,5 +1,5 @@
 import { registerCard, registerPanel, registerView } from '../registry.js';
-import { formatMoney, h, icon } from '../ui.js';
+import { formatMoney, h, icon, spokenAliases } from '../ui.js';
 
 const quantities = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 9 });
 const dates = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
@@ -36,10 +36,13 @@ function fact(label, value) {
   return h('div', {}, h('dt', {}, label), h('dd', {}, value));
 }
 
-function followUpButton(ctx, supplierId) {
+function followUpButton(ctx, supplierId, supplierName) {
   return h('button', {
     type: 'button',
     class: 'btn supplier-follow-up',
+    'data-say': supplierName
+      ? spokenAliases(`${supplierName} को याद दिलाएँ`, `${supplierName} ko yaad dilayein`, `follow up with ${supplierName}`)
+      : 'सप्लायर को याद दिलाएँ|supplier ko yaad dilayein|follow up with supplier',
     disabled: supplierId == null,
     onclick: () => ctx.send(`supplier follow up ${supplierId}`, { source: 'button' }),
   }, icon('chat'), supplierId == null ? 'Follow up after saving' : 'Prepare WhatsApp draft');
@@ -105,7 +108,7 @@ function renderSaved({ issue }, ctx) {
       ),
     ),
     issueSummary(issue),
-    issue.status === 'open' ? h('footer', { class: 'supplier-actions' }, followUpButton(ctx, issue.supplier_id)) : null,
+    issue.status === 'open' ? h('footer', { class: 'supplier-actions' }, followUpButton(ctx, issue.supplier_id, issue.supplier_name)) : null,
   );
 }
 
@@ -150,11 +153,11 @@ function renderSuppliers(state, ctx) {
       [...groups].map(([id, issues]) => h('section', { class: 'supplier-group' },
         h('h2', { class: 'card-title' }, issues[0].supplier_name),
         h('ul', { class: 'supplier-issues' }, issues.map((issue) => h('li', {}, issueSummary(issue)))),
-        h('div', { class: 'supplier-actions' }, followUpButton(ctx, id)),
+        h('div', { class: 'supplier-actions' }, followUpButton(ctx, id, issues[0].supplier_name)),
       )),
     ),
     history.length ? h('details', { class: 'supplier-history' },
-      h('summary', {}, `Previous notes (${history.length})`),
+      h('summary', { 'data-say': 'पुराने सप्लायर नोट|purane supplier note|previous notes' }, `Previous notes (${history.length})`),
       h('ul', { class: 'supplier-issues' },
         history.map((issue) => h('li', {}, h('p', { class: 'card-sub' }, issue.supplier_name), issueSummary(issue))),
       ),
@@ -174,7 +177,8 @@ function renderHome(state, ctx) {
     overdue ? h('p', { class: 'supplier-home-overdue' }, `${overdue} overdue`) : null,
     open.length === 0 && (supplierState.suppliers ?? []).length === 0 && (supplierState.issues ?? []).length === 0
       ? h('p', { class: 'card-sub' }, 'Boliye: “Sharma se 12 packet aane the, 10 aaye”.') : null,
-    h('button', { type: 'button', class: 'btn', onclick: () => ctx.navigate('suppliers') }, 'View suppliers'),
+    h('button', { type: 'button', class: 'btn', 'data-say': 'सप्लायर देखें|supplier dekhein|view suppliers',
+      onclick: () => ctx.navigate('suppliers') }, 'View suppliers'),
   );
 }
 

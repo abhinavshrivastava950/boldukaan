@@ -44,18 +44,18 @@ def _spellings(word):
         yield tuple(_key(part) for part in romanize(word).split())
 
 
-def _navigation_keys(variants):
+def _variant_keys(variants):
     return {key for spelling in variants.split("|") if spelling for key in _spellings(spelling)}
 
 
 def _navigation_vocabulary(pack):
-    verbs = _navigation_keys(pack.NAVIGATION["show"] + "|" + pack.NAVIGATION["open"])
-    shared_verbs = _navigation_keys("show|open|dikhao|kholo|दिखाओ|खोलो")
+    verbs = _variant_keys(pack.NAVIGATION["show"] + "|" + pack.NAVIGATION["open"])
+    shared_verbs = _variant_keys("show|open|dikhao|kholo|दिखाओ|खोलो")
     result = defaultdict(set)
     for view, (label, _, aliases) in SCREENS.items():
         command = "dukaan online" if view == "online" else view
-        names = _navigation_keys(pack.NAVIGATION.get(view, ""))
-        shared_names = _navigation_keys(f"{view}|{label}|{aliases}")
+        names = _variant_keys(pack.NAVIGATION.get(view, ""))
+        shared_names = _variant_keys(f"{view}|{label}|{aliases}")
         for name in names:
             result[name].add(command)
         for screen_names, actions in ((names, verbs | shared_verbs), (shared_names, verbs)):
@@ -107,7 +107,19 @@ _PRODUCTS = {code: {key: name
 _ITEM_KEYS = {code: {key for variants in pack.ITEM_NAMES.values()
                      for spelling in variants.split("|") for key in _spellings(spelling)}
               for code, pack in PACKS.items()}
-_MAX_SPAN = max(map(len, (key for table in [*_VOCABULARY.values(), *_PRODUCTS.values(), *_ITEM_KEYS.values()]
+_CLOSE_WORDS = {code: {key: replacement for replacement, variants in pack.CLOSE_WORDS.items()
+                       for spelling in variants.split("|") for key in _spellings(spelling)}
+                for code, pack in PACKS.items()}
+_CLOSE_CURRENCY_KEYS = {
+    code: _variant_keys(pack.WORDS["rupaye"]) for code, pack in PACKS.items()
+}
+_CLOSE_ANCHORS = defaultdict(list)
+for _code, _words in _CLOSE_WORDS.items():
+    for _key_tuple, _meaning in _words.items():
+        if _meaning in {"subah", "doodh wale ko", "purana udhaar", "galle mein"}:
+            _CLOSE_ANCHORS[_key_tuple].append((_code, _meaning))
+_MAX_SPAN = max(map(len, (key for table in [*_VOCABULARY.values(), *_PRODUCTS.values(),
+                                          *_ITEM_KEYS.values(), *_CLOSE_WORDS.values()]
                           for key in table)))
 _MIXED_CODES = {"gu", "mwr", "sd"}
 _MIXED_HOMOGRAPHS = _SHARED_ROMAN | {"ar", "ain", "ane", "ba", "te"}
@@ -127,6 +139,50 @@ def _mixed_vocabulary():
 
 
 _MIXED_WORDS = _mixed_vocabulary()
+
+
+def close_clause_joiners(language: str | None = None) -> tuple[str, ...]:
+    """Return raw regional joiners for the clause parser to use before rewriting."""
+    hint = (language or "").replace("_", "-").split("-")[0].lower()
+    return tuple(sorted({normalize("NFC", word) for code, pack in PACKS.items() for word in pack.CLOSE_JOINERS.split("|")
+                         if hint == code or not word.isascii() or len(word) >= 4}, key=lambda s: (-len(s), s)))
+
+
+def _close_scope(text, matches, keys):
+    anchors = defaultdict(set)
+    for i in range(len(keys)):
+        for end in _spans(text, matches, i):
+            key = tuple(keys[i:end])
+            for code, meaning in _CLOSE_ANCHORS.get(key, ()):
+                anchors[code].add(meaning)
+    return anchors
+
+
+def _close_replacement(key, scope, last):
+    candidates = set()
+    for code, anchors in scope.items():
+        if "subah" in anchors and key in _CLOSE_CURRENCY_KEYS[code]:
+            candidates.add("rupaye")
+        word = _CLOSE_WORDS[code].get(key)
+        if word is None or (word == "hai" and not last):
+            continue
+        if word == "diye" and "doodh wale ko" not in anchors:
+            continue
+        if word == "ab" and "galle mein" not in anchors:
+            continue
+        candidates.add(word)
+    return candidates.pop() if len(candidates) == 1 else None
+
+
+def _close_customer(word, scope):
+    # Marathi and Gujarati attach the subject marker to a name in their
+    # native scripts. The final inherent vowel is often silent in Bengali names.
+    for suffix, code in (("ने", "mr"), ("ે", "gu")):
+        if "purana udhaar" in scope.get(code, ()) and len(word) > len(suffix) + 1 and word.endswith(suffix):
+            return romanize(word.removesuffix(suffix), devanagari=False) + " ne"
+    if "purana udhaar" in scope.get("bn", ()) and "ক" <= word[-1] <= "হ":
+        return romanize(word + "্", devanagari=False)
+    return None
 
 
 def _in_pack(code, key):
@@ -227,15 +283,16 @@ def rewrite(text: str, language: str | None = None) -> str:
     keys = [_key(match[0]) for match in matches]
     scripts = [{code for ch in match[0] if (code := script(ch)) and code != "mr"}
                for match in matches]
+    close_scope = _close_scope(text, matches, keys)
     hint = (language or "").replace("_", "-").split("-")[0].lower()
     # Closely related languages can agree on a phrase. Accept ties only where
     # every candidate gives the same result.
-    candidates = {_rewrite(text, matches, keys, scripts, code)
+    candidates = {_rewrite(text, matches, keys, scripts, code, close_scope)
                   for code in _detect(text, matches, keys, hint) if code in PACKS}
-    return candidates.pop() if len(candidates) == 1 else _rewrite(text, matches, keys, scripts, None)
+    return candidates.pop() if len(candidates) == 1 else _rewrite(text, matches, keys, scripts, None, close_scope)
 
 
-def _rewrite(text, matches, keys, scripts, code):
+def _rewrite(text, matches, keys, scripts, code, close_scope):
     out = []
     cursor = i = 0
     while i < len(matches):
@@ -248,7 +305,7 @@ def _rewrite(text, matches, keys, scripts, code):
                 continue
             span_code = next(iter(native), code)
             following = keys[end] if end < len(keys) and text[matches[end - 1].end():matches[end].start()].isspace() else ""
-            replacement = _in_pack(span_code, key)
+            replacement = _close_replacement(key, close_scope, end == len(keys)) or _in_pack(span_code, key)
             if replacement is None and not native:
                 replacement = _mixed_replacement(key, following)
             if replacement is not None:
@@ -258,6 +315,8 @@ def _rewrite(text, matches, keys, scripts, code):
                 break
         else:
             word = matches[i][0]
+            if i == 0 and (customer := _close_customer(word, close_scope)):
+                word = customer
             if (code == "kn" or "kn" in scripts[i]) and word.endswith("\u200cಗೆ"):
                 word = word.removesuffix("\u200cಗೆ") + " ko"
             out.append(romanize(word, devanagari=False))

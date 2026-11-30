@@ -11,3 +11,6 @@ data/
 # drafts that are submitted separately, not part of the app
 docs/pitch-deck.md
 submission/
+
+# team working notes, QA screenshots and scratch files
+.team/

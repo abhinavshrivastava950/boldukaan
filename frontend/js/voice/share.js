@@ -20,9 +20,9 @@ export function mountSharedCommand(root, { send, reviewUpi }) {
     const form = document.createElement('form');
     form.className = 'voice-share card';
     form.innerHTML = '<strong></strong>'
-      + '<label>Check what we received<textarea name="command" rows="4" required></textarea></label>'
+      + '<label>Check what we received<textarea name="command" rows="4" required data-say="भेजी बात बदलें|bheji baat badlein|edit shared text"></textarea></label>'
       + '<p role="status"></p><div><button class="btn btn--primary" type="submit"></button> '
-      + '<button class="btn" type="button">Cancel</button></div>';
+      + '<button class="btn" type="button" data-say="शेयर रद्द करें|share radd karein|cancel share|cancel">Cancel</button></div>';
     const title = form.querySelector('strong');
     const field = form.elements.namedItem('command');
     const status = form.querySelector('[role="status"]');
@@ -37,6 +37,8 @@ export function mountSharedCommand(root, { send, reviewUpi }) {
       const limit = upi ? MAX_UPI_TEXT : MAX_COMMAND;
       title.textContent = upi ? 'UPI messages' : 'Shared command';
       submit.textContent = upi ? 'Review UPI payments' : 'Run command';
+      submit.dataset.say = upi ? 'यूपीआई पेमेंट देखें|UPI payment dekhein|review UPI payments'
+        : 'भेजी बात चलाएँ|bheji baat chalayein|run shared command|run command';
       status.textContent = value.length > limit
         ? (upi ? 'Share up to 32,000 characters of UPI messages at a time.' : 'Shorten this to 500 characters before running it.')
         : value ? '' : 'Type or paste text to continue.';

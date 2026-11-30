@@ -401,7 +401,7 @@ class Shop:
         return core
 
     def _parse_chain(self, text: str, matcher: Matcher, language: str | None) -> Parse | None:
-        parts = split_clauses(text)
+        parts = split_clauses(text, language)
         if len(parts) < 2:
             return None
         first = self.parse_command(parts[0], matcher, language)

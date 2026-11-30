@@ -18,6 +18,18 @@ for decade, (stem, roman) in enumerate(zip(_TENS, _ROMAN_TENS), 2):
         NUMBERS[stem + ending] = str(decade * 10 + one)
         NUMBERS[roman + spoken if one in {3, 4} else roman[:-1] + spoken] = str(decade * 10 + one)
 
+CLOSE_WORDS = {
+    "subah": "ಬೆಳಿಗ್ಗೆ|beligge",
+    "doodh wale ko": "ಹಾಲಿನವನಿಗೆ|haalinavanige|haalina vanige",
+    "purana udhaar": "ಹಳೆಯ ಬಾಕಿಗೆ|haleya baakige",
+    "cash": "ನಗದಾಗಿ|nagadagi",
+    "diye": "ಕೊಟ್ಟೆ|kotte",
+    "ab": "ಈಗ|eega|iga",
+    "galle mein": "ಗಲ್ಲಾದಲ್ಲಿ|gallaadalli|galladalli",
+    "hai": "ಇತ್ತು|ittu|ಇದೆ|ide",
+}
+CLOSE_JOINERS = "ಮತ್ತು|mattu|ಮತ್ತೆ|matte"
+
 WORDS = {
     "please": "ದಯವಿಟ್ಟು|dayavittu|dayavitu|ಬೇಕು|beku|ಬೇಕಿದೆ|bekide|ತೆಗೆದುಕೊಳ್ಳಿ|tegedukolli|ಕೊಡಿರಿ|kodiri|ನೀಡಿ|needi",
     "daam": "ಬೆಲೆ|bele|ಬೆಲೆ ಎಷ್ಟು|bele eshtu",

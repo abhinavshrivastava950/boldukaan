@@ -1,7 +1,28 @@
 import { listPanels, listViews } from './registry.js';
-import { $, desktop, h, icon } from './ui.js';
+import { $, desktop, h, icon, spokenAliases } from './ui.js';
 
 const PHONE_TABS = new Set(['counter', 'khata', 'stock', 'galla']);
+
+const EXAMPLE_EN = {
+  'Ramesh ko 200 udhaar likho': 'add 200 credit for Ramesh',
+  'Sita ne 150 diye': 'record 150 from Sita',
+  'aaj galle mein 4200 hai': 'count 4200 cash today',
+  '2 kilo aloo lijiye': 'add two kilos of potatoes',
+  'kiska kitna baaki hai': 'show unpaid balances',
+  'aata kitna bacha hai': 'how much flour is left',
+  'aloo 30 rupaye kilo': 'set potatoes to 30 rupees a kilo',
+  'customers ke liye kya mangwana hai': 'show the customer buy list',
+  'Sita ko bread aate hi batana': 'tell Sita when bread arrives',
+  'Sharma se kya lena baaki hai': 'show what Sharma still owes',
+  'din ka hisaab': 'show the day summary',
+  'galle mein 500 se shuru': 'start with 500 in the drawer',
+  'UPI inbox': 'open UPI inbox',
+  'dukaan ka link do': 'get the shop link',
+  'ek Maggi': 'add one Maggi',
+  'aaj ki bikri kitni hui': 'show today’s sales',
+  'purani khata daalni hai': 'import old khata',
+  'kya kya bol sakte hain': 'show voice help',
+};
 
 const SCREEN_HELP = {
   counter: {
@@ -148,6 +169,7 @@ export function createScreen(ctx, renderSettings) {
     examples.replaceChildren(...phrases.map((phrase) => h('li', {},
       h('button', {
         type: 'button', class: 'chip', lang: 'hi-Latn',
+        'data-say': spokenAliases(phrase, EXAMPLE_EN[phrase]),
         onclick: () => ctx.send(phrase, { source: 'chip' }),
       }, phrase),
     )));
@@ -221,10 +243,11 @@ export function createScreen(ctx, renderSettings) {
 function drawNav(nav, views, state, ctx, active) {
   const buttons = new Map([...nav.querySelectorAll('button[data-view]')].map((button) => [button.dataset.view, button]));
   for (const [index, view] of views.entries()) {
-    const { id, label } = view;
+    const { id, label, labelHi } = view;
     const button = buttons.get(id) ?? h('button', {
       class: 'view-tab', type: 'button', dataset: { view: id }, onclick: () => ctx.navigate(id),
     });
+    button.dataset.say = spokenAliases(labelHi, label, `${label} kholo`, `open ${label}`);
     if (button !== nav.children[index]) nav.insertBefore(button, nav.children[index] ?? null);
     buttons.delete(id);
     if (id === active) button.setAttribute('aria-current', 'page');
