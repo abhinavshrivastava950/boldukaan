@@ -403,6 +403,7 @@ def keys(text):
 
 SACK_KEYS = keys("bori boriyaan boriyan sack sacks बोरी बोरियाँ")
 ARRIVAL_KEYS = keys("aaya aaye aayi aain aae ayi arrived received आया आए आये आई आईं")
+RECEIVE_PREFIX_KEYS = keys("receive received got risiv रिसीव")
 ADD_KEYS = keys("add jod jodo jodiye dalo daalo ऐड जोड़ जोड़ो जोड़िए डालो")
 DAL_KEY = pkey("dal")
 ASR_ADD_KEYS = keys("at ad एट ऐट एड")
@@ -417,6 +418,7 @@ SET_KEYS = keys("kar rakho rakh set karo कर रखो रख करो")
 CURRENCY_KEYS = keys("rupaye rupees rupay rs inr रुपए रुपये")
 BILL_KEYS = keys("bill बिल")
 FILLER_KEYS = keys("aaj today abhi kal gaye gaya gayi hua hui please आज अभी कल गए गया गयी हुआ हुई")
+RECEIVE_FILLER_KEYS = FILLER_KEYS | keys("we i have ve टुडे वे")
 LINKER_KEYS = keys("ka ke ki ko का के की को")
 LIMIT_KEYS = keys("limit reorder लिमिट")
 STOCK_KEYS = keys("stock stok inventory स्टॉक इन्वेंटरी")
@@ -566,6 +568,9 @@ class StockFeature(Feature):
         heard_add = heard_stock_add(u.tokens)
         stock_add = words & ADD_KEYS or ends_with_dal_do(u.tokens)
         explicit_receive = bool(words & STOCK_KEYS and (stock_add or heard_add) and not words & RETURN_KEYS)
+        receive_prefix = next((i for i, token in enumerate(u.words) if token.key in RECEIVE_PREFIX_KEYS), None)
+        prefix_receipt = (receive_prefix is not None
+                          and all(t.key in RECEIVE_FILLER_KEYS for t in u.words[:receive_prefix]))
         phrase_key = tuple(t.key for t in u.words)
         reorder_list = phrase_key in (name_key("restock list"), name_key("reorder list"))
         if reorder_list or (words & keys("mangwana mangana order मँगवाना मंगवाना") and words & keys("kya what क्या")):
@@ -623,6 +628,11 @@ class StockFeature(Feature):
             if not matching_products(u.m.products.values(), item):
                 return None
             op, data = "count", {"item": item, "qty": 0, "unit": None}
+        elif prefix_receipt and not u.tags & {"DIGITAL", "PAYMODE", "MONEY", "KHATA", "UDHAAR", "KITNA"}:
+            if not u.core.customer:
+                receipt = split_item(u.words[receive_prefix + 1:], RECEIVE_FILLER_KEYS)
+                if receipt["qty"] is not None and matching_products(u.m.products.values(), receipt["item"]):
+                    op, data = ("unchanged", {}) if "DENY" in u.tags else ("receive", receipt)
         elif words & ARRIVAL_KEYS:
             if (keys("aane the") <= words or words & (RETURN_KEYS | keys("free bonus lekin magar फ्री लेकिन मगर"))
                     or u.tags & {"KITNA", "DIGITAL", "PAYMODE", "UDHAAR", "KHATA"}):

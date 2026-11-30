@@ -21,7 +21,7 @@ from datetime import timedelta
 from typing import Literal
 from uuid import uuid4
 
-from . import ai, counter_batch, features, seed
+from . import ai, counter_batch, features, rules, seed
 from .db import Database, iso, now, parse_iso
 from .fmt import (UNIT_SAY, days_ago_say, days_ago_text, join_en, join_hi, line_amount, money, money_say,
                   qty_label, qty_say, to_paise)
@@ -546,6 +546,14 @@ class Shop:
                     return claim
             elif claim.extra.get("strong") is True or core.intent in {"unknown", "show_unknown"}:
                 return claim
+        if core.intent in {"unknown", "show_unknown"} or (
+            core.intent == "add_items" and "KITNA" in core.tags
+            and all(item.value is None for item in core.items)
+        ) or (
+            core.intent == "checkout_udhaar" and core.tags == {"KHATA"}
+            and not (core.customer or core.new_name or core.items or core.amount is not None)
+        ):
+            return rules.infer(core, words)
         return core
 
     def _parse_chain(self, text: str, matcher: Matcher, language: str | None) -> Parse | None:
@@ -605,7 +613,8 @@ class Shop:
                 if batch_pending:
                     p.extra["batch_language"] = language
                 used_ai = False
-                if (p.intent == "unknown" and (pending or {}).get("kind") != "price" and not batch_pending
+                if (p.intent == "unknown" and not p.extra.get("clarify_money")
+                        and (pending or {}).get("kind") != "price" and not batch_pending
                         and self.khata_unlocked and ai.enabled()):
                     rewritten = ai.rewrite(clean, self.products(), self.customers())
                     if rewritten:
@@ -1459,8 +1468,25 @@ class Shop:
         return sum(line["line_paise"] for line in self.bill_lines())
 
     def _do_add_items(self, p: Parse) -> Reply:
-        warning = self._check_items(p.items, {"type": "add_checked", "items": [asdict(item) for item in p.items]})
-        return warning or self._add_to_bill(p.items)
+        action = {"type": "add_checked", "items": [asdict(item) for item in p.items]}
+        if warning := self._check_items(p.items, action):
+            return warning
+        if p.extra.get("review_items"):
+            labels = []
+            for item in p.items:
+                product = self.product(item.product_id)
+                if item.unit == "rs":
+                    amount = _positive_paise(item.value)
+                    if amount is None:
+                        return Reply("Sahi rakam boliye.", "सही रकम बोलिए।", "warn", status="failed")
+                    labels.append((f"{money(amount)} ka {product['name']}",
+                                   f"{money_say(amount)} का {product['name_hi']}"))
+                else:
+                    labels.append(_item_quantity_labels(product, self._qty_for(item, product), measured=True))
+            text, say = zip(*labels)
+            return self.confirm(dict(action, open_bill_id=self._bill()["id"]), f"{join_en(text)} bill mein jodun?",
+                                f"{join_hi(say)} बिल में जोड़ूँ?")
+        return self._add_to_bill(p.items)
 
     def _check_items(self, items: list[ItemReq], action: dict) -> Reply | None:
         quantities: dict[int, float] = {}
@@ -2312,13 +2338,20 @@ class Shop:
         heard = (p.transcript or p.heard)[:160]
         if not heard:
             return self._do_empty(p)
-        choices = self._fallback_choices(p)
+        amount = _positive_paise(p.amount)
+        clarify_money = self.khata_unlocked and p.extra.get("clarify_money") and amount is not None
+        choices = ["credit", "payment"] if clarify_money else self._fallback_choices(p)
         options = [{"label": FALLBACK_OPTIONS[key][0], "send": FALLBACK_OPTIONS[key][1]} for key in choices]
         questions = {"items": "Saamaan bill mein jodun", "credit": "udhaar likhun",
                      "payment": "paise jama karun", "balance": "hisaab dikhaun"}
         prompt = f"'{heard}' samajh nahi aaya. {' ya '.join(questions[key] for key in choices)}?"
         say = f"समझ नहीं आया। {' या '.join(FALLBACK_OPTIONS[key][2] for key in choices)}?"
-        self._set_pending({"kind": "fallback", "choices": choices, "prompt": prompt, "options": options,
+        if clarify_money:
+            name = self.customer(p.customer.ids[0]) if len(p.customer.ids) == 1 else None
+            prompt = f"{name['name'] if name else p.customer.name} ke {money(amount)}: udhaar likhun ya jama?"
+            say = f"{name['name_hi'] if name else p.customer.name_raw} के {money_say(amount)}: उधार लिखूँ या जमा करूँ?"
+        self._set_pending({"kind": "fallback", "choices": choices, "prompt": prompt, "say": say,
+                           "heard": heard, "options": options,
                            "customer": asdict(p.customer) if self.khata_unlocked and p.customer else None,
                            "new_name": asdict(p.new_name) if self.khata_unlocked and p.new_name else None,
                            "amount": p.amount if self.khata_unlocked and _positive_paise(p.amount) else None,
@@ -2346,7 +2379,8 @@ class Shop:
             return Reply("Kaunsa saamaan aur kitna?", "कौन सा सामान और कितना?", "ask", status="asked")
         customer = CustomerRef(**pending["customer"]) if pending.get("customer") else None
         new_name = CustomerRef(**pending["new_name"]) if pending.get("new_name") else None
-        p = Parse("unknown", 1, "", customer=customer, new_name=new_name, amount=pending.get("amount"))
+        intent = "credit_amount" if choice == "credit" else "record_payment"
+        p = Parse(intent, 1, pending.get("heard", ""), customer=customer, new_name=new_name, amount=pending.get("amount"))
         if choice == "balance":
             return self._do_balance_query(p)
         if p.amount is None or _positive_paise(p.amount) is None:
@@ -2355,6 +2389,8 @@ class Shop:
             self._set_pending({"kind": "fallback_amount", "choice": choice, "customer": pending.get("customer"),
                                "new_name": pending.get("new_name"), "prompt": text, "options": []})
             return Reply(text, say, "ask", status="asked")
+        if review := self._review_merged_amount(p):
+            return review
         return self._do_credit_amount(p) if choice == "credit" else self._do_record_payment(p)
 
 
