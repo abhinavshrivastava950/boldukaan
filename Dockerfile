@@ -10,6 +10,8 @@ COPY backend/requirements.txt backend/requirements.txt
 RUN pip install --no-cache-dir -r backend/requirements.txt
 
 COPY backend/app backend/app
+COPY backend/tests/phrases.tsv backend/tests/phrases.tsv
+COPY backend/evals/phrases_devanagari.tsv backend/evals/phrases_devanagari.tsv
 COPY frontend frontend
 
 RUN useradd --create-home shop && mkdir -p /data && chown shop /data
