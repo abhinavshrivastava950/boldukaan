@@ -510,6 +510,8 @@ class Shop:
             view = p.intent.removeprefix("nav.")
             label, spoken, _ = SCREENS[view]
             return Reply(f"{label} khol diya.", f"{spoken} खोल दिया।", navigate=view)
+        if p.intent == "briefing.morning":
+            return features.get("briefing").handle(self.ctx, p)
         pending = self._pending()
         if p.intent == "counter_batch":
             return counter_batch.review(self, p.extra)
