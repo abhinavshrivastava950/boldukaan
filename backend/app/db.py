@@ -125,6 +125,30 @@ CREATE TABLE IF NOT EXISTS ledger (
     FOREIGN KEY (shop_id, bill_id) REFERENCES bills(shop_id, id),
     FOREIGN KEY (shop_id, reverses_id) REFERENCES ledger(shop_id, id)
 );
+CREATE TABLE IF NOT EXISTS counter_returns (
+    id INTEGER PRIMARY KEY,
+    shop_id INTEGER NOT NULL REFERENCES shops(id),
+    source_bill_id INTEGER,
+    source_item_id INTEGER REFERENCES bill_items(id),
+    product_id INTEGER NOT NULL,
+    qty REAL NOT NULL CHECK (qty > 0),
+    amount_paise INTEGER NOT NULL CHECK (amount_paise >= 0),
+    mode TEXT NOT NULL CHECK (mode IN ('cash', 'udhaar', 'stock')),
+    exchange_bill_id INTEGER,
+    ledger_id INTEGER,
+    created_at TEXT NOT NULL,
+    reverses_id INTEGER,
+    UNIQUE (shop_id, id),
+    UNIQUE (shop_id, reverses_id),
+    FOREIGN KEY (shop_id, source_bill_id) REFERENCES bills(shop_id, id),
+    FOREIGN KEY (shop_id, exchange_bill_id) REFERENCES bills(shop_id, id),
+    FOREIGN KEY (shop_id, product_id) REFERENCES products(shop_id, id),
+    FOREIGN KEY (shop_id, ledger_id) REFERENCES ledger(shop_id, id),
+    FOREIGN KEY (shop_id, reverses_id) REFERENCES counter_returns(shop_id, id)
+);
+CREATE INDEX IF NOT EXISTS counter_returns_source ON counter_returns(shop_id, source_item_id);
+CREATE INDEX IF NOT EXISTS counter_returns_time ON counter_returns(shop_id, created_at);
+
 CREATE TABLE IF NOT EXISTS stock_movements (
     id INTEGER PRIMARY KEY,
     shop_id INTEGER NOT NULL REFERENCES shops(id),

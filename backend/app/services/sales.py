@@ -67,6 +67,11 @@ def void(ctx: Ctx, bill_id: int) -> list[dict]:
     args = (ctx.shop_id, bill_id)
     if not ctx.db.one("SELECT id FROM bills WHERE shop_id = ? AND id = ? AND status = 'closed'", args):
         return []
+    if ctx.db.one("""SELECT 1 FROM counter_returns r
+        WHERE r.shop_id = ? AND r.source_bill_id = ? AND r.reverses_id IS NULL AND NOT EXISTS (
+            SELECT 1 FROM counter_returns x WHERE x.shop_id = r.shop_id AND x.reverses_id = r.id
+        )""", args):
+        raise InvalidRecord("reverse the return before voiding its original purchase")
     ledger_ids = []
     for row in ctx.db.q("SELECT id FROM ledger WHERE shop_id = ? AND bill_id = ? AND type = 'credit'", args):
         reversal_id = credit.reverse(ctx, row["id"], "Galti sudhaari: bill radd")
@@ -120,6 +125,33 @@ def _payment_entries(db: Database, shop_id: int, start: datetime, end: datetime,
         f" WHERE b.shop_id = ? AND b.created_at BETWEEN ? AND ? AND {bill_filter}"
         f"{mode_filter} ORDER BY b.created_at, b.id, p.mode", args,
     )
+    payments = [dict(row) for row in rows]
+    refunds = _refund_entries(db, shop_id, iso(start), stop, pay_mode=pay_mode,
+                              inclusive=True, as_of_cutoff=as_of_cutoff)
+    return sorted([*payments, *refunds], key=lambda row: (row["created_at"], row["bill_id"], row["mode"]))
+
+
+def _refund_entries(db: Database, shop_id: int, start: str | None, stop: str | None, *,
+                    pay_mode: str | None = None, inclusive: bool = False, as_of_cutoff: bool = False) -> list[dict]:
+    filters = ["r.shop_id = ?", "r.reverses_id IS NULL", "r.mode IN ('cash', 'udhaar')"]
+    args = [shop_id]
+    if start is not None:
+        filters.append("r.created_at >= ?")
+        args.append(start)
+    if stop is not None:
+        filters.append("r.created_at <= ?" if inclusive else "r.created_at < ?")
+        args.append(stop)
+    if pay_mode is not None:
+        filters.append("r.mode = ?")
+        args.append(pay_mode)
+    reversal_cutoff = " AND x.created_at <= ?" if as_of_cutoff else ""
+    if as_of_cutoff:
+        args.append(stop)
+    rows = db.q(f"""SELECT r.id, r.id AS return_id, r.source_bill_id AS bill_id, r.mode,
+        -r.amount_paise AS amount_paise, r.created_at, NULL AS ref
+        FROM counter_returns r WHERE {' AND '.join(filters)} AND NOT EXISTS (
+            SELECT 1 FROM counter_returns x WHERE x.shop_id = r.shop_id AND x.reverses_id = r.id{reversal_cutoff}
+        )""", tuple(args))
     return [dict(row) for row in rows]
 
 
@@ -129,7 +161,8 @@ def payments_by_mode(db: Database, shop_id: int, start: datetime, end: datetime)
     entries = []
     for row in _payment_entries(db, shop_id, start, end, as_of_cutoff=False):
         totals[f"{row['mode']}_paise"] += row["amount_paise"]
-        entries.append({key: row[key] for key in ("bill_id", "mode", "amount_paise", "created_at")})
+        entries.append({key: row[key] for key in ("bill_id", "mode", "amount_paise", "created_at", "return_id")
+                        if key in row})
     return {**totals, "entries": entries}
 
 
@@ -145,7 +178,12 @@ def summary(ctx: Ctx, start: str | None = None, stop: str | None = None) -> dict
         f" WHERE {closed} GROUP BY p.mode", args,
     ):
         payments[row["mode"]] = row["amount"]
-    return dict(totals, payments_paise=payments)
+    total = totals["sales_total_paise"]
+    for refund in _refund_entries(ctx.db, ctx.shop_id, start, stop):
+        amount = refund["amount_paise"]
+        payments[refund["mode"]] += amount
+        total += amount
+    return dict(totals, sales_total_paise=total, payments_paise=payments)
 
 
 def daily(ctx: Ctx, days: int) -> list[dict]:
@@ -169,6 +207,12 @@ def daily(ctx: Ctx, days: int) -> list[dict]:
         FROM totals LEFT JOIN payments USING (date) GROUP BY date
         """, (ctx.shop_id, iso(start), iso(end)))
     by_day = {row["date"]: dict(row) for row in rows}
+    for refund in _refund_entries(ctx.db, ctx.shop_id, iso(start), iso(end)):
+        date = refund["created_at"][:10]
+        day = by_day.setdefault(date, {"date": date, "total_paise": 0, "bills": 0,
+                                       "cash_paise": 0, "upi_paise": 0, "udhaar_paise": 0})
+        day["total_paise"] += refund["amount_paise"]
+        day[f"{refund['mode']}_paise"] += refund["amount_paise"]
     result = []
     for offset in range(days):
         date = (start + timedelta(days=offset)).date().isoformat()

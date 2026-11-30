@@ -115,3 +115,16 @@ def test_unknown_first_customer_can_open_a_khata_during_payment_review(account):
     assert shop.balance(fatima["id"]) == -15000
     assert shop.handle("galat ho gaya")["status"] == "done"
     assert shop.balance(fatima["id"]) == 0
+
+
+def test_upi_old_udhaar_review_checks_recent_ledger_payments(account):
+    shop, cid = account
+    shop.handle("You received ₹150 from Ramesh Kumar. UPI Ref: DEMO7890")
+    row = shop.db.one("SELECT id FROM upi_inbox WHERE shop_id = ?", (shop.shop_id,))
+    credit.record(shop.ctx, cid, "payment", 15000, "Earlier cash collection")
+    asked = shop.handle(f"UPI classify {row['id']} old_udhaar")
+    assert "Kiska khata" in asked["reply"]["text"]
+    review = shop.handle("Ramesh Kumar")
+    assert "Phir se likhun?" in review["reply"]["text"]
+    assert shop.handle("likh do")["status"] == "asked"
+    assert shop.balance(cid) == -15000

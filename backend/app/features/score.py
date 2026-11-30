@@ -164,7 +164,8 @@ def _activity_history(ctx: Ctx) -> Iterable[ScoreEvent]:
     for row in ctx.db.q(
         "SELECT l.id, l.customer_id, l.pay_mode, COALESCE(s.created_at, l.created_at) AS created_at"
         " FROM ledger l LEFT JOIN score_events s ON s.shop_id = l.shop_id AND s.event_key = 'ledger:' || l.id"
-        " WHERE l.shop_id = ? AND l.type = 'payment' AND l.reversed = 0 ORDER BY l.id", args,
+        " WHERE l.shop_id = ? AND l.type = 'payment' AND l.reversed = 0"
+        " AND COALESCE(l.pay_mode, 'cash') != 'udhaar' ORDER BY l.id", args,
     ):
         kind = "upi_repayment" if row["pay_mode"] == "upi" else "repayment"
         yield ScoreEvent(f"ledger:{row['id']}", datetime.fromisoformat(row["created_at"]), kind, row["customer_id"])

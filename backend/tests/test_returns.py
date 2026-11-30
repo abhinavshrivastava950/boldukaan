@@ -1,0 +1,158 @@
+from datetime import datetime, timedelta
+
+import pytest
+
+from app import features
+from app.db import Database, IST
+from app.engine import Shop
+from app.services import credit, inventory, sales, shops
+
+
+NOW = datetime(2026, 11, 30, 18, tzinfo=IST)
+
+
+@pytest.fixture
+def counter(monkeypatch):
+    monkeypatch.setattr(features, "now", lambda: NOW)
+    db = Database(":memory:")
+    shop = Shop(db, shops.create(db, "Return shop", "Owner"))
+    customer = credit.add_customer(shop.ctx, "Vijay Sharma", "विजय शर्मा")
+    products = {
+        name: inventory.add_product(shop.ctx, name=name, name_hi=name, unit=unit, price_paise=price,
+                                    opening_stock=10, aliases=aliases)
+        for name, unit, price, aliases in [
+            ("Surf", "packet", 6500, []), ("Ariel", "packet", 8000, []),
+            ("Wheat", "kg", 4000, ["gehu", "gehun", "गेहूँ"]), ("Maggi", "packet", 1400, ["मैगी"]),
+            ("Aloo", "kg", 3000, ["आलू", "bataakaa"]),
+        ]
+    }
+    yield shop, customer, products
+    db.conn.close()
+
+
+def purchase(shop, pid, qty, mode, customer=None):
+    product = shop.product(pid)
+    lines = [(product, qty)]
+    return sales.close(shop.ctx, lines, customer, [{"mode": mode, "amount_paise": sales.total_for(lines)}],
+                       at=NOW - timedelta(days=1))
+
+
+def shelf(shop, products, *names):
+    return [shop.product(products[name])["stock"] for name in names]
+
+
+@pytest.mark.parametrize("phrase", [
+    "voh Sharma ne wapas kar diya, uske badle gehu le gaya",
+    "शर्मा ने वह वापस कर दिया उसके बदले गेहूं ले गया",
+    "Sharma Ne vah Wapas kar diya Uske Badle gehun Le Gaya",
+])
+def test_named_exchange_asks_quantity_then_posts_the_difference_and_one_undo(counter, phrase):
+    shop, customer, products = counter
+    original = purchase(shop, products["Surf"], 1, "udhaar", customer)
+    question = shop.handle(phrase)
+    assert question["intent"] == "returns.exchange" and question["status"] == "asked"
+    assert "Kitna Wheat liya?" in question["reply"]["text"]
+    quote = shop.handle("do kilo")
+    assert quote["card"]["bill_id"] == original
+    assert quote["card"]["difference_paise"] == 1500
+    assert "Vijay Sharma ke khaate mein ₹15 aur likhun?" in quote["reply"]["text"]
+    assert shop.balance(customer) == 6500
+    assert shelf(shop, products, "Surf", "Wheat") == [9, 10]
+    saved = shop.handle("haan", request_id="return-exchange")
+    assert saved["card"]["type"] == "returns.saved"
+    assert saved["card"]["exchange_bill_id"] is not None
+    assert shop.handle("haan", request_id="return-exchange") == saved
+    assert shop.balance(customer) == 8000
+    assert shelf(shop, products, "Surf", "Wheat") == [10, 8]
+    assert shop.today()["collected_paise"] == 0
+    assert sales.summary(shop.ctx)["sales_total_paise"] == 8000
+    assert len(shop.db.get_kv("undo", [], shop_id=shop.shop_id)) == 1
+    assert shop.handle("galat ho gaya")["status"] == "done"
+    assert shop.balance(customer) == 6500
+    assert shelf(shop, products, "Surf", "Wheat") == [9, 10]
+    assert sales.summary(shop.ctx)["sales_total_paise"] == 6500
+
+
+def test_two_maggi_return_uses_original_cash_price_and_restores_stock(counter):
+    shop, _, products = counter
+    original = purchase(shop, products["Maggi"], 3, "cash")
+    inventory.record_price(shop.ctx, products["Maggi"], 2000, previous_paise=1400)
+    review = shop.handle("2 Maggi wapas aayi")
+    assert review["card"]["bill_id"] == original
+    assert review["card"]["returned_paise"] == 2800
+    assert "cash ₹28 wapas doon?" in review["reply"]["text"]
+    assert shop.handle("haan")["status"] == "done"
+    assert shelf(shop, products, "Maggi") == [9]
+    assert sales.summary(shop.ctx)["payments_paise"]["cash"] == 1400
+    assert sales.payment_entries(shop.db, shop.shop_id, NOW - timedelta(hours=1), NOW)[0]["amount_paise"] == -2800
+    assert shop.handle("2 Maggi wapas aayi")["status"] == "failed"
+
+
+def test_explicit_exchange_offers_review_after_replacement_quantity(counter):
+    shop, _, products = counter
+    purchase(shop, products["Surf"], 1, "cash")
+    assert "Kitna Ariel" in shop.handle("Surf wapas karke Ariel le gaya")["reply"]["text"]
+    quote = shop.handle("ek packet")
+    assert quote["card"]["mode"] == "cash" and quote["card"]["difference_paise"] == 1500
+    assert shop.handle("nahi")["status"] == "done"
+    assert shelf(shop, products, "Surf", "Ariel") == [9, 10]
+
+
+@pytest.mark.parametrize("phrase", ["2 Maggi wapas aayi", "दो मैगी वापस आई"])
+def test_no_purchase_allows_stock_only_after_confirmation(counter, phrase):
+    shop, _, products = counter
+    quote = shop.handle(phrase)
+    assert quote["card"]["mode"] == "stock"
+    assert shelf(shop, products, "Maggi") == [10]
+    assert shop.handle("haan")["status"] == "done"
+    assert shelf(shop, products, "Maggi") == [12]
+    assert sales.summary(shop.ctx)["sales_total_paise"] == 0
+    assert shop.handle("galat ho gaya")["status"] == "done"
+    assert shelf(shop, products, "Maggi") == [10]
+
+
+def test_return_checks_the_original_line_and_exchange_price_again_before_posting(counter):
+    shop, customer, products = counter
+    purchase(shop, products["Surf"], 1, "udhaar", customer)
+    quote = shop.handle("Surf wapas karke ek packet Ariel le gaya")
+    assert quote["card"]["type"] == "returns.review"
+    inventory.record_price(shop.ctx, products["Ariel"], 9000, previous_paise=8000)
+    failed = shop.handle("haan")
+    assert failed["status"] == "failed" and failed["events"] == []
+    assert shop.balance(customer) == 6500
+    assert shelf(shop, products, "Surf", "Ariel") == [9, 10]
+    assert not shop.db.q("SELECT * FROM counter_returns WHERE shop_id = ?", (shop.shop_id,))
+
+
+def test_return_of_a_partially_used_bill_line_asks_for_the_return_quantity(counter):
+    shop, _, products = counter
+    purchase(shop, products["Surf"], 3, "cash")
+    assert "Kitna Surf wapas aaya?" in shop.handle("Surf wapas karke ek packet Ariel le gaya")["reply"]["text"]
+    quote = shop.handle("ek packet")
+    assert quote["card"]["returned"]["qty"] == 1
+    assert quote["card"]["difference_paise"] == 1500
+    assert shop.handle("haan")["status"] == "done"
+    assert shelf(shop, products, "Surf", "Ariel") == [8, 9]
+
+
+def test_two_candidate_bills_are_read_back_as_a_choice(counter):
+    shop, _, products = counter
+    purchase(shop, products["Maggi"], 2, "cash")
+    latest = purchase(shop, products["Maggi"], 3, "cash")
+    choices = shop.handle("2 Maggi wapas aayi")
+    assert choices["status"] == "asked" and choices["card"] is None
+    assert "Kaunse bill" in choices["reply"]["text"]
+    assert shelf(shop, products, "Maggi") == [5]
+    quote = shop.handle("pehla wala")
+    assert quote["card"]["bill_id"] == latest
+    assert shelf(shop, products, "Maggi") == [5]
+
+
+def test_item_before_english_return_verb_keeps_quantity_after_it(counter):
+    shop, _, products = counter
+    purchase(shop, products["Aloo"], 2, "cash")
+    preview = shop.handle("aloo return 1 kilo")
+    assert preview["intent"] == "returns.return"
+    assert preview["card"]["returned"]["qty"] == 1
+    assert preview["card"]["returned_paise"] == 3000
+    assert not shop.open_bill_state()[0]["items"]

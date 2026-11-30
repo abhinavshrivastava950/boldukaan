@@ -11,8 +11,8 @@ clip	locale	transcript	wake_prefix	command	intent	customer	rupees	known_gap
 05_wake_hi_hisaab.wav	en-IN	he bol dukaan Aaj Din Ka hisab Kitna hua	he bol dukaan	Aaj Din Ka hisab Kitna hua	insights.day			-
 06_wake_mix_stock.wav	hi-IN	ही बोल दुकान स्टॉक में 10 किलो चावल ऐड करो	ही बोल दुकान	स्टॉक में 10 किलो चावल ऐड करो	stock.receive			-
 06_wake_mix_stock.wav	en-IN	he bol dukan stock Mein 10 kilo chawal add karo	he bol dukan	stock Mein 10 kilo chawal add karo	stock.receive			-
-07_wake_mix_return.wav	hi-IN	के बोल दुकान शर्मा ने वह वापस कर दिया उसके बदले गेहूं ले गया	के बोल दुकान	शर्मा ने वह वापस कर दिया उसके बदले गेहूं ले गया	returns.exchange			Exchange unsupported at capture baseline
-07_wake_mix_return.wav	en-IN	ke bol dukaan Sharma Ne vah Wapas kar diya Uske Badle gehun Le Gaya	ke bol dukaan	Sharma Ne vah Wapas kar diya Uske Badle gehun Le Gaya	returns.exchange			Exchange unsupported at capture baseline
+07_wake_mix_return.wav	hi-IN	के बोल दुकान शर्मा ने वह वापस कर दिया उसके बदले गेहूं ले गया	के बोल दुकान	शर्मा ने वह वापस कर दिया उसके बदले गेहूं ले गया	returns.exchange			-
+07_wake_mix_return.wav	en-IN	ke bol dukaan Sharma Ne vah Wapas kar diya Uske Badle gehun Le Gaya	ke bol dukaan	Sharma Ne vah Wapas kar diya Uske Badle gehun Le Gaya	returns.exchange			-
 08_wake_hi_close.wav	hi-IN	ही बोल दुकान सुबह 5:07 है दूध वाले को 260 दिए रमेश ने 150 पुराना उधर कैश दिया और अब गले में 4200 है	ही बोल दुकान	सुबह 5:07 है दूध वाले को 260 दिए रमेश ने 150 पुराना उधर कैश दिया और अब गले में 4200 है	counter_batch			Opening 500 captured as 5:07 and clause boundaries absent
 08_wake_hi_close.wav	en-IN	he bol dukaan Subah 5:07 Hai dudh Wale Ko 260 Diye Ramesh Ne 150 purana Udhar cash Diya aur ab Gale Mein 4200 Hai	he bol dukaan	Subah 5:07 Hai dudh Wale Ko 260 Diye Ramesh Ne 150 purana Udhar cash Diya aur ab Gale Mein 4200 Hai	counter_batch			Opening 500 captured as 5:07 and clause boundaries absent
 09_wake_en_stock.wav	en-IN	hey bol dukaan at 10 kg rice in the stock	hey bol dukaan	at 10 kg rice in the stock	stock.receive			Add verb captured as at; Hindi tail also phonetic English

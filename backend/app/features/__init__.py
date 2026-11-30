@@ -107,6 +107,7 @@ BUILTIN: tuple[str, ...] = (
     "score",
     "stock",
     "requests",
+    "returns",
     "galla",
     "expenses",
     "insights",
