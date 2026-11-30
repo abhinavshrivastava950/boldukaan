@@ -102,17 +102,17 @@ def record(ctx: Ctx, customer_id: int, kind: str, amount_paise: int, note: str, 
     customer(ctx, customer_id)
     if type(amount_paise) is not int or not 0 < amount_paise <= 2**63 - 1:
         raise InvalidRecord("amount must be positive integer paise")
-    if kind == "credit" and pay_mode not in {None, "udhaar"}:
-        raise InvalidRecord("credit uses udhaar")
+    if kind in {"credit", "opening"} and pay_mode not in {None, "udhaar"}:
+        raise InvalidRecord("credit and opening balances use udhaar")
     if kind == "payment" and pay_mode not in {None, "cash", "upi"} and not (non_cash_adjustment and pay_mode == "udhaar"):
         raise InvalidRecord("payment uses cash or UPI")
-    if kind not in {"credit", "payment", "reversal"}:
+    if kind not in {"credit", "opening", "payment", "reversal"}:
         raise InvalidRecord("unknown ledger entry type")
     if ref is not None and not isinstance(ref, str):
         raise InvalidRecord("payment reference must be text")
-    pay_mode = pay_mode or {"credit": "udhaar", "payment": "cash"}.get(kind)
+    pay_mode = pay_mode or {"credit": "udhaar", "opening": "udhaar", "payment": "cash"}.get(kind)
     if delta is None:
-        delta = amount_paise if kind == "credit" else -amount_paise
+        delta = amount_paise if kind in {"opening", "credit"} else -amount_paise
     entry_id = ctx.db.run(
         "INSERT INTO ledger (shop_id, customer_id, type, amount_paise, delta_paise, pay_mode, ref, bill_id,"
         " note, reverses_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -123,6 +123,14 @@ def record(ctx: Ctx, customer_id: int, kind: str, amount_paise: int, note: str, 
         ctx.shop.emit(event, customer_id=customer_id, amount_paise=amount_paise, pay_mode=pay_mode,
                       bill_id=bill_id, ledger_id=entry_id, ref=ref)
     return entry_id
+
+
+def record_opening(ctx: Ctx, customer_id: int, opening_paise: int, note: str, *, at=None) -> int | None:
+    """Bring forward old debt without booking a sale or collection."""
+    if type(opening_paise) is int and opening_paise == 0:
+        customer(ctx, customer_id)
+        return None
+    return record(ctx, customer_id, "opening", opening_paise, note, at=at)
 
 
 def adjust_return(ctx: Ctx, customer_id: int, amount_paise: int, bill_id: int, at=None) -> int:
