@@ -61,6 +61,13 @@ _PAYER_END = re.compile(
     r"\s+\b(?:upi\s+(?:ref|txn|transaction)|utr|rrn|ref(?:erence)?)\b", re.I,
 )
 _PAYER_PHONE = re.compile(r"(?<![\w@])(?:\+91[ -]*)?[6-9][0-9]{9}(?![\w@])")
+_MESSAGE_DATE = re.compile(
+    r"(?<![\w/-])(?P<date>\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/(?:\d{4}|\d{2})|"
+    r"\d{1,2}[- ](?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[- ](?:\d{4}|\d{2})|"
+    r"\d{1,2}-\d{1,2}-(?:\d{4}|\d{2}))"
+    r"(?:(?:T|\s+(?:at\s+)?)(?P<time>\d{1,2}:\d{2}(?::\d{2})?)"
+    r"(?:\s*(?P<period>[ap]m))?(?P<zone>Z|[+-]\d{2}:?\d{2}|\s+IST)?)?(?![\w:])", re.I,
+)
 
 
 @dataclass(frozen=True)
@@ -70,6 +77,7 @@ class IncomingPayment:
     vpa: str | None = None
     reference: str | None = None
     phone: str | None = None
+    occurred_at: str | None = None
 
 
 @dataclass(frozen=True)
@@ -153,6 +161,32 @@ def _payer_fields(value: str) -> tuple[str | None, str | None, str | None]:
     return name, vpa, phone
 
 
+def _message_timestamp(text: str) -> str | None:
+    dates = set()
+    for match in _MESSAGE_DATE.finditer(text):
+        parts = re.split(r"[/ -]", match["date"])
+        if len(parts[0]) == 4:
+            year, month, day = map(int, parts)
+        else:
+            day, month, year = parts
+            month = int(month) if month.isdecimal() else (
+                "jan feb mar apr may jun jul aug sep oct nov dec".split().index(month.lower()) + 1
+            )
+            day, year = int(day), int(year) + (2000 if len(year) == 2 else 0)
+        hour, minute, second = map(int, ((match["time"] or "00:00") + ":00").split(":")[:3])
+        if period := match["period"]:
+            if not 1 <= hour <= 12:
+                raise ValueError("invalid payment time")
+            hour = hour % 12 + (12 if period.lower() == "pm" else 0)
+        zone = (match["zone"] or "").strip().upper()
+        clock = datetime(year, month, day, hour, minute, second)
+        timestamp = datetime.fromisoformat(clock.isoformat() + zone) if zone not in {"", "IST"} else clock.replace(tzinfo=IST)
+        dates.add(iso(timestamp))
+    if len(dates) > 1:
+        raise ValueError("multiple payment dates")
+    return next(iter(dates), None)
+
+
 def parse_incoming_payment(text: str) -> IncomingPayment | None:
     """Recognize an inbound app notification, bank SMS or spoken UPI report."""
     text = text.strip()
@@ -190,7 +224,11 @@ def parse_incoming_payment(text: str) -> IncomingPayment | None:
     refs = {match[1].upper() for match in _REFERENCE.finditer(text) if any(ch.isdigit() for ch in match[1])}
     if len(refs) > 1:
         return None
-    return IncomingPayment(amount, payer, vpa, next(iter(refs), None), phone)
+    try:
+        occurred_at = _message_timestamp(_REFERENCE.sub("", text))
+    except ValueError:
+        return None
+    return IncomingPayment(amount, payer, vpa, next(iter(refs), None), phone, occurred_at)
 
 
 def is_duplicate_reference(payment: IncomingPayment, seen_references: Iterable[str]) -> bool:
@@ -207,7 +245,7 @@ def _parse_bulk(text: str) -> tuple[list[IncomingPayment], int]:
         if not line:
             continue
         continuation = re.match(r"(?:\(?upi (?:ref|txn)|utr\b|rrn\b|ref\b|avl\.?\b|available bal|bal\b)", line, re.I)
-        if messages and continuation:
+        if messages and (continuation or re.match(r"(?:date\s*:\s*|on\s+)?\d{1,4}[-/ ]", line, re.I) and _MESSAGE_DATE.search(line)):
             messages[-1] += "\n" + line
         else:
             messages.append(line)
@@ -404,8 +442,9 @@ def _bill_snapshot(ctx: Ctx, bill_id: str | None = None) -> dict | None:
 
 
 def _inbox_entry(ctx: Ctx, inbox_id: int) -> dict | None:
-    row = ctx.db.one("SELECT i.*, p.phone FROM upi_inbox i"
+    row = ctx.db.one("SELECT i.*, p.phone, d.occurred_at FROM upi_inbox i"
                      " LEFT JOIN upi_inbox_phones p ON p.shop_id = i.shop_id AND p.inbox_id = i.id"
+                     " LEFT JOIN upi_inbox_dates d ON d.shop_id = i.shop_id AND d.inbox_id = i.id"
                      " WHERE i.shop_id = ? AND i.id = ?", (ctx.shop_id, inbox_id))
     return dict(row) if row else None
 
@@ -418,6 +457,9 @@ def _save_inbox(ctx: Ctx, payment: dict, at: datetime) -> int:
     if phone := payment.get("phone"):
         ctx.db.run("INSERT INTO upi_inbox_phones (shop_id, inbox_id, phone) VALUES (?, ?, ?)",
                    (ctx.shop_id, inbox_id, phone))
+    if occurred_at := payment.get("occurred_at"):
+        ctx.db.run("INSERT INTO upi_inbox_dates (shop_id, inbox_id, occurred_at) VALUES (?, ?, ?)",
+                   (ctx.shop_id, inbox_id, occurred_at))
     return inbox_id
 
 
@@ -459,8 +501,9 @@ def received_entries(ctx: Ctx, start: datetime, end: datetime, *,
                 ON u.shop_id = r.shop_id AND u.batch_id = r.batch_id AND u.created_at <= :cutoff
             WHERE r.shop_id = :shop AND r.created_at <= :cutoff GROUP BY r.inbox_id
         )
-        SELECT i.*, COALESCE(bulk.accepted_at, i.created_at) AS received_at FROM upi_inbox i
+        SELECT i.*, COALESCE(d.occurred_at, bulk.accepted_at, i.created_at) AS received_at FROM upi_inbox i
         LEFT JOIN bulk ON bulk.inbox_id = i.id
+        LEFT JOIN upi_inbox_dates d ON d.shop_id = i.shop_id AND d.inbox_id = i.id
         WHERE i.shop_id = :shop AND i.created_at <= :cutoff
           AND (bulk.inbox_id IS NULL OR bulk.accepted_at IS NOT NULL)
         ORDER BY received_at, i.id
@@ -552,6 +595,20 @@ def daily_upi_totals(ctx: Ctx, day: date) -> dict[str, int]:
     return upi_totals(ctx, start, min(end, now), classified_at=now)
 
 
+def _receipt_day(entry: dict) -> tuple[str, str]:
+    if at := entry.get("occurred_at"):
+        day = datetime.fromisoformat(at).strftime("%d/%m/%Y")
+        return f" {day} ke hisaab mein.", f" {day} के हिसाब में।"
+    return "", ""
+
+
+def _bulk_days(rows: list[dict]) -> tuple[str, str]:
+    days = sorted({row["occurred_at"][:10] for row in rows if row.get("occurred_at")})
+    dates = ", ".join(date.fromisoformat(day).strftime("%d/%m/%Y") for day in days)
+    return (f" Tareekh wale payment {dates} ke hisaab mein.",
+            f" तारीख वाले भुगतान {dates} के हिसाब में।") if days else ("", "")
+
+
 def close_upi_summary(entries: list[dict]) -> dict[str, int]:
     """Classified UPI amounts for estimated paid sales and the open questions."""
     return {field: sum(entry[field] for entry in entries)
@@ -562,7 +619,7 @@ def _classifiable_receipt(ctx: Ctx, inbox_id: int) -> dict | None:
     entry = _inbox_entry(ctx, inbox_id)
     if entry is None:
         return None
-    return next((row for row in received_entries(ctx, datetime.fromisoformat(entry["created_at"]), ctx.now())
+    return next((row for row in received_entries(ctx, datetime.fromisoformat(entry["occurred_at"] or entry["created_at"]), ctx.now())
                  if row["source"] == "upi_inbox" and row["id"] == inbox_id and row["matched"] == "unassigned"), None)
 
 
@@ -851,6 +908,13 @@ class UpiFeature(Feature):
         PRIMARY KEY (shop_id, inbox_id),
         FOREIGN KEY (shop_id, inbox_id) REFERENCES upi_inbox(shop_id, id)
     );
+    CREATE TABLE IF NOT EXISTS upi_inbox_dates (
+        shop_id INTEGER NOT NULL REFERENCES shops(id),
+        inbox_id INTEGER NOT NULL,
+        occurred_at TEXT NOT NULL,
+        PRIMARY KEY (shop_id, inbox_id),
+        FOREIGN KEY (shop_id, inbox_id) REFERENCES upi_inbox(shop_id, id)
+    );
     CREATE INDEX IF NOT EXISTS upi_matches_inbox ON upi_inbox_matches(shop_id, inbox_id);
     CREATE TABLE IF NOT EXISTS upi_statements (
         id INTEGER PRIMARY KEY,
@@ -1125,9 +1189,10 @@ class UpiFeature(Feature):
         matched = sum(row["customer_id"] is not None for row in ready)
         next_text = f"{matched} khate mein. Sab likhun?" if matched else "Sirf UPI hisaab mein likhun?"
         next_say = f"{matched} खाते में। सब लिखूँ?" if matched else "सिर्फ़ यूपीआई हिसाब में लिखूँ?"
+        days, days_hi = _bulk_days(ready)
         return ctx.shop.confirm({"feature": self.name, "op": "bulk", "batch_id": batch_id, "plan": plan},
-                                f"{count} UPI payment, kul {money(total)}. {next_text}",
-                                f"{count} यूपीआई भुगतान, कुल {money_say(total)}। {next_say}", card=card)
+                                f"{count} UPI payment, kul {money(total)}.{days} {next_text}",
+                                f"{count} यूपीआई भुगतान, कुल {money_say(total)}।{days_hi} {next_say}", card=card)
 
     def _confirm_bulk(self, ctx: Ctx, batch_id: int, reviewed: dict) -> Reply:
         from ..engine import Reply
@@ -1139,7 +1204,7 @@ class UpiFeature(Feature):
         held = []
         for row in plan["rows"]:
             if row["needs_choice"]:
-                held.append({key: row.get(key) for key in ("amount_paise", "payer", "vpa", "reference", "phone")})
+                held.append({key: row.get(key) for key in ("amount_paise", "payer", "vpa", "reference", "phone", "occurred_at")})
                 continue
             inbox_id = row["inbox_id"] or _save_inbox(ctx, row, at)
             ctx.db.run("INSERT INTO upi_bulk_receipts (shop_id, batch_id, inbox_id, created_at) VALUES (?, ?, ?, ?)",
@@ -1150,13 +1215,14 @@ class UpiFeature(Feature):
                 self._link_match(ctx, inbox_id, ledger_id=ledger_id)
         ctx.shop.push_undo({"feature": self.name, "op": "bulk", "batch_id": batch_id, "label": "UPI payments"})
         total = plan["total_paise"]
+        days, days_hi = _bulk_days([row for row in plan["rows"] if not row["needs_choice"]])
         if held:
             deferred_id = ctx.db.run("INSERT INTO upi_bulk_batches (shop_id, digest, parsed, unread) VALUES (?, ?, ?, 0)",
                                      (ctx.shop_id, f"deferred:{batch_id}", json.dumps(held)))
             remaining = self._review_bulk(ctx, deferred_id)
-            return Reply(f"{money(total)} likh liye. Baaki ke khate chuniye.",
-                         f"{money_say(total)} लिख लिए। बाकी के खाते चुनिए।", card=remaining.card)
-        return Reply(f"{money(total)} UPI ke likh liye.", f"{money_say(total)} यूपीआई के लिख लिए।",
+            return Reply(f"{money(total)} likh liye.{days} Baaki ke khate chuniye.",
+                         f"{money_say(total)} लिख लिए।{days_hi} बाकी के खाते चुनिए।", card=remaining.card)
+        return Reply(f"{money(total)} UPI ke likh liye.{days}", f"{money_say(total)} यूपीआई के लिख लिए।{days_hi}",
                      card={"type": "upi.today", **daily_upi_totals(ctx, at.date())})
 
     def _confirm_bill(self, ctx: Ctx, inbox_id: int | None = None, bill_id: str | None = None) -> Reply:
@@ -1169,9 +1235,10 @@ class UpiFeature(Feature):
                          "warn", status="failed", card={"type": "upi.inbox", "no_bill": True, **self.state(ctx)})
         total, label = bill["total_paise"], bill["label"]
         label_hi = ctx.shop.customer(bill["customer_id"])["name_hi"] if bill["customer_id"] else f"बिल {bill['id'][1:]}"
+        day, day_hi = _receipt_day(_inbox_entry(ctx, inbox_id) or {}) if inbox_id else ("", "")
         return ctx.shop.confirm({"feature": self.name, "op": "bill", "bill": bill, "inbox_id": inbox_id},
-                                f"{money(total)} UPI se aaye. {label} band karun?",
-                                f"{money_say(total)} यूपीआई से आए। {label_hi} बंद करूँ?")
+                                f"{money(total)} UPI se aaye.{day} {label} band karun?",
+                                f"{money_say(total)} यूपीआई से आए।{day_hi} {label_hi} बंद करूँ?")
 
     def _receive(self, ctx: Ctx, payment: dict) -> Reply:
         from ..engine import Reply
@@ -1210,6 +1277,9 @@ class UpiFeature(Feature):
         from_name_hi = f" {ctx.shop.customer(targets.exact_customer_ids[0])['name_hi']} से।" if len(targets.exact_customer_ids) == 1 else "।"
         text = f"{money(amount)} UPI se aaye{from_name}"
         say = f"{money_say(amount)} यूपीआई से आए{from_name_hi}"
+        day, day_hi = _receipt_day(entry)
+        text += day
+        say += day_hi
         needs_choice = bool(targets.customer_ids) and not targets.exact_customer_ids
         options = [("customer", cid, f"{ctx.shop.customer(cid)['name']}?" if needs_choice
                     else f"{ctx.shop.customer(cid)['name']} ka khata") for cid in targets.customer_ids]
@@ -1239,10 +1309,11 @@ class UpiFeature(Feature):
         advance = amount - max(0, ctx.shop.balance(target))
         tail = f" {money(advance)} advance jama hoga." if advance > 0 else ""
         tail_hi = f" {money_say(advance)} एडवांस जमा होगा।" if advance > 0 else ""
+        day, day_hi = _receipt_day(entry)
         return ctx.shop.confirm({"feature": self.name, "op": "payment", "inbox_id": entry["id"],
                                  "customer_id": target, "amount_paise": amount},
-                                f"{money(amount)} UPI se aaye, {customer['name']} ke khaate mein jama karun?{tail}",
-                                f"{money_say(amount)} यूपीआई से आए, {customer['name_hi']} के खाते में जमा करूँ?{tail_hi}")
+                                f"{money(amount)} UPI se aaye, {customer['name']} ke khaate mein jama karun?{day}{tail}",
+                                f"{money_say(amount)} यूपीआई से आए, {customer['name_hi']} के खाते में जमा करूँ?{day_hi}{tail_hi}")
 
     def answer(self, ctx: Ctx, pending: dict, p: Parse) -> Reply | None:
         data = pending["data"]
@@ -1320,14 +1391,16 @@ class UpiFeature(Feature):
             if inbox_id is not None:
                 self._link_match(ctx, inbox_id, bill_id=bill_id)
             total = bill["total_paise"]
-            return Reply(f"{money(total)} ka bill band.", f"{money_say(total)} का बिल बंद।",
+            day, day_hi = _receipt_day(entry)
+            return Reply(f"{money(total)} ka bill band.{day}", f"{money_say(total)} का बिल बंद।{day_hi}",
                          highlight={"type": "today"}, card=bill_closed_card(bill_id, [payment]))
 
         cid = action["customer_id"]
         amount = entry["amount_paise"]
         ledger_id = ctx.shop.record_confirmed_payment(cid, amount, "upi", "Paise jama", ref=entry["reference"])
         self._link_match(ctx, inbox_id, ledger_id=ledger_id)
-        return Reply(f"{money(amount)} jama kar liye.", f"{money_say(amount)} जमा कर लिए।",
+        day, day_hi = _receipt_day(entry)
+        return Reply(f"{money(amount)} jama kar liye.{day}", f"{money_say(amount)} जमा कर लिए।{day_hi}",
                      highlight={"type": "customer", "id": cid})
 
     def _link_match(self, ctx: Ctx, inbox_id: int, *, ledger_id: int | None = None, bill_id: int | None = None) -> None:

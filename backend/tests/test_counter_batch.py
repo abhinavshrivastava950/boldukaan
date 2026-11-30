@@ -228,6 +228,41 @@ def test_missing_opening_keeps_all_entries_in_review(counter):
     assert drawer(shop)["latest_count"] is None
 
 
+@pytest.mark.parametrize("use_button", [False, True])
+def test_unknown_close_repayment_can_open_a_khata_on_confirmation(counter, use_button):
+    shop, _ = counter
+    asked = shop.handle(FOUNDER_CLOSE.replace("Ramesh", "Fatima Begum"))
+    assert not asked["card"]["ready"]
+    assert "Naya khata kholun?" in asked["reply"]["text"]
+    option = next(a for a in asked["actions"] if "Naya khata" in a["label"])
+    assert shop.handle("haan")["status"] == "asked"
+    # A repeat of the review creates a new confirmation ID.
+    picked = shop.handle(option["send"] if use_button else "naya khata khol do")
+    assert picked["card"]["ready"]
+    assert "Fatima Begum ka naya khata kholkar ₹150 advance jama karun?" in picked["reply"]["text"]
+    assert picked["card"]["estimate"]["lines"]["cash_repayments"]["amount_paise"] == 15000
+    assert all(c["name"] != "Fatima Begum" for c in shop.customers())
+    saved = shop.handle("haan", pending_id=picked["card"]["pending_id"])
+    assert saved["status"] == "done"
+    fatima = next(c for c in shop.customers() if c["name"] == "Fatima Begum")
+    assert shop.balance(fatima["id"]) == -15000
+    assert shop.handle("galat ho gaya")["status"] == "done"
+    assert shop.balance(fatima["id"]) == 0
+
+
+def test_failed_close_rolls_back_new_customer(counter, monkeypatch):
+    shop, _ = counter
+    shop.handle(FOUNDER_CLOSE.replace("Ramesh", "Fatima Begum"))
+    assert shop.handle("naya khata")["card"]["ready"]
+
+    def reject(*args, **kwargs):
+        raise ValueError("Could not close")
+
+    monkeypatch.setattr(galla, "save_close", reject)
+    assert shop.handle("haan")["status"] == "failed"
+    assert all(c["name"] != "Fatima Begum" for c in shop.customers())
+
+
 def test_batch_failure_rolls_back_earlier_entries_and_events(counter, monkeypatch):
     shop, customer_id = counter
     proposal = shop.handle("Ramesh ne 150 rupaye diye, " + DAY_CLOSE.split(", ", 2)[0] + ", galle mein 4200 hain")

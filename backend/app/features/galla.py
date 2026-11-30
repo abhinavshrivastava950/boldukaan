@@ -262,6 +262,16 @@ def close_card(ctx, record):
             "original": _public_close(original) if original and original["id"] != record["id"] else None}
 
 
+def close_update(ctx, record, at):
+    saved = record["evidence"]
+    live = close_today.evidence(ctx, record["business_date"], at, saved["cash_lines"],
+                               saved["udhaar_given_paise"], saved["cash_checked"])
+    if live == saved:
+        return None
+    return {"evidence": live, "sales_delta_paise": live["estimated_paid_sales_paise"] - saved["estimated_paid_sales_paise"],
+            "unclassified_delta_paise": live["unclassified_paise"] - saved["unclassified_paise"]}
+
+
 def close_estimate(value):
     """Expose receipt rows alongside the cash calculation for the close UI."""
     return {**value, "lines": {**value["cash_lines"],
@@ -302,7 +312,8 @@ def close_evidence(ctx, day, at, rows=(), cash_checked=()):
             udhaar += amount
         key = keys.get(kind)
         if not key or (key == "cash_repayments" and
-                       (not row["customer_id"] or (kind == "repayment" and row["pay_mode"] != "cash"))):
+                       (not (row["customer_id"] or row.get("create_customer"))
+                        or (kind == "repayment" and row["pay_mode"] != "cash"))):
             continue
         if kind in {"opening", "count"}:
             lines[key] = {"amount_paise": 0, "entries": []}
@@ -404,6 +415,9 @@ class GallaFeature(Feature):
             intent = "close"
         elif heard in {"kal ka close milao", "kal ka hisaab milao", "reconcile yesterday", "aaj ka close milao"}:
             intent = "reconcile"
+        elif heard in {"close update karo", "close update karein", "update close", "aaj ka close update karo",
+                       "kal ka close update karo"}:
+            intent = "close_update"
         elif heard.startswith("maalik ne nakad rakhe") or heard.startswith("supplier se nakad wapas"):
             kind = "owner_cash" if heard.startswith("maalik") else "supplier_refund"
             return replace(u.core, intent="galla.cash_addition", confidence=1, extra={"strong": True, "kind": kind})
@@ -421,6 +435,18 @@ class GallaFeature(Feature):
             day = day_start(ctx.now()).date()
             if not has_phrase(tokenize(p.heard), "aaj"):
                 day -= timedelta(days=1)
+            return self._reconcile(ctx, day)
+        if p.intent == "galla.close_update":
+            tokens = tokenize(p.heard)
+            now = ctx.now()
+            day = day_start(now).date()
+            yesterday = day - timedelta(days=1)
+            if has_phrase(tokens, "kal"):
+                day = yesterday
+            elif not has_phrase(tokens, "aaj"):
+                today = close_today.latest_close(ctx.db, ctx.shop_id, day.isoformat())
+                if not today or today["kind"] == "draft" or not close_update(ctx, _public_close(today), now):
+                    day = yesterday if close_today.latest_close(ctx.db, ctx.shop_id, yesterday.isoformat()) else day
             return self._reconcile(ctx, day)
         if p.intent == "galla.cash_addition":
             return self._cash_addition(ctx, p)
@@ -441,7 +467,13 @@ class GallaFeature(Feature):
             return counter_batch.review(ctx.shop, current["evidence"]["action"])
         if current:
             card = close_card(ctx, current)
-            text, say = close_message(card["evidence"])
+            update = close_update(ctx, card, at)
+            if update:
+                card["update"] = update
+            text, say = close_message(update["evidence"] if update else card["evidence"])
+            if update:
+                text += f" Saved close {fmt.money(card['evidence']['estimated_paid_sales_paise'])}. 'Close update karo' boliye."
+                say += f" सेव किया हिसाब {fmt.money_say(card['evidence']['estimated_paid_sales_paise'])} है। क्लोज़ अपडेट करो बोलिए।"
             return Reply(text, say, card=card)
         report = drawer_report(ctx.db, ctx.shop_id, at)
         count = report["latest_count"]
@@ -491,12 +523,12 @@ class GallaFeature(Feature):
         if not current or current["kind"] == "draft":
             return Reply("Is din ka close abhi saved nahi hai.", "इस दिन का हिसाब अभी बंद नहीं हुआ।",
                          "warn", status="failed")
-        base = _public_close(current)["evidence"]
-        value = close_today.evidence(ctx, day, at, base["cash_lines"],
-                                     base["udhaar_given_paise"], base["cash_checked"])
+        card = close_card(ctx, current)
+        update = close_update(ctx, card, at)
+        value = update["evidence"] if update else card["evidence"]
         text, say = close_message(value)
-        if value == base:
-            return Reply(text, say, card=close_card(ctx, current))
+        if not update:
+            return Reply(text, say, card=card)
         action = {"feature": self.name, "op": "close_correction", "close_id": current["id"],
                   "day": day, "evidence": value}
         return ctx.shop.confirm(action, f"{text} Sudhaar save karun?", f"{say} सुधार लिखूँ?",
@@ -632,17 +664,18 @@ class GallaFeature(Feature):
         yesterday = close_today.latest_close(ctx.db, ctx.shop_id, (day - timedelta(days=1)).isoformat())
         closing = {"day": day.isoformat(), "draft": None, "record": None, "updated_evidence": None,
                    "yesterday": close_card(ctx, yesterday) if yesterday and yesterday["kind"] != "draft" else None}
+        if closing["yesterday"]:
+            closing["yesterday"]["update"] = close_update(ctx, closing["yesterday"], at)
         if record and record["kind"] == "draft":
             action = record["evidence"]["action"]
             value = close_evidence(ctx, day.isoformat(), at, action["rows"], action.get("cash_checked", ()))
             closing["draft"] = {"id": record["id"], "evidence": value, "estimate": close_estimate(value)}
         elif record:
             closing["record"] = close_card(ctx, record)
-            base = closing["record"]["evidence"]
-            revised = close_today.evidence(ctx, day.isoformat(), at, base["cash_lines"],
-                                           base["udhaar_given_paise"], base["cash_checked"])
-            if revised != base:
-                closing["updated_evidence"] = revised
+            update = close_update(ctx, closing["record"], at)
+            if update:
+                closing["record"]["update"] = update
+                closing["updated_evidence"] = update["evidence"]
         return {**report, "sales_estimate": estimate, "today": today_summary(ctx, at, report, estimate),
                 "close_today": closing}
 

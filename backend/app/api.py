@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field, StrictInt
 from .api_context import get_shop, require_khata, select_shop, set_shop_cookie, set_unlock_cookie
 from .db import IST, iso, now
 from .engine import ResetMode, Shop
-from .services import InvalidRecord, MissingRecord, analytics, inventory, sales, shops
+from .services import InvalidRecord, MissingRecord, analytics, inventory, sales, shops, write_review
 
 router = APIRouter(prefix="/api")
 SelectedShop = Annotated[Shop, Depends(get_shop)]
@@ -193,11 +193,14 @@ def record_credit(body: CreditInput, shop: UnlockedShop, key: RequestKey = None)
 
 def _review_credit(shop: Shop, action: dict) -> dict:
     text, say = shop.credit_readback(action)
+    keys, notes, _ = write_review.assess(shop.ctx, action)
+    text, say = write_review.append_notes(text, say, notes)
     confirmation_id = secrets.token_urlsafe(24)
     current = now()
     shop.db.run("DELETE FROM kv WHERE shop_id = ? AND key GLOB 'rest_credit:*'"
                 " AND json_extract(value, '$.expires') <= ?", (shop.shop_id, iso(current)))
-    shop.db.set_kv(f"rest_credit:{confirmation_id}", {"action": action, "expires": iso(current + timedelta(minutes=10))},
+    shop.db.set_kv(f"rest_credit:{confirmation_id}", {"action": action, "warning_keys": keys,
+                                                    "expires": iso(current + timedelta(minutes=10))},
                    shop_id=shop.shop_id)
     return {"status": "asked", "reply": {"text": text, "say": say, "tone": "ask"}, "confirmation_id": confirmation_id}
 
@@ -207,6 +210,9 @@ def _confirm_credit(shop: Shop, confirmation_id: str) -> dict:
     pending = shop.db.get_kv(key, shop_id=shop.shop_id)
     if pending is None or pending["expires"] <= iso(now()):
         raise HTTPException(410, "Credit confirmation expired. Review the entry again.")
+    keys, _, _ = write_review.assess(shop.ctx, pending["action"])
+    if set(keys) - set(pending.get("warning_keys", [])):
+        raise HTTPException(409, "The account changed. Review the entry again.")
     result = shop.record_confirmed_credit(pending["action"])
     shop.db.run("DELETE FROM kv WHERE shop_id = ? AND key = ?", (shop.shop_id, key))
     return {"status": result.status, "reply": {"text": result.text, "say": result.say, "tone": result.tone}}
