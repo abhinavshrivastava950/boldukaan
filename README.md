@@ -6,7 +6,7 @@
 
 **Close the day by voice: review the cash and khata rows, say “haan” once, and keep a dated record.**
 
-[![CI](https://github.com/abhinavshrivastava950/boldukaan/actions/workflows/ci.yml/badge.svg)](https://github.com/abhinavshrivastava950/boldukaan/actions/workflows/ci.yml) [![Docker Compose](https://img.shields.io/badge/Docker-Compose%20up-2496ED?logo=docker&logoColor=white)](docker-compose.yml) [![No API key](https://img.shields.io/badge/Core-0%20API%20keys-16875B)](.env.example) [![13 input varieties](https://img.shields.io/badge/Parser-13%20input%20varieties-6C5CE7)](docs/languages.md) [![MIT License](https://img.shields.io/badge/License-MIT-222222)](LICENSE)
+[![CI](https://github.com/abhinavshrivastava950/boldukaan/actions/workflows/ci.yml/badge.svg)](https://github.com/abhinavshrivastava950/boldukaan/actions/workflows/ci.yml) [![Docker Compose](https://img.shields.io/badge/Docker-Compose%20up-2496ED?logo=docker&logoColor=white)](docker-compose.yml) [![No API key](https://img.shields.io/badge/Core-0%20API%20keys-16875B)](.env.example) [![13 input varieties](https://img.shields.io/badge/Parser-13%20input%20varieties-6C5CE7)](#verified-mixed-language-commands) [![MIT License](https://img.shields.io/badge/License-MIT-222222)](LICENSE)
 
 CI runs on every push. The core parser and ledger run without API keys. Use browser speech input where available, type a command, or dictate with Wispr Flow.
 
@@ -93,7 +93,6 @@ flowchart LR
 | Idempotency | Supported write endpoints accept idempotency keys to prevent replayed requests from duplicating writes. |
 | Public data boundaries | Public shop pages and customer khata links use separate views and access scopes. |
 
-See [architecture](docs/architecture.md), [API reference](docs/api.md), and [security notes](docs/research.md).
 
 ## Evidence
 
@@ -128,12 +127,6 @@ Open [http://localhost:8000](http://localhost:8000). On first run, choose a lang
 - This is an operational assistant, not accounting, tax, or payment-settlement advice. Owners should check the review card before confirming.
 - Optional integrations may need credentials; core command and ledger flows do not.
 
-## Quick links
+## Licence
 
-- [Kirana research and pilot questions](docs/research.md)
-- [Language coverage](docs/languages.md)
-- [Architecture](docs/architecture.md)
-- [API reference](docs/api.md)
-- [Pitch deck](docs/deck/BolDukaan-pitch.pdf)
-- [Video script](docs/video-script.md)
-- [MIT License](LICENSE)
+MIT. See [LICENSE](LICENSE).
