@@ -102,3 +102,16 @@ def test_rest_credit_rejects_a_new_duplicate_until_it_is_reviewed(account):
     assert "Phir se likhun?" in second["reply"]["text"]
     api.record_credit(api.CreditInput(confirmation_id=second["confirmation_id"]), shop)
     assert shop.balance(cid) == 30000
+
+
+def test_unknown_first_customer_can_open_a_khata_during_payment_review(account):
+    shop, _ = account
+    result = shop.handle("Fatima Begum ne 150 rupaye diye")
+    assert result["status"] == "asked"
+    assert "Fatima Begum ka naya khata kholkar ₹150 advance jama karun?" in result["reply"]["text"]
+    assert all(customer["name"] != "Fatima Begum" for customer in shop.customers())
+    assert shop.handle("haan")["status"] == "done"
+    fatima = next(customer for customer in shop.customers() if customer["name"] == "Fatima Begum")
+    assert shop.balance(fatima["id"]) == -15000
+    assert shop.handle("galat ho gaya")["status"] == "done"
+    assert shop.balance(fatima["id"]) == 0
