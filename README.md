@@ -141,7 +141,7 @@ Evidence is reported with the environment and scope so parser coverage is not co
 | Evidence | Result |
 |---|---|
 | Full test gate | Backend **1,139 passed**; CI runs it with the phrase sets, the frontend tests and a no-key Docker start on every push. |
-| Phrase evaluations | All **100%**: 206 core, 57 feature, 306 Devanagari, 80 English, 73 English heard as Devanagari, 83 close answers, 126 three-language phrases, 38 everyday-udhaar phrases (Kannada, Sindhi, Marathi, Hindi and English), and 640 regional phrases. |
+| Phrase evaluations | All **100%**: 206 core, 65 feature, 306 Devanagari, 80 English, 73 English heard as Devanagari, 83 close answers, 126 three-language phrases, 38 everyday-udhaar phrases (Kannada, Sindhi, Marathi, Hindi and English), and 640 regional phrases. |
 | Independent acceptance | **23/23** checks: the 14 issues from an outside review, real-recognizer transcripts and the money safeguards. |
 | Real-use owner sentences | **44/44** everyday sentences (units, amount lines, payments, returns, supplier, summaries, English) behave as an owner expects. |
 | Real speech, Google recognizer | **132 recorded clips** re-recognized byte-identically. Hindi (`hi-IN`): 49/52 correct on first reply, 50/52 after one clarification. English with Hindi speech language: 39/40, then 40/40. English (`en-IN`): 39/40, then 40/40. |
