@@ -123,7 +123,6 @@ const judgeTour = mountTour($('#judge-tour'), {
   send: ctx.send,
   state: ctx.state,
   reset: () => resetDemo({ forTour: true }),
-  reply: els.reply,
   dismissReply: () => replySheet.close(false),
 });
 const shopControls = createShopControls(changeShop, toast);
@@ -470,7 +469,7 @@ async function resetDemo({ forTour = false } = {}) {
 /* ------------------------------------------------------------------ */
 
 /** Draw the reply area: what was heard, the answer, and any buttons. */
-function paintReply({ tone = 'idle', heard = '', filtered = [], text = '', intent = '', confidence = null, buttons = [], choose = false, link = null, card = null, source }) {
+function paintReply({ tone = 'idle', heard = '', filtered = [], text = '', intent = '', confidence = null, buttons = [], choose = false, link = null, card = null, source, presentBar = true }) {
   const { reply } = els;
   reply.dataset.tone = TONES[tone] ? tone : 'ok';
   reply.dataset.source = source ?? '';
@@ -531,7 +530,7 @@ function paintReply({ tone = 'idle', heard = '', filtered = [], text = '', inten
   const needsSheet = hasCard || controls.length > 0 || tone === 'ask';
   if (barAvailable && !needsSheet) {
     replySheet.close(false);
-    voice.presentReply(text, false);
+    if (presentBar && tone !== 'idle' && tone !== 'busy') voice.presentReply(text, false);
   } else if (tone === 'idle') replySheet.close(false);
   else replySheet.open({ raise: tone !== 'busy' });
 }
@@ -551,6 +550,7 @@ function paintResult(result, source) {
     choose: pending?.kind === 'choose',
     link: result.reply?.link ?? result.link,
     card: result.reply?.card ?? result.card,
+    presentBar: false,
   });
 }
 
@@ -698,7 +698,8 @@ function applyState(state, highlight = null) {
   renderCounter(state, highlight, firstPaint);
   renderKhata(state.khata, highlight?.type === 'customer' ? highlight.id : null, ctx, firstPaint);
   screen.render();
-  updateSalesChart(state.shop?.id, (day) => renderTodayPayments(state.today, day));
+  updateSalesChart(state.shop?.id, (day) => renderTodayPayments(state.today, day,
+    state.features?.galla?.today, state.features?.upi?.today));
   updateVoiceStatus();
 }
 
@@ -823,7 +824,7 @@ function wire() {
     }
   });
 
-  els.mic.addEventListener('click', voice.toggle);
+  if (!voice.barAvailable) els.mic.addEventListener('click', voice.toggle);
 
   els.muteBtn.addEventListener('click', () => setMuted(!speaker.muted));
   setMuted(speaker.muted);

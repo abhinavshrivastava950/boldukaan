@@ -35,7 +35,7 @@ const steps = [
   },
 ];
 
-export function mountTour(root, { send, reset, state, reply, dismissReply }) {
+export function mountTour(root, { send, reset, state, dismissReply }) {
   let visible = false;
   let view = 'welcome';
   let index = 0;
@@ -54,17 +54,14 @@ export function mountTour(root, { send, reset, state, reply, dismissReply }) {
   let busy = false;
   let message = '';
   const home = document.createComment('Judge tour position');
+  const barSlot = document.querySelector('#tour-bar-slot');
   root.before(home);
-  const replySheet = reply.parentElement;
-  const replyBody = reply.querySelector('.reply-sheet-body');
 
   function positionTour() {
-    const inReply = visible && (view === 'step' || view === 'done') && !replySheet.hidden;
-    if (inReply && root.parentElement !== replyBody) replyBody.prepend(root);
-    if (!inReply && root.previousSibling !== home) home.after(root);
+    const inBar = visible && (view === 'step' || view === 'done');
+    if (inBar && barSlot && root.parentElement !== barSlot) barSlot.append(root);
+    else if (!inBar && root.previousSibling !== home) home.after(root);
   }
-
-  new MutationObserver(positionTour).observe(replySheet, { attributes: true, attributeFilter: ['hidden'] });
 
   function show(nextView) {
     view = nextView;
@@ -117,11 +114,23 @@ export function mountTour(root, { send, reset, state, reply, dismissReply }) {
   async function run() {
     if (busy) return;
     const current = state()?.pending;
-    const changedReview = pending && (current?.kind !== 'confirm' || current.prompt !== pending.prompt);
-    if (changedReview || (!pending && !requestId && current)) {
-      message = 'The counter has a different question open. Restart the tour to continue.';
-      draw(true);
-      return;
+    const tourQuestionIsOpen = pending && current?.kind === 'confirm' && current.prompt === pending.prompt;
+    if (current && !tourQuestionIsOpen) {
+      busy = true;
+      message = '';
+      draw();
+      const dismissed = await send('nahi', { source: 'button', language: 'hi-IN', liveResult: true });
+      busy = false;
+      if (!dismissed?.ok || dismissed.state?.pending) {
+        message = 'The open question could not be cleared. Tap Next to try again.';
+        draw(true);
+        return;
+      }
+      pending = null;
+      requestId = null;
+      sitaChoice = null;
+      sitaProof = null;
+      tourPhase = null;
     }
     const step = steps[index];
     if (tourPhase === 'sita-choice' && sitaChoice) {
@@ -138,7 +147,7 @@ export function mountTour(root, { send, reset, state, reply, dismissReply }) {
         draw(true);
         return;
       }
-      message = 'Sita’s account choice could not be reviewed. Restart the tour to try again.';
+      message = 'Sita’s account choice could not be reviewed. Tap Next to try again.';
       draw(true);
       return;
     }
@@ -212,7 +221,7 @@ export function mountTour(root, { send, reset, state, reply, dismissReply }) {
           closingDate = result.card?.business_date;
           if (result.state.today.bills_count !== 0 || !savedClose || !Number.isInteger(closingEstimate)
               || !Number.isInteger(closingUnclassified) || !closingDate) {
-            message = 'The counter did not return a no-bill sales estimate. Restart the tour to try again.';
+            message = 'The close estimate could not be checked. Tap Next to try again.';
             draw(true);
             return;
           }
@@ -223,7 +232,7 @@ export function mountTour(root, { send, reset, state, reply, dismissReply }) {
         return;
       }
     }
-    message = 'This step got a different reply. Check the counter or restart the tour.';
+    message = 'This step returned an unexpected reply. Tap Next to try again.';
     draw(true);
   }
 
@@ -248,7 +257,7 @@ export function mountTour(root, { send, reset, state, reply, dismissReply }) {
       return;
     }
     const step = view === 'step' ? steps[index] : null;
-    const title = h('h2', { id: 'judge-tour-title', class: 'card-title', tabindex: '-1' },
+    const title = h('h2', { id: 'judge-tour-title', class: 'sr-only', tabindex: '-1' },
       step?.title ?? (view === 'done' ? 'Tour complete' : 'Take the 60-second tour'),
     );
     const caption = step?.caption ?? (view === 'done'
@@ -261,27 +270,23 @@ export function mountTour(root, { send, reset, state, reply, dismissReply }) {
         ? [button('Restart tour', () => show('intro'), true, 'Tour phir shuru|Restart tour'),
           button('Done', () => show('welcome'), false, 'Ho gaya|Done')]
         : [tourPhase === 'sita-choice' ? button('Sita Devi ka khata', run, true, 'Sita ka khata chunein|Choose Sita Devi account')
-          : button(tourPhase === 'sita-proof' ? 'Continue' : pending ? 'Confirm · Haan' : 'Run this line', run, true,
+          : button(tourPhase === 'sita-proof' ? 'Next' : pending ? 'Next · Haan' : 'Next', run, true,
             tourPhase === 'sita-proof' ? 'Aage chalein|Continue'
               : pending ? 'Haan, pakka karein|Confirm'
-                : 'Yeh line chalayein|Run this line'),
-          button(message ? 'Restart tour' : 'Exit tour', () => show(message ? 'intro' : 'welcome'), false,
-            message ? 'Tour phir shuru|Restart tour' : 'Tour band karein|Exit tour')];
-    root.replaceChildren(h('section', { class: 'tour-card', 'aria-labelledby': 'judge-tour-title', 'aria-busy': busy },
-      h('header', { class: 'tour-head' }, title,
-        step ? h('p', { class: 'tour-progress' }, `Step ${index + 1} of ${steps.length}`) : null),
-      view === 'done' ? h('dl', { class: 'tour-estimate' },
-        h('dt', {}, 'Estimated paid sales'), h('dd', { class: 'num' }, formatMoney(closingEstimate / 100))) : null,
-      h('p', { class: 'tour-caption' }, view === 'done'
-        ? `Close saved for ${closingDate}. ${formatMoney(closingUnclassified / 100)} UPI remains to classify.`
-        : caption),
-      tourPhase === 'sita-choice' ? h('p', { class: 'tour-message', role: 'status' }, 'Choose Sita Devi’s khata for ₹150. The repeated ₹350 receipt was counted once.') : null,
-      tourPhase === 'sita-proof' && sitaProof ? h('p', { class: 'tour-message', role: 'status' },
-        `Sita’s khata changed from ${khataBalance(sitaProof.before)} to ${khataBalance(sitaProof.after)} after her ₹150 UPI receipt.`) : null,
-      message ? h('p', { class: 'tour-message', role: 'status' }, message) : null,
+                : 'Agla kadam|Next'),
+          button('Exit', () => show('welcome'), false, 'Tour band karein|Exit')];
+    const captionText = view === 'done'
+      ? `Close saved for ${closingDate}. Estimated paid sales ${formatMoney(closingEstimate / 100)}; ${formatMoney(closingUnclassified / 100)} UPI remains to classify.`
+      : tourPhase === 'sita-choice' ? 'Choose Sita Devi’s khata for ₹150. The repeated ₹350 receipt counts once.'
+        : tourPhase === 'sita-proof' && sitaProof
+          ? `Sita’s khata changed from ${khataBalance(sitaProof.before)} to ${khataBalance(sitaProof.after)} after her ₹150 UPI receipt.`
+          : message || (pending ? `Step ${index + 1} of ${steps.length} · ${pending.prompt}`
+            : `Step ${index + 1} of ${steps.length} · ${step?.title ?? title.textContent}: ${caption}`);
+    root.replaceChildren(h('section', { class: 'tour-card tour-bar-caption', 'aria-labelledby': 'judge-tour-title', 'aria-busy': busy },
+      title,
+      step ? h('p', { class: 'tour-progress sr-only' }, `Step ${index + 1} of ${steps.length}`) : null,
+      h('p', { class: 'tour-caption' }, captionText),
       h('div', { class: 'tour-actions' }, controls),
-      step ? h('p', { class: 'tour-line', lang: pending ? 'hi-Latn' : (step.language ?? 'hi-Latn') },
-        pending ? 'Haan' : step.text) : null,
     ));
     if (moveFocus) title.focus({ preventScroll: true });
   }
