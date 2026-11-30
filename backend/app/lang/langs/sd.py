@@ -46,7 +46,7 @@ WORDS = {
 
 PRODUCTS = {
     "Chawal": "चांवर|चाँवर|चांवरु|chanwar|chaanwar",
-    "Namak": "लूणु|loonu",
+    "Namak": "लूणु|लूण|loonu",
     "Doodh": "खीरु|kheeru",
 }
 

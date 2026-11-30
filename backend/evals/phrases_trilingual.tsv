@@ -107,3 +107,29 @@ na nahi please	deny					sd
 Ramesh khe ba sau please	unknown					sd	voice	Ramesh Kumar ke ₹200: udhaar likhun ya jama?	samajh nahi
 ಅರೆ ರಮೇಶ್ ಇನ್ನೂರು please	unknown					kn-IN	voice	Ramesh Kumar ke ₹200: udhaar likhun ya jama?	samajh nahi
 अरे रमेश पन्नास please	unknown					mr	voice	Ramesh Kumar ke ₹50: udhaar likhun ya jama?	samajh nahi
+
+# Exact Google ASR top transcripts from 20 regional Edge TTS clips, captured on f237ce6.
+# For three captures that lost essential words or a quantity, assert the response to the actual transcript.
+ಮೋಹನ್ ಗೆ 200 ಬಬಿಸ್	credit_amount		Mohan Lal	200		kn-IN
+ಸೀತಾ 150 ಕೊಟ್ಟಿದ್ದಾಳೆ ಜಯನಗರ ಪ್ಲೀಸ್	record_payment		Sita Devi	150		kn-IN
+ರಮೇಶ್ ನೂರು ಕ್ಯಾಶ್	record_payment		Ramesh Kumar	100		kn-IN
+ಅರ್ಧ ಸೆಕ್ರೆಟ್	add_items	0.5 kg Cheeni				kn-IN
+# Speech meant 1 litre Doodh. The capture says one song and drops the unit. Leave the item unresolved.
+ಒಂದು ಹಾಡು ಪ್ಲೀಸ್	add_items					kn-IN	voice	Haadu, piece ka daam		asked
+# Speech meant to receive 2 kg Chawal. The capture lost the action, item and quantity. Opening stock is read-only.
+ಸ್ಟಾಕ್ ಎಂದು	nav.stock					kn-IN	voice	Stock khol diya		done
+ಅತಿ ಸ್ಟಾಕ್ ಎಷ್ಟು	stock_query					kn-IN	voice	Chawal
+सितारा 50 रुपीस खाते मे लिखो	credit_amount		Sita Devi	50		mr-IN
+सिताने 150 कॅश दिले जमा कर	record_payment		Sita Devi	150		mr-IN
+रमेशने 50 कॅश दे जमा करो	record_payment		Ramesh Kumar	50		mr-IN
+अर्धी किलो साखर बिल मे ॲड करो	add_items	0.5 kg Cheeni				mr-IN
+एक पाकीट साबण ऍड करो प्लीज	add_items	1 piece Sabun				mr-IN
+स्टॉक मे दोन किलो तांदूळ ॲड करो	stock.receive					mr-IN	voice	2 kg Chawal stock mein jodun
+तांदूळ का स्टॉक किती आहे	stock_query					mr-IN	voice	Chawal
+सीता के पंजाबी उधर लिखो प्लीज	credit_amount		Sita Devi	50		hi-IN
+सीता खान 150 आया ऐड करो	record_payment		Sita Devi	150		hi-IN
+1 किलो चावल बिल में ऐड करो	add_items	1 kg Chawal				hi-IN
+# Speech meant half a kilo. The capture explicitly says 2; preserve that number when correcting the product.
+2 किलो चैंबर ऐड करो प्लीज	add_items	2 kg Chawal				hi-IN
+पंच पैकेट लुलु बिल में जोड़ो	add_items	5 packet Namak				hi-IN
+सांभर का स्टॉक के टायरो है	stock_query					hi-IN	voice	Chawal

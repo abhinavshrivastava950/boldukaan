@@ -31,7 +31,8 @@ CLOSE_WORDS = {
 CLOSE_JOINERS = "ಮತ್ತು|mattu|ಮತ್ತೆ|matte"
 
 WORDS = {
-    "please": "ದಯವಿಟ್ಟು|dayavittu|dayavitu|ಬೇಕು|beku|ಬೇಕಿದೆ|bekide|ತೆಗೆದುಕೊಳ್ಳಿ|tegedukolli|ಕೊಡಿರಿ|kodiri|ನೀಡಿ|needi",
+    "please": "ದಯವಿಟ್ಟು|dayavittu|dayavitu|ಬೇಕು|beku|ಬೇಕಿದೆ|bekide|ತೆಗೆದುಕೊಳ್ಳಿ|tegedukolli|ಕೊಡಿರಿ|kodiri|ನೀಡಿ|needi|ಪ್ಲೀಸ್",
+    "cash": "ಕ್ಯಾಶ್", "stock": "ಸ್ಟಾಕ್", "add": "ಆಡ್|ಆ್ಯಡ್",
     "daam": "ಬೆಲೆ|bele|ಬೆಲೆ ಎಷ್ಟು|bele eshtu",
     "sau": "ನೂರ|ನೂರಾ|noora", "hazaar": "ಸಾವಿರ|saavira|savira",
     "2 sau": "ಇನ್ನೂರು|ಇನ್ನೂರ|innooru|innoora", "3 sau": "ಮುನ್ನೂರು|ಮುನ್ನೂರ|munnooru|munnoora",
@@ -43,7 +44,7 @@ WORDS = {
     "ml": "ಎಂಎಲ್|ಎಂ ಎಲ್|ಮಿಲಿಲೀಟರ್|ಮಿಲಿ ಲೀಟರ್|milileeter",
     "packet": "ಪ್ಯಾಕೆಟ್|pyaaket", "dozen": "ಡಜನ್|dajan",
     "de do": "ಕೊಡಿ|ಕೊಡು|kodi|kodu", "khata mein likho": "ಖಾತೆಗೆ ಹಾಕಿ|ಖಾತೆಗೆ ಬರೆಯಿರಿ|khatege haaki|khaatege bareyiri|ಉಧಾರಕ್ಕೆ ಹಾಕಿ|udharakke haaki",
-    "chuka diya": "ಕೊಟ್ಟರು|kottaru|ಕೊಟ್ಟಿದಾಳೆ|kottidaale|ಪಾವತಿಸಿದರು|paavatisidaru",
+    "chuka diya": "ಕೊಟ್ಟರು|kottaru|ಕೊಟ್ಟಿದಾಳೆ|kottidaale|ಕೊಟ್ಟಿದ್ದಾಳೆ|ಕೊಟ್ಟಿದ್ದಾರೆ|ಪಾವತಿಸಿದರು|paavatisidaru",
     "paid": "ಪಾವತಿಯಾಯಿತು|paavatiyaayitu",
     "aaye": "stock ge bantu|ಸ್ಟಾಕಿಗೆ ಬಂತು",
     "aaya": "ಬಂತು|ಬಂದಿದೆ|ಬಂದವು|bantu|bandide|bandavu",

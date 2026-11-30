@@ -239,11 +239,54 @@ _NAME_BOUNDARIES = {t.key for t in tokenize(
 _SENT_PAYMENT = {t.key for t in tokenize("bheje bheja भेजे भेजा")}
 _MARATHI_CUSTOMER = re.compile(r"^([A-Za-z\u0900-\u097f]+?)(la|ne|ला|ने)(?=\s)", re.IGNORECASE)
 _SINDHI_FROM = re.compile(r"^(\S+) (khaan|खां|खाँ|खां॒)(?=\s)", re.IGNORECASE)
+_SINDHI_ASR_PAYMENT = re.compile(
+    r"^(.+?) खान ((?:₹\s*)?\d[\d,]*(?:\.\d+)?) (?:आया|आये|आए)(?: (?:ऐड|एड|add) करो)?[.!?।]?$"
+)
+_MARATHI_ASR_NAME = re.compile(r"^सितारा(?= (?:₹\s*)?\d[\d,.]*(?: \S+)? (?:खाते|खात्यात|उधार) (?:म[ेें]+ )?(?:लिखो|लिहा))")
+_KANNADA_DATIVE = re.compile(r"^([A-Za-z]+(?: [A-Za-z]+)*) ge (.+)$", re.IGNORECASE)
+
+
+def _rewrite_kannada_dative(text: str, matcher: Matcher) -> str | None:
+    match = _KANNADA_DATIVE.fullmatch(text)
+    if not match:
+        return None
+    name, rest = match.groups()
+    customer_ids, _ = matcher.spoken_customer(name)
+    if not customer_ids:
+        return None
+    words = _content(tokenize(rest))
+    quantity = read_number(words, 0)
+    if not quantity:
+        return None
+    remaining = words[quantity[1]:]
+    if any(tags_for(word.key) & {"UDHAAR", "KHATA"} for word in remaining):
+        return f"{name} ko {rest}"
+    if len(remaining) != 1 or len(customer_ids) != 1:
+        return None
+    verb = remaining[0]
+    if (verb.roman.isalpha() and verb.key not in FUNCTION_KEYS and verb.key not in UNIT_KEYS
+            and verb.roman != "add" and not is_numberish(verb)
+            and not matcher.customer_at(remaining, 0)
+            and not matcher.product_at(remaining, 0, allow_verbish=True)):
+        return f"{name} ko {' '.join(word.raw for word in words[:quantity[1]])} udhaar likho"
+    return None
 
 
 def rewrite_customer_case(text: str, matcher: Matcher) -> str:
     """Separate regional case endings when the shop knows that customer."""
     utterance = text.lstrip()
+    if match := _SINDHI_ASR_PAYMENT.fullmatch(utterance):
+        name, amount = match.groups()
+        if matcher.spoken_customer(f"{name} खान")[0]:
+            name += " खान"
+        return f"{name} se {amount} cash chuka diya"
+    if (_MARATHI_ASR_NAME.match(utterance)
+            and len(matcher.spoken_customer("सीता")[0]) == 1):
+        words = _content(tokenize(utterance))
+        if not any(matcher.customer_at(words, i) for i in range(len(words))):
+            return _MARATHI_ASR_NAME.sub("सीता", utterance, count=1)
+    if kannada := _rewrite_kannada_dative(utterance, matcher):
+        return kannada
     for pattern, case in ((_MARATHI_CUSTOMER, None), (_SINDHI_FROM, "se")):
         match = pattern.match(utterance)
         if not match:

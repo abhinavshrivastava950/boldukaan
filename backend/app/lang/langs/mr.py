@@ -64,7 +64,7 @@ ITEM_NAMES = {
     "Seb": "सफरचंद|safarchand|safar chand",
     "Aam": "आंबा|आंबे|aamba|amba|aambe",
     "Angoor": "द्राक्षे|draakshae|drakshe",
-    "Chawal": "तांदूळ|taandul",
+    "Chawal": "तांदूळ|तांदुळ|taandul",
     "Aata": "गव्हाचे पीठ|gavhache peeth|कणीक|kanik",
     "Toor Dal": "तूर डाळ|tur daal|tur dal",
     "Namak": "मीठ|meeth",
@@ -90,7 +90,7 @@ NAVIGATION = {
 }
 
 PRODUCTS = {
-    "Chawal": "तांदूळ|taandul", "Cheeni": "साखर|saakhar", "Doodh": "दूध|dudh",
+    "Chawal": ITEM_NAMES["Chawal"], "Cheeni": "साखर|saakhar", "Doodh": "दूध|dudh",
     "Namak": "मीठ|meeth", "Ande": "अंडी|अंडे|andi", "Sabun": "साबण|saaban",
     "Sarson Tel": "मोहरीचे तेल|mohariche tel", "Toor Dal": "तूर डाळ|tur daal", "Moong Dal": "मूग डाळ|moog daal",
     "Aata": "गव्हाचे पीठ|gavhache peeth|कणीक|kanik", "Ghee": "तूप|toop",
