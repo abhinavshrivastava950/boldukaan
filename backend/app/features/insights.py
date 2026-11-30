@@ -184,7 +184,7 @@ def weekly_sales(db, shop_id, at):
         days.append({"date": day.date().isoformat(), "sales_estimate": estimate,
                      "billed_paise": sum(part["amount_paise"] for part in payments),
                      "billed_cash_paise": sum(part["amount_paise"] for part in payments if part["mode"] == "cash"),
-                     "bill_count": len({part["bill_id"] for part in payments}),
+                     "bill_count": len({part["bill_id"] for part in payments if part["bill_id"] is not None}),
                      "udhaar_given_paise": credit_given(db, shop_id, day, end),
                      "collected_paise": sum(row["amount_paise"] for row in repayments(db, shop_id, day, end))})
     known = [day["sales_estimate"]["total_paise"] for day in days

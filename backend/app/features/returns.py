@@ -15,6 +15,7 @@ from ..lang.parse import ItemReq, parse
 from ..services import InvalidRecord, MissingRecord, credit, inventory, sales
 from . import Feature
 from .stock import stock_check
+from .stock_change import amount as spoken_amount
 
 
 _RETURN = {pkey(word) for word in ("wapas", "vapas", "return", "returned")}
@@ -22,6 +23,28 @@ _RETURN_VERB = {pkey(word) for word in ("aayi", "aaya", "aaye", "ayi", "kar", "k
                                        "kie", "ki", "liya", "diya", "de", "returned", "return")}
 _EXCHANGE = {pkey(word) for word in ("badle", "karke", "exchange")}
 _THAT_ITEM = {pkey(word) for word in ("voh", "woh", "wo", "vo", "vah", "yeh", "that")}
+_CASH = {pkey(word) for word in ("cash", "nakad", "nakd")}
+_SAME_PRICE = {tuple(pkey(word) for word in phrase.split())
+               for phrase in ("paise wahi", "paise same", "same price")}
+
+
+def _cash_refund(words):
+    """Require an explicit cash refund and one spoken amount in the second clause."""
+    if words and words[0].key in {pkey("karya"), pkey("maadidru")}:
+        words = words[1:]
+    keys = [word.key for word in words]
+    refund = pkey("refund")
+    if tuple(keys[-2:]) in {(pkey("wapas"), pkey("do")), (pkey("wapas"), pkey("dijiye"))}:
+        words = words[:-2]
+    elif keys.count(refund) == 1:
+        words = [word for word in words if word.key != refund]
+    else:
+        return None
+    payable = [word for word in words if word.key not in _CASH]
+    if len(words) - len(payable) != 1:
+        return None
+    amount = spoken_amount(payable, 0)
+    return amount[0] if amount and amount[0] > 0 and amount[1] == len(payable) else None
 
 
 def _item(tokens, matcher, language) -> ItemReq | None:
@@ -55,6 +78,26 @@ def _quantity(tokens) -> dict | None:
     return {"value": qty, "unit": unit, "factor": factor} if qty > 0 and end == len(tokens) else None
 
 
+def _same_item_exchange(words, matcher, language):
+    """Recognize an explicitly even swap without assuming an unstated replacement."""
+    if tuple(word.key for word in words[-2:]) not in _SAME_PRICE:
+        return None
+    body = words[:-2]
+    for i, word in enumerate(body):
+        tail = body[i + 1:]
+        if word.key == pkey("exchange") and (not tail or (
+                len(tail) == 1 and tail[0].key in {pkey("karo"), pkey("maadi")})):
+            if (item := _item(body[:i], matcher, language)) and item.value is not None:
+                return item, item
+        if word.key in _RETURN and tail and tail[0].key == pkey("leke") and (
+                tuple(token.key for token in tail[-2:]) == (pkey("naya"), pkey("do"))):
+            item = _item(body[:i], matcher, language)
+            other_qty = _quantity(tail[1:-2])
+            if item and item.value is not None and other_qty:
+                return item, replace(item, **other_qty)
+    return None
+
+
 def _available_lines(ctx, customer_id, product_id, *, item_id=None, latest_bill=False, include_exhausted=False):
     """Closed bill lines with an unreturned quantity, scoped to this shop."""
     filters, values = ["b.shop_id = ?", "b.status = 'closed'"], [ctx.shop_id]
@@ -81,6 +124,12 @@ class ReturnsFeature(Feature):
 
     def detect(self, u):
         words = u.words
+        denied = any("DENY" in (tags := tags_for(word.key)) and "NE" not in tags for word in words)
+        if not denied and (same := _same_item_exchange(words, u.m, u.language)):
+            returned, replacement = same
+            return replace(u.core, intent="returns.exchange",
+                           extra={"strong": True, "returned": asdict(returned), "replacement": asdict(replacement),
+                                  "exchange": True, "stock_neutral": True})
         if (exchange_word := next((i for i, word in enumerate(words) if word.key == pkey("exchange")), None)) is not None:
             incoming = _item(words[:exchange_word], u.m, u.language)
             return replace(u.core, intent="returns.exchange",
@@ -103,11 +152,16 @@ class ReturnsFeature(Feature):
             explicit_return = marker == i or words[marker].key in {pkey("aayi"), pkey("aaya"), pkey("aaye")}
             if incoming is None and not referenced_purchase and not explicit_return:
                 continue
+            stated = None
+            if (exchange_at is None and incoming and incoming.value is not None and
+                    not u.core.customer and not u.core.new_name and not denied):
+                stated = _cash_refund(words[marker + 1:])
             return replace(u.core, intent="returns.exchange" if exchange_at is not None else "returns.return",
                            extra={"strong": True, "returned": asdict(incoming) if incoming else None,
                                   "replacement": asdict(outgoing) if outgoing else None,
                                   "exchange": exchange_at is not None,
-                                  "ask_returned": incoming is None and not referenced_purchase})
+                                  "ask_returned": incoming is None and not referenced_purchase,
+                                  "stated_cash_refund": stated})
         return None
 
     def handle(self, ctx, p):
@@ -138,6 +192,21 @@ class ReturnsFeature(Feature):
             product = shop.product(replacement["product_id"])
             return shop.ask(self.name, "quantity", f"Kitna {product['name']} liya?",
                             f"कितना {product['name_hi']} लिया?", action)
+        if action.get("stock_neutral") or action.get("stated_cash_refund") is not None:
+            item = ItemReq(**returned)
+            product = shop.product(item.product_id)
+            qty = round(shop._qty_for(item, product), 4)
+            if (item.unit == "rs" or qty <= 0 or qty > inventory.MAX_QTY
+                    or shop._needs_pack_quantity(item, product, qty)):
+                return shop.ask(self.name, "returned_quantity", f"Kitna {product['name']} wapas aaya?",
+                                f"कितना {product['name_hi']} वापस आया?", action)
+            if action.get("stock_neutral"):
+                other = ItemReq(**replacement)
+                if other.unit == "rs" or round(shop._qty_for(other, product), 4) != qty:
+                    return Reply("Badle ki dono ginti ek jaisi boliye.",
+                                 "बदले की दोनों गिनती एक जैसी बोलिए।", "warn", status="failed")
+                return self._quote(ctx, action, product, qty, 0, None, None, "stock")
+            return self._quote(ctx, action, product, qty, action["stated_cash_refund"], None, None, "cash")
         cid = action.get("customer_id")
         pid = returned["product_id"] if returned else None
         if action.get("stock_only"):
@@ -209,7 +278,15 @@ class ReturnsFeature(Feature):
         text, say = f"{incoming} wapas stock mein jodun?", f"{incoming_hi} वापस स्टॉक में जोड़ूँ?"
         if not quantity_known:
             text, say = f"{incoming} ki wapsi likhun?", f"{incoming_hi} की वापसी लिखूँ?"
-        if mode == "stock":
+        stock_neutral = action.get("stock_neutral", False)
+        stated_cash = action.get("stated_cash_refund") is not None
+        if stock_neutral:
+            text = f"{incoming} badla, paise wahi. Likhun?"
+            say = f"{incoming_hi} बदला, पैसे वही। लिखूँ?"
+        elif stated_cash:
+            text = f"{incoming} stock mein wapas jodun aur {money(refund)} cash wapas doon?"
+            say = f"{incoming_hi} स्टॉक में वापस जोड़ूँ और {money_say(refund)} नकद वापस दूँ?"
+        elif mode == "stock":
             text = f"Bill nahi mila. Sirf stock mein {incoming} wapas jodun?"
             say = f"बिल नहीं मिला। सिर्फ़ स्टॉक में {incoming_hi} वापस जोड़ूँ?"
         if replacement:
@@ -237,7 +314,7 @@ class ReturnsFeature(Feature):
             text += f" Badle mein {outgoing} ka bill {money(sale)}."
             say += f" बदले में {outgoing_hi} का बिल {money_say(sale)}।"
         difference = sale - refund
-        if mode != "stock":
+        if mode != "stock" and not stated_cash:
             text += f" Wapas ki rakam {money(refund)}."
             say += f" वापसी की रकम {money_say(refund)}।"
             if mode == "udhaar":
@@ -263,6 +340,8 @@ class ReturnsFeature(Feature):
         card = {"type": "returns.review", "returned": {"name": product["name"], "qty": qty, "unit": product["unit"]},
                 "replacement": out_line, "returned_paise": refund, "total_paise": sale, "difference_paise": difference,
                 "mode": mode, "bill_id": line["bill_id"] if line else None}
+        if stock_neutral:
+            card["stock_neutral"] = True
         confirmed = dict(action, op="record", card=card, mode=mode, quantity=qty, product_id=product["id"],
                          confirmation_id=uuid4().hex,
                          amount_paise=abs(difference), item_id=line["id"] if line else None,
@@ -317,6 +396,9 @@ class ReturnsFeature(Feature):
                 cid, mode = action.get("customer_id"), action["mode"]
                 item_id, qty = action["item_id"], action["quantity"]
                 quantity_known = action.get("quantity_known", True)
+                stock_neutral = bool(action.get("stock_neutral"))
+                if stock_neutral:
+                    shop.product(action["product_id"])
                 if item_id:
                     lines = _available_lines(ctx, cid, action["product_id"], item_id=item_id)
                     if (not lines or lines[0]["returned_qty"] != action["returned_before"]
@@ -338,22 +420,23 @@ class ReturnsFeature(Feature):
                                           [{"mode": pay_mode, "amount_paise": card["total_paise"]}], at,
                                           label="Badle ka bill")
                 record_id = ctx.db.run("""INSERT INTO counter_returns (shop_id, source_bill_id, source_item_id,
-                    product_id, qty, amount_paise, mode, exchange_bill_id, ledger_id, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    product_id, qty, amount_paise, mode, exchange_bill_id, ledger_id, created_at, stock_neutral)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (ctx.shop_id, card["bill_id"], item_id, action["product_id"], qty, card["returned_paise"],
-                     mode, bill_id, ledger_id, iso(at)))
+                     mode, bill_id, ledger_id, iso(at), stock_neutral))
                 movement = (inventory.move(ctx, action["product_id"], "reversal", qty,
                                            ref_type="customer_return", ref_id=record_id, note="Maal wapas", at=at)
-                            if quantity_known else None)
+                            if quantity_known and not stock_neutral else None)
                 shop.emit("return_recorded", return_id=record_id, bill_id=bill_id,
                           movement_id=movement["id"] if movement else None,
                           ledger_id=ledger_id, amount_paise=card["returned_paise"])
-                shop.push_undo({"feature": self.name, "return_id": record_id, "label": "Saamaan wapas"})
+                shop.push_undo({"feature": self.name, "return_id": record_id,
+                                "label": "Saamaan badla" if stock_neutral else "Saamaan wapas"})
         except (InvalidRecord, MissingRecord):
             return Reply("Bill, daam ya stock badal gaya. Wapsi phir boliye.",
                          "बिल, दाम या स्टॉक बदल गया। वापसी फिर बोलिए।", "warn", status="failed")
-        return Reply("Wapsi likh di.", "वापसी लिख दी।",
-                     card=dict(card, type="returns.saved", return_id=record_id, exchange_bill_id=bill_id))
+        text, say = ("Badla likh diya.", "बदला लिख दिया।") if stock_neutral else ("Wapsi likh di.", "वापसी लिख दी।")
+        return Reply(text, say, card=dict(card, type="returns.saved", return_id=record_id, exchange_bill_id=bill_id))
 
     def undo(self, ctx, entry):
         from ..engine import Reply
@@ -378,20 +461,23 @@ class ReturnsFeature(Feature):
                         AND r.type = 'reversal')""", (ctx.shop_id, row["id"]))
                 source = ctx.db.one("SELECT quantity_known FROM bill_items WHERE shop_id = ? AND id = ?",
                                     (ctx.shop_id, row["source_item_id"]))
-                if source is None or source["quantity_known"]:
+                if not row["stock_neutral"] and (source is None or source["quantity_known"]):
                     if not movement or stock_check(ctx, shop.product(row["product_id"]), movement["qty"]):
                         raise InvalidRecord("the returned stock changed")
                     inventory.move(ctx, row["product_id"], "reversal", -movement["qty"],
                                    ref_type="return_undo", ref_id=movement["id"])
                 reversal_id = ctx.db.run("""INSERT INTO counter_returns (shop_id, source_bill_id, source_item_id,
-                    product_id, qty, amount_paise, mode, created_at, reverses_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    product_id, qty, amount_paise, mode, created_at, reverses_id, stock_neutral)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (ctx.shop_id, row["source_bill_id"], row["source_item_id"], row["product_id"], row["qty"],
-                     row["amount_paise"], row["mode"], iso(ctx.now()), row["id"]))
+                     row["amount_paise"], row["mode"], iso(ctx.now()), row["id"], row["stock_neutral"]))
                 shop.emit("return_reversed", return_id=reversal_id, reverses_id=row["id"])
         except (InvalidRecord, MissingRecord):
             shop.push_undo(entry)
             return Reply("Saamaan ya bill badal gaya. Wapsi radd nahi hui.",
                          "सामान या बिल बदल गया। वापसी रद्द नहीं हुई।", "warn", status="failed")
+        if row["stock_neutral"]:
+            return Reply("Badla radd kiya.", "बदला रद्द किया।")
         return Reply("Wapsi radd ki.", "वापसी रद्द की।")
 
 

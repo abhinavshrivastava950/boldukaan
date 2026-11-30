@@ -46,6 +46,7 @@ const LINE_EN = {
 };
 
 function entryLabel(key, entry, ctx) {
+  if (key === 'cash_sales' && entry.bill_id == null && entry.return_id != null) return `Cash wapsi #${entry.return_id}`;
   if (key === 'cash_sales') return commandButton(`Bill ${entry.bill_id}`, `bill number ${entry.bill_id} dikhao`, ctx,
     `बिल ${entry.bill_id} दिखाएँ|bill number ${entry.bill_id} dikhao|show bill ${entry.bill_id}`);
   if (key === 'cash_repayments') return `${entry.note || 'Khata jama'} · #${entry.id}`;
