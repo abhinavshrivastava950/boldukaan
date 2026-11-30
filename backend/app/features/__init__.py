@@ -53,6 +53,10 @@ class Feature:
     def answer(self, ctx: Ctx, pending: dict, p: Parse) -> Reply | None:
         return None
 
+    def still_relevant(self, ctx: Ctx, pending: dict) -> bool:
+        """Check whether a suspended question still applies to the current records."""
+        return True
+
     def confirmed(self, ctx: Ctx, action: dict) -> Reply:
         from ..engine import Reply
 

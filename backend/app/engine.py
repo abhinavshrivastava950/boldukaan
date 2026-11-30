@@ -351,6 +351,7 @@ class Shop:
             reply = Reply("Abhi koi sawaal nahi hai.", "अभी कोई सवाल नहीं है।")
         else:
             reply = self._respond(p)
+        stack = [question for question in stack if self._question_still_relevant(question)]
         active = self._pending()
         if stack and active is None:
             previous = stack.pop()
@@ -364,6 +365,11 @@ class Shop:
         if stack != self.db.get_kv("pending_stack", [], shop_id=self.shop_id):
             self.db.set_kv("pending_stack", stack, shop_id=self.shop_id)
         return reply
+
+    def _question_still_relevant(self, pending: dict) -> bool:
+        name = pending.get("feature") or pending.get("action", {}).get("feature")
+        feature = features.get(name) if name else None
+        return feature.still_relevant(self.ctx, pending) if feature else True
 
     def _pending_public(self, p: dict | None) -> dict | None:
         if not p:
