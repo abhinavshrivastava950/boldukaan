@@ -676,38 +676,38 @@ def _known_bulk_refs(ctx: Ctx) -> set[str]:
     """, {"shop": ctx.shop_id})}
 
 
-def _book_entries(ctx: Ctx) -> list[StatementEntry]:
-    args = (ctx.shop_id,)
-    bill_rows = ctx.db.q(
-        "SELECT p.id, p.amount_paise, b.created_at, COALESCE(p.ref, i.reference) AS reference"
-        " FROM bill_payments p JOIN bills b ON b.shop_id = p.shop_id AND b.id = p.bill_id"
-        " LEFT JOIN upi_inbox_matches m ON m.shop_id = b.shop_id AND m.bill_id = b.id"
-        " LEFT JOIN upi_inbox i ON i.shop_id = m.shop_id AND i.id = m.inbox_id"
-        " WHERE p.shop_id = ? AND p.mode = 'upi' AND b.status = 'closed' ORDER BY p.id", args,
-    )
-    ledger_rows = ctx.db.q(
-        "SELECT l.id, l.amount_paise, l.created_at, COALESCE(l.ref, i.reference) AS reference FROM ledger l"
-        " LEFT JOIN upi_inbox_matches m ON m.shop_id = l.shop_id AND m.ledger_id = l.id"
-        " LEFT JOIN upi_inbox i ON i.shop_id = m.shop_id AND i.id = m.inbox_id"
-        " WHERE l.shop_id = ? AND l.type = 'payment' AND l.reversed = 0 AND l.pay_mode = 'upi' ORDER BY l.id", args,
-    )
-    bulk_rows = ctx.db.q(f"""
-        SELECT r.inbox_id AS id, r.amount_paise, r.created_at, r.reference FROM ({_ACTIVE_BULK}) r
-        WHERE NOT EXISTS (
-            SELECT 1 FROM upi_inbox_matches m
-            LEFT JOIN ledger l ON l.shop_id = m.shop_id AND l.id = m.ledger_id
-            LEFT JOIN bills b ON b.shop_id = m.shop_id AND b.id = m.bill_id
-            WHERE m.shop_id = :shop AND m.inbox_id = r.inbox_id AND (l.reversed = 0 OR b.status = 'closed')
-        )
-    """, {"shop": ctx.shop_id})
-    return [
-        StatementEntry(f"{kind}:{row['id']}", row["amount_paise"], datetime.fromisoformat(row["created_at"]), row["reference"])
-        for kind, rows in (("bill", bill_rows), ("ledger", ledger_rows), ("inbox", bulk_rows)) for row in rows
-    ]
+def _statement_entries(ctx: Ctx, cutoff: datetime) -> list[StatementEntry]:
+    rows = ctx.db.q("SELECT id, csv FROM upi_statements WHERE shop_id = ? AND created_at <= ? ORDER BY id",
+                    (ctx.shop_id, iso(cutoff)))
+    entries = []
+    seen = Counter()
+    for row in rows:
+        counts = Counter()
+        for entry in parse_statement_csv(row["csv"]):
+            key = (entry.reference, entry.amount_paise, entry.timestamp)
+            counts[key] += 1
+            # Overlapping exports repeat rows. Retain multiplicity within a file
+            # when there is no reference to identify individual transactions.
+            if counts[key] <= seen[key] or entry.reference and counts[key] > 1:
+                continue
+            entries.append(StatementEntry(f"{row['id']}:{entry.id}", entry.amount_paise,
+                                          entry.timestamp, entry.reference))
+        seen |= counts
+    return entries
 
 
-def _reconciliation_card(ctx: Ctx, statement: list[StatementEntry]) -> dict:
-    result = reconcile_statement(statement, _book_entries(ctx))
+def statement_reconciliation(ctx: Ctx, *, cutoff: datetime | None = None) -> Reconciliation:
+    """Match every imported statement against the shop's receipts as of cutoff."""
+    cutoff = cutoff or ctx.now()
+    statement = _statement_entries(ctx, cutoff)
+    receipts = received_entries(ctx, datetime(1970, 1, 1, tzinfo=IST), cutoff)
+    books = [StatementEntry(row["receipt_id"], row["amount_paise"],
+                            datetime.fromisoformat(row["created_at"]), row["reference"]) for row in receipts]
+    return reconcile_statement(statement, books)
+
+
+def _reconciliation_card(ctx: Ctx) -> dict:
+    result = statement_reconciliation(ctx)
 
     def entry_dict(entry: StatementEntry) -> dict:
         return {**asdict(entry), "timestamp": entry.timestamp.isoformat()}
@@ -844,14 +844,13 @@ def _post_statement(request: Request, body: _StatementBody, idempotency_key: str
     with ctx.db.lock, ctx.db.transaction():
         if idempotency_key is not None:
             prior = ctx.db.one(
-                "SELECT s.csv FROM upi_statement_requests r"
-                " JOIN upi_statements s ON s.shop_id = r.shop_id AND s.digest = r.digest"
+                "SELECT 1 FROM upi_statement_requests r"
                 " WHERE r.shop_id = ? AND r.request_key = ?", (ctx.shop_id, idempotency_key),
             )
             if prior is not None:
-                return _reconciliation_card(ctx, parse_statement_csv(prior["csv"]))
+                return _reconciliation_card(ctx)
         try:
-            entries = parse_statement_csv(body.csv)
+            parse_statement_csv(body.csv)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         digest = hashlib.sha256(body.csv.encode("utf-8")).hexdigest()
@@ -860,7 +859,7 @@ def _post_statement(request: Request, body: _StatementBody, idempotency_key: str
         if idempotency_key is not None:
             ctx.db.run("INSERT INTO upi_statement_requests (shop_id, request_key, digest) VALUES (?, ?, ?)",
                        (ctx.shop_id, idempotency_key, digest))
-        return _reconciliation_card(ctx, entries)
+        return _reconciliation_card(ctx)
 
 
 @_router.post("/webhook")
@@ -1064,11 +1063,11 @@ class UpiFeature(Feature):
             )
             return Reply(text, say, card={"type": "upi.inbox", **state})
         if op == "reconcile":
-            row = ctx.db.one("SELECT csv FROM upi_statements WHERE shop_id = ? ORDER BY id DESC LIMIT 1", (ctx.shop_id,))
+            row = ctx.db.one("SELECT 1 FROM upi_statements WHERE shop_id = ? LIMIT 1", (ctx.shop_id,))
             if not row:
                 return Reply("Pehle UPI statement ki CSV daliye.", "पहले यूपीआई स्टेटमेंट की सीएसवी डालिए।",
                              card={"type": "upi.inbox", "needs_statement": True, **self.state(ctx)})
-            card = _reconciliation_card(ctx, parse_statement_csv(row["csv"]))
+            card = _reconciliation_card(ctx)
             count = len(card["matched"])
             return Reply(f"{count} UPI payment mil gaye.", f"{count} यूपीआई भुगतान मिल गए।", card=card)
         return None
