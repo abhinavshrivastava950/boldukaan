@@ -16,7 +16,7 @@ from . import Feature
 from .close_today import latest_close
 from .expenses import expense_entries, has_phrase, spoken_amount
 from .galla import (
-    close_card, close_message, count_message, credit_given, day_start, drawer_report, estimate_message,
+    close_card, close_message, close_update, count_message, credit_given, day_start, drawer_report, estimate_message,
     repayments, sale_payments, sales_estimate,
 )
 
@@ -318,7 +318,7 @@ def summary_message(report, at):
     estimate = report["sales_estimate"]
     gross_upi = report.get("upi_received_paise")
     if saved := report.get("saved_close"):
-        evidence = saved["evidence"]
+        evidence = saved["update"]["evidence"] if "update" in saved else saved["evidence"]
         text, say = close_message(evidence)
         return (f"{text} Nakad {fmt.money(evidence['cash_paise'])}, UPI {fmt.money(gross_upi)}.",
                 f"{say} नकद {fmt.money_say(evidence['cash_paise'])}, यूपीआई {fmt.money_say(gross_upi)}।")
@@ -391,7 +391,10 @@ class InsightsFeature(Feature):
             report["upi_received_paise"] = ctx.shop.today().get("upi_received_paise", report["sales_paise"]["upi"])
             record = latest_close(ctx.db, ctx.shop_id, day_start(at).date().isoformat())
             if record and record["kind"] != "draft":
-                report["saved_close"] = close_card(ctx, record)
+                saved = close_card(ctx, record)
+                if update := close_update(ctx, saved, at):
+                    saved["update"] = update
+                report["saved_close"] = saved
             estimate = report["sales_estimate"]
             text, say = (estimate_message(estimate) if op == "sales" and not report.get("saved_close")
                          and estimate["total_paise"] is not None
