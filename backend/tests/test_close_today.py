@@ -260,6 +260,63 @@ def test_single_count_also_asks_about_missing_cash(shop, monkeypatch):
     assert galla.drawer_report(shop.db, shop.shop_id, NOW)["latest_count"] is None
 
 
+@pytest.mark.parametrize(("command", "recipient", "amount"), [
+    ("doodh wale ko 260 diye", "doodh wale", 26000),
+    ("260 doodh wale ko diye", "doodh wale", 26000),
+    ("doodh wale ko 260 rupaye diye", "doodh wale", 26000),
+    ("doodhwale ko 260 diye", "doodhwale", 26000),
+    ("sabzi wale ko 150 diye", "sabzi wale", 15000),
+    ("260 rupaye doodh waale ko de diye", "doodh waale", 26000),
+    ("doodh wala ko diya 260 rupaye", "doodh wala", 26000),
+    ("दूधवाले को ₹260 दे दिए", "दूधवाले", 26000),
+    ("chai wale ko 40 diye", "chai wale", 4000),
+])
+def test_spoken_vendor_payout_reads_back_and_never_adds_items(shop, monkeypatch, command, recipient, amount):
+    monkeypatch.setattr(features, "now", lambda: NOW)
+    draft = shop.handle(command)
+    assert draft["intent"] == "galla.payout"
+    assert draft["reply"]["text"] == f"Galle se ₹{amount // 100} {recipient} ko diye, likhun?"
+    assert galla.drawer_report(shop.db, shop.shop_id, NOW)["lines"]["payouts"]["amount_paise"] == 0
+    confirmed = approve(shop, draft)
+    assert confirmed["state"]["bill"]["total_paise"] == 0
+    assert not confirmed["state"]["bill"]["items"]
+    assert confirmed["card"]["lines"]["payouts"]["amount_paise"] == amount
+
+
+@pytest.mark.parametrize(("command", "category", "amount"), [
+    ("kiraye ke 5000 diye", "kiraya", 500000),
+    ("bijli ka bill 900 bhara", "bijli", 90000),
+    ("rent 5000 cash diya", "kiraya", 500000),
+    ("salary 3500 diye", "salary", 350000),
+])
+def test_spoken_operating_cost_is_an_expense(shop, monkeypatch, command, category, amount):
+    monkeypatch.setattr(features, "now", lambda: NOW)
+    draft = shop.handle(command)
+    assert draft["intent"] == "expenses.record"
+    if not draft["card"]:
+        draft = shop.handle("nakad")
+    assert draft["card"]["category"] == category
+    assert draft["card"]["amount_paise"] == amount
+    assert approve(shop, draft)["card"]["category"] == category
+    assert not shop.customers()
+
+
+@pytest.mark.parametrize("payout", ["doodhwale ko 260 diye", "doodh wala ko 260 diye"])
+def test_vendor_name_variants_are_reused_by_the_close(shop, monkeypatch, payout):
+    monkeypatch.setattr(features, "now", lambda: NOW)
+    approve(shop, shop.handle(payout))
+    draft = shop.handle("Subah 500 the, doodh wale ko 260 diye, ab galle mein 4200 hain")
+    assert draft["card"]["rows"][1]["note"] == "Pehle se likha hai"
+    saved = approve(shop, draft)
+    assert saved["card"]["evidence"]["cash_lines"]["payouts"]["amount_paise"] == 26000
+
+
+def test_a_milk_order_without_payment_wording_still_adds_items(shop):
+    demo = Shop(shop.db)
+    result = demo.handle("do packet doodh")
+    assert result["intent"] == "add_items"
+
+
 def test_yesterday_close_uses_yesterdays_books_and_survives_restart(shop, monkeypatch):
     monkeypatch.setattr(features, "now", lambda: NOW)
     yesterday = NOW - timedelta(days=1)

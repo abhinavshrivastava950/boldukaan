@@ -12,7 +12,7 @@ from . import Feature
 
 CATEGORIES = {
     "bijli": ("Bijli", "बिजली", "electricity"),
-    "kiraya": ("Kiraya", "किराया", "rent"),
+    "kiraya": ("Kiraya", "किराया", "rent", "kiraye", "किराये", "किराए"),
     "transport": ("Transport", "आना-जाना", "auto", "rickshaw", "bus", "taxi", "bhaada"),
     "salary": ("Pagaar", "पगार", "salary", "tankhwa"),
     "chai_nashta": ("Chai nashta", "चाय नाश्ता", "chai-nashta", "tea snacks"),

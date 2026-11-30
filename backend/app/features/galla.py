@@ -1,18 +1,20 @@
 """Cash drawer entries and traceable daily reconciliation."""
 
 import json
+import re
 from dataclasses import replace
 from datetime import date, datetime, timedelta
 
 from .. import fmt
 from ..db import IST, iso
+from ..lang.lexicon import UNIT_KEYS
 from ..lang.numbers import read_number
 from ..lang.normalize import tokenize
 from ..services import credit, sales
 from ..services.inventory import MAX_PAISE
 from . import Feature
 from . import close_today
-from .expenses import expense_entries, has_phrase, spoken_amount
+from .expenses import PAYMENT_MODES, expense_entries, has_phrase, spoken_amount
 from .upi import received_entries
 
 
@@ -41,6 +43,9 @@ CREATE TABLE IF NOT EXISTS drawer_opening_corrections (
 );
 """
 
+_VENDOR_SUFFIX = re.compile(r"([vw]aa?l[ae])$")
+_GAVE_CASH = {"diya", "diyaa", "diye", "die", "dediya", "dediye", "dedie"}
+
 
 def day_start(at):
     return at.astimezone(IST).replace(hour=0, minute=0, second=0, microsecond=0)
@@ -53,7 +58,50 @@ def close_cutoff(day, now):
     return min(now, start + timedelta(days=1, seconds=-1))
 
 
+def _payout_prefix(tokens):
+    number = read_number(tokens, 0) if tokens and tokens[0].roman not in {"chai", "chay", "chaay"} else None
+    if number:
+        for end in (number[1] + 1, number[1]):
+            if end < len(tokens) and (amount := spoken_amount(tokens[:end], standalone=True)) is not None:
+                return tokens[end:], amount
+    return tokens, None
+
+
+def _vendor_payout(tokens):
+    """Read a cash payment with an explicit vendor and exactly one amount."""
+    words = [token for token in tokens if not token.sep]
+    if any(has_phrase(words, mode) for mode in PAYMENT_MODES["upi"]):
+        return None
+    if has_phrase(words[:2], "galle se"):
+        words = words[2:]
+    marker = next((i for i, token in enumerate(words) if token.roman == "ko"), 0)
+    if not marker:
+        return None
+    recipient, before = _payout_prefix(words[:marker])
+    if before is not None and recipient[0].key in UNIT_KEYS:
+        return None
+    suffix = _VENDOR_SUFFIX.search(recipient[-1].roman)
+    if not suffix or (len(recipient) == 1 and not suffix.start()):
+        return None
+    tail = words[marker + 1:]
+    verbs = [i for i, token in enumerate(tail) if token.roman in _GAVE_CASH]
+    if len(verbs) != 1:
+        return None
+    end = verbs[0]
+    start = end - 1 if end and tail[end - 1].roman == "de" else end
+    amount_tokens = tail[:start] + tail[end + 1:]
+    after = spoken_amount(amount_tokens, standalone=True)
+    if before is None and after is None:
+        return None
+    if before is not None and any(token.roman not in {"cash", "nakad"} for token in amount_tokens):
+        return None
+    return {"kind": "payout", "amount_paise": after if before is None else before,
+            "recipient": " ".join(token.raw.lower() for token in recipient)}
+
+
 def parse_drawer(tokens):
+    if vendor := _vendor_payout(tokens):
+        return vendor
     if has_phrase(tokens, "galle se"):
         kind = "payout"
     elif has_phrase(tokens, "aaj ka galla") or has_phrase(tokens, "आज का गल्ला") or (
@@ -312,12 +360,12 @@ def _payout_recipient(note, amount):
         return tuple(token.key for token in tokens[words.index("to") + 1:])
     if "ko" in words:
         tokens = tokens[:words.index("ko")]
-    if tokens and tokens[0].roman not in {"chai", "chay", "chaay"} and (number := read_number(tokens, 0)):
-        # Only remove an amount prefix if it is the amount that was recorded.
-        for end in (number[1] + 1, number[1]):
-            if end < len(tokens) and spoken_amount(tokens[:end], standalone=True) == amount:
-                tokens = tokens[end:]
-                break
+    recipient, prefix_amount = _payout_prefix(tokens)
+    if prefix_amount == amount:
+        tokens = recipient
+    if tokens and (suffix := _VENDOR_SUFFIX.search(tokens[-1].roman)):
+        stem = tokens[-1].roman[:suffix.start()]
+        tokens = tokens[:-1] + tokenize(f"{stem} wale")
     return tuple(token.key for token in tokens)
 
 
@@ -555,7 +603,8 @@ class GallaFeature(Feature):
         return self._review(ctx, {"feature": self.name, "op": kind, "amount_paise": p.extra["amount_paise"],
                                   "estimate_first": any(has_phrase(tokenize(p.heard), phrase)
                                                         for phrase in ("aaj galle mein", "आज गल्ले में")),
-                                  "note": p.heard if kind == "payout" else ""})
+                                  "note": p.heard if kind == "payout" else "",
+                                  "recipient": p.extra.get("recipient")})
 
     def _close(self, ctx, days_ago=0):
         from .. import counter_batch
@@ -661,7 +710,10 @@ class GallaFeature(Feature):
                              "warn", status="failed")
             text, say = f"{fmt.money(amount)} se galla shuru karun?", f"{fmt.money_say(amount)} से गल्ला शुरू करूँ?"
         elif kind == "payout":
-            text, say = f"Galle se {fmt.money(amount)} diye, likhun?", f"गल्ले से {fmt.money_say(amount)} दिए, लिखूँ?"
+            recipient = action.get("recipient")
+            to, to_hi = (f" {recipient} ko", f" {recipient} को") if recipient else ("", "")
+            text = f"Galle se {fmt.money(amount)}{to} diye, likhun?"
+            say = f"गल्ले से {fmt.money_say(amount)}{to_hi} दिए, लिखूँ?"
         else:
             at = ctx.now()
             report = drawer_report(ctx.db, ctx.shop_id, at)
