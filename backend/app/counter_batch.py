@@ -108,6 +108,11 @@ def _row(shop: Shop, p: Parse, fragment: str, matcher: Matcher, drawer: bool) ->
     return None
 
 
+def _ask_order(row: dict) -> tuple[int, int]:
+    """Missing amounts are asked one at a time: the drawer count first, then the opening float."""
+    return ({"count": 0, "opening": 1}.get(row["kind"], 2), row["id"])
+
+
 def _missing_amount(row: dict) -> bool:
     amount = row["amount_paise"]
     return amount is None or amount > MAX_PAISE or (row["kind"] not in {"opening", "count"} and amount <= 0)
@@ -152,11 +157,11 @@ def review(shop: Shop, action: dict) -> Reply:
     if counts and current_opening is None and not opening:
         rows = [*rows, {"id": max(row["id"] for row in rows) + 1, "kind": "opening", "amount_paise": None, "note": "",
                         "customer_id": None, "customer_name": None, "candidates": []}]
-    asks = []  # (opening first?, Roman question, Hindi question)
+    asks = []  # (order, Roman question, Hindi question); the reply asks only the first one
     if opening > 1 or counts > 1:
-        asks.append((1, "Shuru ki rakam aur ginti ek-ek baar boliye.", "शुरू की रकम और गिनती एक-एक बार बोलिए।"))
+        asks.append(((-1, 0), "Shuru ki rakam aur ginti ek-ek baar boliye.", "शुरू की रकम और गिनती एक-एक बार बोलिए।"))
     if unresolved:
-        asks.append((1, "Yeh hissa samajh nahi aaya. Poora hisaab dobara boliye.",
+        asks.append(((-1, 1), "Yeh hissa samajh nahi aaya. Poora hisaab dobara boliye.",
                      "यह हिस्सा समझ नहीं आया। पूरा हिसाब दोबारा बोलिए।"))
     repeated = Counter(row["kind"] for row in rows if _missing_amount(row))
     unnamed = sum(row["kind"] == "cash_repayment" and row["customer_id"] is None for row in rows)
@@ -174,13 +179,13 @@ def review(shop: Shop, action: dict) -> Reply:
             question, question_hi = ASK_AMOUNT[row["kind"]]
             if repeated[row["kind"]] > 1:
                 question, question_hi = f"Entry {row['id']}: {question}", f"एंट्री {row['id']}: {question_hi}"
-            asks.append((0 if row["kind"] == "opening" else 2, question, question_hi))
+            asks.append((_ask_order(row), question, question_hi))
         if missing_customer:
             meta["missing"].append("customer_id")
             question, question_hi = ASK_CUSTOMER
             if unnamed > 1:
                 question, question_hi = f"Entry {row['id']}: {question}", f"एंट्री {row['id']}: {question_hi}"
-            asks.append((2, question, question_hi))
+            asks.append(((3, row["id"]), question, question_hi))
             meta["customers"] = [shop.customer(cid)["name"] for cid in row["candidates"]]
             options.extend({"label": name, "send": f"entry {row['id']} khata {name}"}
                            for name in meta["customers"])
@@ -229,8 +234,8 @@ def review(shop: Shop, action: dict) -> Reply:
         reply = shop.confirm(action, ". ".join(text) + ". Sab likhun?", "। ".join(say) + "। सब लिखूँ?", card)
         shop._set_pending(dict(shop._pending(), card=card))
         return reply
-    prompt = " ".join(problems)
-    spoken = " ".join(question_hi for _, _, question_hi in asks)
+    # One question at a time, so a bare spoken amount always answers the question that was asked.
+    prompt, spoken = asks[0][1], asks[0][2]
     if action.get("close") and not unresolved and all(_missing_amount(row) for row in rows):
         # A bare "close today": show the one sentence that closes the day.
         example = ("doodh wale ko 260 diye, ab galle mein 4200 hain" if current_opening is not None
@@ -283,8 +288,8 @@ def edit(shop: Shop, pending: dict, text: str, language: str | None = None) -> R
         selected = [row for row in rows if pending["card"]["row_meta"][str(row["id"])]["missing"] == ["amount_paise"]]
         if not selected:
             return None
-        # A bare amount answers the first open question; the opening float is always asked first.
-        selected = sorted(selected, key=lambda row: (row["kind"] != "opening", row["id"]))[:1]
+        # A bare amount answers the one question the review asked (see _ask_order).
+        selected = sorted(selected, key=_ask_order)[:1]
         edit_kind = "amount"
     else:
         return None

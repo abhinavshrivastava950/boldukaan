@@ -155,17 +155,19 @@ def test_opening_draft_resumes_after_upi_and_undo_includes_cash_adjustments(shop
     assert galla.drawer_report(shop.db, shop.shop_id, NOW)["latest_count"] is None
 
 
-def test_bare_close_today_asks_in_plain_words_and_bare_amounts_fill_in_order(shop, monkeypatch):
+def test_bare_close_today_asks_one_plain_question_at_a_time(shop, monkeypatch):
     monkeypatch.setattr(features, "now", lambda: NOW)
     review = shop.handle("close today")
     text = review["reply"]["text"]
     assert "Entry 1" not in text
-    assert "Galle ki shuru ki rakam boliye" in text and "Galle mein abhi kitne rupaye hain?" in text
+    assert text.startswith("Galle mein abhi kitne rupaye hain?")
+    assert "shuru ki rakam" not in text
     assert "ek line mein boliye: 'subah 500 the" in text
-    opening = shop.handle("500")
-    assert [row["amount_paise"] for row in opening["card"]["rows"]] == [50000, None]
-    assert opening["reply"]["text"].startswith("Galle mein abhi kitne rupaye hain?")
+    assert [meta["missing"] for meta in review["card"]["row_meta"].values()] == [["amount_paise"], ["amount_paise"]]
     counted = shop.handle("4200")
-    assert counted["card"]["ready"]
-    assert [row["amount_paise"] for row in counted["card"]["rows"]] == [50000, 420000]
+    assert [(row["kind"], row["amount_paise"]) for row in counted["card"]["rows"]] == [("opening", None), ("count", 420000)]
+    assert counted["reply"]["text"].startswith("Galle ki shuru ki rakam boliye")
+    opened = shop.handle("500")
+    assert opened["card"]["ready"]
+    assert [row["amount_paise"] for row in opened["card"]["rows"]] == [50000, 420000]
     assert shop.handle("haan")["status"] == "done"
