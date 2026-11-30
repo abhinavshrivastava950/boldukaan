@@ -116,6 +116,10 @@ def _number(match):
     return str(total + group)
 
 
+def fold_english_cardinals(text: str) -> str:
+    return _CARDINAL.sub(_number, text)
+
+
 def rewrite_english_asr(text: str) -> str:
     """Rewrite English words in a phonetic English command, preserving names and Hindi."""
     text = _PADD_PAYMENT.sub(r"\1पेड", text)
@@ -156,7 +160,7 @@ def rewrite_english_asr(text: str) -> str:
     mapped = re.sub(r"^(?:please\s+)?(show|open)\s+(?:(?:me|my|the)\s+)*", r"\1 ", mapped, flags=re.IGNORECASE)
     mapped = re.sub(r"\bby\s+(upi|cash)\b", r"\1", mapped, flags=re.IGNORECASE)
     mapped = re.sub(r"\b(half|quarter)\s+a\s+(?=(?:litre|kilo|kg|packet)\b)", r"\1 ", mapped)
-    mapped = _CARDINAL.sub(_number, mapped) if native_number or english else mapped
+    mapped = fold_english_cardinals(mapped) if native_number or english else mapped
     for pattern, replacement in _COMMANDS:
         if match := pattern.fullmatch(mapped.strip(" \t\r\n,.!?।")):
             return match.expand(replacement)
