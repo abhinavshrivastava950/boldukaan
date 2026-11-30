@@ -6,9 +6,10 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException, Request
 
+from app import db as storage
 from app.db import Database
 from app.engine import Shop
-from app.features import importer
+from app.features import galla, importer
 from app.services import credit
 
 
@@ -115,16 +116,66 @@ def test_review_confirm_idempotency_and_batch_undo(shop, monkeypatch):
     assert shop.balance(ramesh) == original_due + 45050
     assert shop.balance(sita) == 12000
     assert shop.handle("haan", "button", "confirm-import", pending_id=pending) == committed
-    credits = shop.db.q("SELECT id, type, amount_paise FROM ledger WHERE shop_id = ? AND note = ? ORDER BY id",
-                        (shop.shop_id, importer.NOTE))
-    assert [(row["type"], row["amount_paise"]) for row in credits] == [("credit", 45050), ("credit", 12000)]
+    openings = shop.db.q("SELECT id, type, amount_paise FROM ledger WHERE shop_id = ? AND note = ? ORDER BY id",
+                         (shop.shop_id, importer.NOTE))
+    assert [(row["type"], row["amount_paise"]) for row in openings] == [("opening", 45050), ("opening", 12000)]
 
     assert shop.handle("galat ho gaya", "voice")["status"] == "done"
     assert shop.balance(ramesh) == original_due
     assert shop.balance(sita) == 0
     reversals = shop.db.q("SELECT reverses_id FROM ledger WHERE shop_id = ? AND type = 'reversal' ORDER BY id",
                           (shop.shop_id,))
-    assert [row["reverses_id"] for row in reversals] == [row["id"] for row in credits]
+    assert [row["reverses_id"] for row in reversals] == [row["id"] for row in openings]
+
+
+def test_opening_balance_is_excluded_from_todays_close_and_totals(shop):
+    today = shop.ctx.now()
+    ramesh = customer_id(shop, "Ramesh Kumar")
+    previous = shop.balance(ramesh)
+    given = galla.credit_given(shop.db, shop.shop_id, galla.day_start(today), today)
+    result = review(shop, dict(name="Ramesh", amount_rupees="450", customer_id=ramesh))
+    assert shop.handle("haan", pending_id=result["reply"]["actions"][0]["pending_id"])["status"] == "done"
+    assert shop.balance(ramesh) == previous + 45000
+    assert shop.state()["features"]["galla"]["today"]["udhaar_given_paise"] == given
+    close = shop.handle("aaj ka hisaab band karo")
+    assert close["card"]["estimate"]["udhaar_given_paise"] == given
+
+    new_customer = credit.add_customer(shop.ctx, "New khata", "नया खाता")
+    opening_id = credit.record_opening(shop.ctx, new_customer, 45000, "Close opening")
+    assert credit.record_opening(shop.ctx, new_customer, 0, "Zero opening") is None
+    credit.record(shop.ctx, new_customer, "payment", 15000, "Cash received")
+    assert shop.balance(new_customer) == 30000
+    assert credit.reverse(shop.ctx, opening_id, "Undo opening")
+    assert shop.balance(new_customer) == -15000
+    assert credit.period_totals(shop.ctx, storage.iso(galla.day_start(today)))["udhaar_given"] == given
+
+
+def test_migrate_legacy_import_rows_in_place_and_keep_reversal_links(tmp_path, monkeypatch):
+    db_path = tmp_path / "old-shop.db"
+    with monkeypatch.context() as patches:
+        patches.setattr(storage, "SCHEMA", storage.SCHEMA.replace("'credit', 'opening',", "'credit',", 1))
+        patches.setattr(Database, "_migrate_ledger_opening", lambda self: None)
+        old_db = Database(db_path)
+        old_shop = Shop(old_db)
+        ramesh = customer_id(old_shop, "Ramesh Kumar")
+        active = credit.record(old_shop.ctx, ramesh, "credit", 45000, importer.NOTE)
+        obsolete = credit.record(old_shop.ctx, ramesh, "credit", 10000, importer.NOTE)
+        reversal = credit.reverse(old_shop.ctx, obsolete, "Imported twice")
+        fresh = credit.record(old_shop.ctx, ramesh, "credit", 1000, "Fresh credit")
+        before = old_shop.balance(ramesh)
+        old_db.conn.close()
+
+    db = Database(db_path)
+    migrated = Shop(db)
+    assert migrated.balance(ramesh) == before
+    assert not db.q("PRAGMA foreign_key_check")
+    rows = {row["id"]: row for row in credit.history(migrated.ctx, ramesh)}
+    assert rows[active]["type"] == rows[obsolete]["type"] == "opening"
+    assert rows[fresh]["type"] == "credit"
+    assert rows[reversal]["type"] == "reversal"
+    assert rows[reversal]["reverses_id"] == obsolete
+    assert any(row["name"] == "ledger_customer" for row in db.q("PRAGMA index_list(ledger)"))
+    db.conn.close()
 
 
 def test_review_rejects_unknown_duplicate_and_ambiguous_matches(shop):
