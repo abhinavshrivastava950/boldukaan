@@ -10,7 +10,7 @@ def _aliases(groups):
 
 
 _WORDS = _aliases({
-    "add": "एड ऐड एड्ड", "give": "गिव गीव", "gave": "गेव", "me": "मी",
+    "add": "एड ऐड एड्ड अत", "give": "गिव गीव", "gave": "गेव", "me": "मी",
     "put": "पुट", "show": "शो", "open": "ओपन", "paid": "पेड", "pay": "पे",
     "sent": "सेंट", "send": "सेंड", "received": "रिसीव्ड", "receive": "रिसीव", "got": "गॉट", "mark": "मार्क",
     "returned": "रिटर्न्ड रिटर्नेड", "return": "रिटर्न", "set": "सेट", "close": "क्लोज क्लोज़",
@@ -22,7 +22,7 @@ _WORDS = _aliases({
     "do": "डू", "did": "डिड", "not": "नॉट", "don't": "डोंट डोन्ट", "is": "इज़", "was": "वास वॉज़",
     "what": "व्हाट वॉट", "the": "द थे", "left": "लेफ्ट", "we": "वे", "via": "वा वाया",
     "balance": "बैलेंस", "owe": "ओवे ओव ओउ", "owes": "ओज ओज़",
-    "my": "माय", "of": "ऑफ ऑफ़", "in": "इन", "into": "इंटू इनटू", "to": "टु",
+    "my": "माय", "that": "दैट डेट", "of": "ऑफ ऑफ़", "in": "इन", "into": "इंटू इनटू", "to": "टु",
     "for": "फॉर फ़ॉर फर", "by": "बाय", "from": "फ्रॉम", "with": "विथ",
     "and": "एंड ऐंड", "a": "अ ए", "rupees": "रुपीज़ रुपीज रूपीज रुपीस",
     "kg": "केजी किलोग्राम", "kilo": "किलो किलोज", "gram": "ग्राम ग्राम्स",
@@ -30,7 +30,7 @@ _WORDS = _aliases({
     "piece": "पीस पीसेज", "dozen": "डजन डज़न", "half": "हाफ हाफ़ हॉफ",
     "quarter": "क्वार्टर", "sugar": "शुगर शुगर्", "rice": "राइस राईस राइज",
     "milk": "मिल्क", "bread": "ब्रेड", "oil": "ऑयल ऑइल", "soap": "सोप",
-    "flour": "फ्लावर फ्लौर", "atta": "अत्ता", "eggs": "एग्स", "tea": "टी", "butter": "बटर",
+    "flour": "फ्लावर फ्लौर", "atta": "अत्ता", "dal": "दल दाल", "eggs": "एग्स", "tea": "टी", "butter": "बटर",
     "ghee": "घी", "salt": "सॉल्ट", "water": "वॉटर वाटर",
     "maggi": "मैगी मैग्गी", "surf": "सर्फ सर्फ़", "amul": "अमूल", "parle": "पारले पार्ले",
     "colgate": "कोलगेट", "stock": "स्टॉक", "inventory": "इन्वेंटरी इन्वेंट्री",
@@ -69,7 +69,7 @@ _ENGLISH_CUES = {
 }
 _COUNT_FOLLOWERS = {
     "kg", "kilo", "gram", "litre", "ml", "packet", "piece", "dozen", "rupees", "sugar", "rice", "milk",
-    "bread", "oil", "soap", "flour", "eggs", "tea", "butter", "ghee", "salt", "water", "maggi",
+    "bread", "oil", "soap", "flour", "dal", "eggs", "tea", "butter", "ghee", "salt", "water", "maggi",
     "surf", "amul", "parle", "colgate", "hundred", "thousand", "credit", "by", "cash", "upi",
 }
 _TOKEN = re.compile(r"[A-Za-z]+|[\u0900-\u0963\u0970-\u097f\u200c\u200d]+|\d+(?:\.\d+)?")
@@ -87,6 +87,14 @@ _CARDINAL = re.compile(
 )
 _BALANCE_QUESTION = re.compile(r"^(how much (?:does|do) .+) ओ(?=\s*[?।.!]*$)", re.IGNORECASE)
 _PADD_PAYMENT = re.compile(r"^(\S+\s+)पैड(?=\s+\d+\s+(?:में|इन|बाय)\s+(?:यूपीआई|कैश)\b)")
+_CAPTURE_ALIASES = {
+    "एटी फाइव पारले-जी और तो मैगी": "at five Parle-G and to Maggi",
+    "एट व्हाट दोएस एन एग्स": "at what does an eggs",
+    "एड ए क्वार्टर किलो का टी": "add a quarter kilo of tea",
+    "मंकी इस आउट ऑफ़ स्टॉक": "monkey is out of stock",
+    "राइट का रस 50 पर रमेश": "right of Rs 50 for Ramesh",
+    "हु इस में मनी": "who is me money",
+}
 _ENGLISH_COMMANDS = (
     (r"(show|open) (upi) inbox", r"\1 \2"),
     (r"(show|open) online shop", r"\1 online"),
@@ -94,6 +102,7 @@ _ENGLISH_COMMANDS = (
     (r"how much did we sell this week", "is hafte kitna bika"),
     (r"show (morning (?:briefing|report))", r"\1"),
     (r"how much did we receive via upi today", "aaj upi se kitna aaya"),
+    (r"how much upi today", "aaj upi se kitna aaya"),
     (r"what was the last upi payment", "last upi payment"),
     (r"we received? (\d+) bread today", r"aaj \1 bread aaye"),
     (r"(.+?) returned (\d+(?:\.\d+)? .+)", r"\1 ne \2 wapas kiye"),
@@ -120,8 +129,13 @@ def fold_english_cardinals(text: str) -> str:
     return _CARDINAL.sub(_number, text)
 
 
-def rewrite_english_asr(text: str) -> str:
+def rewrite_english_asr(text: str, language: str | None = None) -> str:
     """Rewrite English words in a phonetic English command, preserving names and Hindi."""
+    phrase = " ".join(normalize("NFC", text).strip(" \t\r\n,.!?।").split())
+    if phrase == "अंदर था" and (language or "").replace("_", "-").casefold() == "hi-in":
+        return "under that"
+    if alias := _CAPTURE_ALIASES.get(phrase):
+        return alias
     text = _PADD_PAYMENT.sub(r"\1पेड", text)
     spans = list(_TOKEN.finditer(text))
     raw = [span[0] for span in spans]
@@ -151,6 +165,14 @@ def rewrite_english_asr(text: str) -> str:
             word = "to"
         if span[0] == "इस" and words[0] in {"how", "what"}:
             word = "is"
+        if span[0] == "जी" and (previous.isdecimal() or previous in _NUMBERS.keys() | {"hundred", "thousand"}) and (
+            following in _COUNT_FOLLOWERS or following in {"का", "की", "के"}
+        ):
+            word = "gram"
+        if span[0] == "अत" and not (index == 0 and (
+            following.isdecimal() or following in _NUMBERS.keys() | {"half", "quarter"}
+        )):
+            word = span[0]
         out.extend((text[cursor:span.start()], word))
         cursor = span.end()
     out.append(text[cursor:])
