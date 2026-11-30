@@ -80,15 +80,5 @@ Ramesh ko reminder bhej diya	score.reminder		Ramesh Kumar
 # Next morning follow-up
 kal ka baaki kaam	morning_followup.yesterday
 pending kya hai	morning_followup.yesterday
-# Staff
-Raju aaj aaya	staff.attendance
-Raju aaj chhutti pe hai	staff.attendance
-Raju ko 500 advance diya	staff.advance
-Raju ki salary 9000 mahina	staff.salary
-Raju came today	staff.attendance
-Raju is off today	staff.attendance
-Gave Raju 500 as advance	staff.advance
-Set Raju monthly salary to 9000	staff.salary
-Show Raju account	staff.summary
 what is pending from yesterday	morning_followup.yesterday
 कल का बाकी काम	morning_followup.yesterday

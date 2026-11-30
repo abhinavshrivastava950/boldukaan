@@ -571,7 +571,7 @@ class Shop:
         if core.intent == "set_price":
             return core
         navigates = core.intent.startswith("nav.")
-        if navigates and core.intent not in {"nav.online", "nav.khata"}:
+        if navigates and core.intent != "nav.online":
             return core
         tokens = tokenize(corrected)
         words = [token for token in tokens if not token.sep]
@@ -584,15 +584,9 @@ class Shop:
             if claim is None:
                 continue
             if navigates:
-                if claim.intent == "online.share" or (core.intent == "nav.khata"
-                                                        and claim.intent == "staff.summary"
-                                                        and claim.extra.get("strong") is True):
+                if claim.intent == "online.share":
                     return claim
             elif claim.extra.get("strong") is True or core.intent in {"unknown", "show_unknown"}:
-                if claim.intent == "staff.summary":
-                    if core.intent == "record_payment" or (
-                            core.intent == "balance_query" and core.customer and core.customer.ids):
-                        continue
                 return claim
         if core.intent in {"unknown", "show_unknown"} or (
             core.intent == "add_items" and "KITNA" in core.tags
