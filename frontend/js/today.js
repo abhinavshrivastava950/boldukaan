@@ -7,28 +7,40 @@ const cash = $('#today-cash');
 const upi = $('#today-upi');
 const udhaar = $('#today-udhaar');
 const empty = $('#today-empty');
+const panel = $('#today');
 
-export function renderToday({ today, features }, flashAll, firstPaint) {
-  const gallaToday = features?.galla?.today;
-  const closedByEstimate = gallaToday?.basis === 'count' || gallaToday?.basis === 'close';
-  const estimatedSales = closedByEstimate && Number.isInteger(gallaToday.sales_paise);
-  renderAmount(sales, estimatedSales ? gallaToday.sales_paise : today?.sales_total_paise, flashAll, firstPaint);
-  salesLabel.textContent = closedByEstimate ? 'Bikri (close se)' : 'Sales';
-  const unclassified = gallaToday?.unclassified_upi_paise;
-  unclassifiedUpi.hidden = !Number.isInteger(unclassified) || unclassified <= 0;
-  unclassifiedUpi.textContent = unclassifiedUpi.hidden ? '' : `${formatMoney(rupees(unclassified))} UPI baaki`;
-  renderAmount(udhaar, today?.udhaar_given_paise, flashAll, firstPaint);
-  empty.hidden = !today || estimatedSales || today.bills_count !== 0
-    || [today.sales_total_paise, today.cash_total_paise, today.upi_received_paise ?? today.upi_total_paise,
-      today.udhaar_given_paise, today.collected_paise].some((amount) => Number.isInteger(amount) && amount !== 0);
-  renderTodayPayments(today, null, gallaToday);
+function todayFigures({ today, features }, day) {
+  const galla = features?.galla;
+  const saved = galla?.close_today?.record?.estimate;
+  const count = galla?.today?.basis === 'count' ? galla.today : null;
+  return {
+    sales: saved?.estimated_paid_sales_paise ?? count?.sales_paise ?? today?.sales_total_paise,
+    cash: saved?.cash_paise ?? count?.cash_sales_paise ?? today?.cash_total_paise ?? day?.cash_paise,
+    upi: today?.upi_received_paise ?? today?.upi_total_paise ?? day?.upi_paise,
+    udhaar: today?.udhaar_given_paise,
+    unclassified: saved?.unclassified_paise ?? galla?.today?.unclassified_upi_paise,
+    label: saved ? 'Bikri (close se)' : count ? 'Bikri (ginti se)' : 'Sales',
+  };
 }
 
-export function renderTodayPayments(today, day, gallaToday) {
-  const closedByEstimate = gallaToday?.basis === 'count' || gallaToday?.basis === 'close';
-  const estimatedCash = closedByEstimate && Number.isInteger(gallaToday.cash_sales_paise);
-  renderAmount(cash, (estimatedCash ? gallaToday.cash_sales_paise : null) ?? today?.cash_total_paise ?? day?.cash_paise, false, true);
-  renderAmount(upi, today?.upi_received_paise ?? today?.upi_total_paise ?? day?.upi_paise, false, true);
+export function renderToday(state, flashAll, firstPaint) {
+  const figures = todayFigures(state);
+  renderAmount(sales, figures.sales, flashAll, firstPaint);
+  salesLabel.textContent = figures.label;
+  const unclassified = figures.unclassified;
+  unclassifiedUpi.hidden = !Number.isInteger(unclassified) || unclassified <= 0;
+  unclassifiedUpi.textContent = unclassifiedUpi.hidden ? '' : `${formatMoney(rupees(unclassified))} UPI baaki`;
+  renderAmount(udhaar, figures.udhaar, flashAll, firstPaint);
+  const isEmpty = [figures.sales, figures.cash, figures.upi, figures.udhaar].every(amount => amount === 0);
+  panel.classList.toggle('is-empty', isEmpty);
+  empty.hidden = !isEmpty;
+  renderTodayPayments(state);
+}
+
+export function renderTodayPayments(state, day) {
+  const figures = todayFigures(state, day);
+  renderAmount(cash, figures.cash, false, true);
+  renderAmount(upi, figures.upi, false, true);
 }
 
 function renderAmount(el, amount, flashAll, firstPaint) {

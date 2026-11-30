@@ -78,6 +78,7 @@ class Shop:
         self.shop_id = shop_id
         self.khata_unlocked = khata_unlocked
         self._command_events: list[dict] | None = None
+        self._command_undo_id: str | None = None
         self._batch_undo: list[dict] | None = None
         if shop_id == 1:
             with db.lock:
@@ -208,13 +209,9 @@ class Shop:
     def today(self) -> dict:
         totals = analytics.today(self.ctx)
         if self.khata_unlocked and features.get("upi") is not None:
-            from .features.upi import received_entries
+            from .features.upi import daily_upi_totals
 
-            at = self.ctx.now()
-            start = at.replace(hour=0, minute=0, second=0, microsecond=0)
-            unbilled = sum(row["amount_paise"] for row in received_entries(self.ctx, start, at)
-                           if row["source"] in {"upi_inbox", "upi_statement"} and row["bill_id"] is None)
-            totals["upi_received_paise"] = totals["upi_total_paise"] + unbilled
+            totals["upi_received_paise"] = daily_upi_totals(self.ctx, self.ctx.now().date())["received_paise"]
         return {**totals, **{key.removesuffix("_paise"): amount / 100
                              for key, amount in totals.items() if key.endswith("_paise")}}
 
@@ -417,6 +414,8 @@ class Shop:
         if self._batch_undo is not None:
             self._batch_undo.append(entry)
             return
+        if self._command_undo_id is not None and "_command" not in entry:
+            entry = dict(entry, _command=self._command_undo_id)
         stack = self.db.get_kv("undo", [], shop_id=self.shop_id)
         stack.append(entry)
         self.db.set_kv("undo", stack[-10:], shop_id=self.shop_id)
@@ -427,7 +426,15 @@ class Shop:
             return None
         entry = stack.pop()
         self.db.set_kv("undo", stack, shop_id=self.shop_id)
+        entry.setdefault("_command", None)
         return entry
+
+    def _command_can_undo(self, owner: str | None) -> bool:
+        if not owner or self._pending():
+            return False
+        stack = self.db.get_kv("undo", [], shop_id=self.shop_id)
+        return bool(stack and stack[-1].get("_command") == owner
+                    and (self.khata_unlocked or not self._requires_khata(Parse("undo", 1, ""))))
 
     def _requires_khata(self, p: Parse) -> bool:
         if p.intent.startswith("nav."):
@@ -486,13 +493,14 @@ class Shop:
         for feature in features.FEATURES:
             feature.on_event(self.ctx, event, data)
 
-    def _respond_with_events(self, p: Parse, events: list[dict]) -> Reply:
-        previous = self._command_events
+    def _respond_with_events(self, p: Parse, events: list[dict], undo_owner: str) -> Reply:
+        previous = self._command_events, self._command_undo_id
         self._command_events = events
+        self._command_undo_id = undo_owner
         try:
             return self._respond_in_dialogue(p)
         finally:
-            self._command_events = previous
+            self._command_events, self._command_undo_id = previous
 
     # =====================================================================
     # The command entry point
@@ -548,6 +556,7 @@ class Shop:
                 if prior is not None:
                     result = json.loads(prior["result_json"])
                     protected = result.pop("_requires_khata", True)
+                    result["undo_available"] = self._command_can_undo(result.pop("_undo_owner", None))
                     result.setdefault("events", [])
                     result.setdefault("filtered", [])
                     if not self.khata_unlocked:
@@ -563,6 +572,7 @@ class Shop:
                     "Yeh baat-cheet lagi, kuch nahi likha.", "यह बातचीत लगी, कुछ नहीं लिखा।", "warn", status="failed",
                 ), filtered=filtered)
             events = []
+            undo_owner = uuid4().hex
             pending = self._pending()
             if pending_id is not None and (pending or {}).get("action", {}).get("confirmation_id") != pending_id:
                 protected = True
@@ -591,7 +601,7 @@ class Shop:
                 p.transcript = clean
                 protected = self._requires_khata(p)
                 reply = (_locked_reply() if protected and not self.khata_unlocked and chain is None
-                         else self._respond_with_events(p, events))
+                         else self._respond_with_events(p, events, undo_owner))
                 protected = protected or (self.khata_unlocked and _protected_pending(self._pending()))
                 if used_ai and reply.status != "failed":
                     reply.text += "  (AI se samjha)"
@@ -601,15 +611,16 @@ class Shop:
                 (self.shop_id, request_id, text or "—", source, language, p.intent, p.confidence,
                  reply.status, reply.text, iso(now())),
             )
-            result = self._result(p, text, reply, events, filtered=filtered)
+            result = self._result(p, text, reply, events, filtered=filtered,
+                                  undo_available=self._command_can_undo(undo_owner))
             if request_id is not None:
                 self.db.run("UPDATE voice_commands SET result_json = ? WHERE shop_id = ? AND id = ?",
-                            (json.dumps(dict(result, _requires_khata=protected), ensure_ascii=False),
+                            (json.dumps(dict(result, _requires_khata=protected, _undo_owner=undo_owner), ensure_ascii=False),
                              self.shop_id, command_id))
             return result
 
     def _result(self, p: Parse, text: str, reply: Reply, events: list[dict] | None = None, *,
-                filtered: list[str] | None = None) -> dict:
+                filtered: list[str] | None = None, undo_available: bool = False) -> dict:
         events = events or []
         public_reply = {"text": reply.text, "say": reply.say, "tone": reply.tone}
         if reply.navigate is not None:
@@ -620,6 +631,7 @@ class Shop:
             "actions": reply.actions, "link": reply.link, "highlight": reply.highlight, "card": reply.card,
             "filtered": filtered or [],
             "events": events if self.khata_unlocked else _locked_events(events),
+            "undo_available": undo_available,
             "state": self.state(),
         }
 

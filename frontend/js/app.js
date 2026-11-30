@@ -699,8 +699,7 @@ function applyState(state, highlight = null) {
   renderKhata(state.khata, highlight?.type === 'customer' ? highlight.id : null, ctx, firstPaint);
   void refreshCustomerDrawer(ctx);
   screen.render();
-  updateSalesChart(state.shop?.id, (day) => renderTodayPayments(state.today, day,
-    state.features?.galla?.today));
+  updateSalesChart(state.shop?.id, (day) => renderTodayPayments(state, day));
   updateVoiceStatus();
 }
 

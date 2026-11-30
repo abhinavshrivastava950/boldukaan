@@ -13,9 +13,11 @@ from ..lang.lexicon import UNIT_KEYS
 from ..lang.normalize import tokenize
 from ..lang.numbers import word_value
 from . import Feature
+from .close_today import latest_close
 from .expenses import expense_entries, has_phrase, spoken_amount
 from .galla import (
-    count_message, credit_given, day_start, drawer_report, estimate_message, repayments, sale_payments, sales_estimate,
+    close_card, close_message, count_message, credit_given, day_start, drawer_report, estimate_message,
+    repayments, sale_payments, sales_estimate,
 )
 
 
@@ -314,12 +316,19 @@ def summary_message(report, at):
     else:
         part, part_hi = "raat", "रात"
     estimate = report["sales_estimate"]
+    gross_upi = report.get("upi_received_paise")
+    if saved := report.get("saved_close"):
+        evidence = saved["evidence"]
+        text, say = close_message(evidence)
+        return (f"{text} Nakad {fmt.money(evidence['cash_paise'])}, UPI {fmt.money(gross_upi)}.",
+                f"{say} नकद {fmt.money_say(evidence['cash_paise'])}, यूपीआई {fmt.money_say(gross_upi)}।")
     has_estimate = estimate["total_paise"] is not None
     if not report["bill_count"] and not has_estimate:
         text, say = estimate_message(estimate)
-        return (f"Aaj {part} {clock} baje tak. {text} UPI bikri {fmt.money(estimate['upi_paise'])}, "
+        upi = estimate["upi_paise"] if gross_upi is None else gross_upi
+        return (f"Aaj {part} {clock} baje tak. {text} UPI aaye {fmt.money(upi)}, "
                 f"jama {fmt.money(report['collected_paise'])}, kharcha {fmt.money(report['expenses_paise'])}.",
-                f"आज {part_hi} {clock} बजे तक। {say} यूपीआई बिक्री {fmt.money_say(estimate['upi_paise'])}, "
+                f"आज {part_hi} {clock} बजे तक। {say} यूपीआई आए {fmt.money_say(upi)}, "
                 f"जमा {fmt.money_say(report['collected_paise'])}, खर्च {fmt.money_say(report['expenses_paise'])}।")
     text = f"Aaj {part} {clock} baje tak {report['bill_count']} bill."
     say = f"आज {part_hi} {clock} बजे तक {report['bill_count']} बिल।"
@@ -329,6 +338,8 @@ def summary_message(report, at):
         say += f" अंदाज़ी बिक्री {fmt.money_say(total)}।"
     else:
         cash, upi = report["sales_paise"]["cash"], report["sales_paise"]["upi"]
+    if gross_upi is not None:
+        upi = gross_upi
     udhaar = report["udhaar_given_paise"]
     text += (f" Nakad {fmt.money(cash)}, UPI {fmt.money(upi)}. Udhaar diya {fmt.money(udhaar)}, "
              f"jama {fmt.money(report['collected_paise'])}, kharcha {fmt.money(report['expenses_paise'])}.")
@@ -377,8 +388,13 @@ class InsightsFeature(Feature):
         op = action["op"]
         if op in ("day", "sales"):
             report = day_summary(ctx.db, ctx.shop_id, at)
+            report["upi_received_paise"] = ctx.shop.today().get("upi_received_paise", report["sales_paise"]["upi"])
+            record = latest_close(ctx.db, ctx.shop_id, day_start(at).date().isoformat())
+            if record and record["kind"] != "draft":
+                report["saved_close"] = close_card(ctx, record)
             estimate = report["sales_estimate"]
-            text, say = (estimate_message(estimate) if op == "sales" and estimate["total_paise"] is not None
+            text, say = (estimate_message(estimate) if op == "sales" and not report.get("saved_close")
+                         and estimate["total_paise"] is not None
                          else summary_message(report, at))
             return Reply(text, say, card={"type": "insights.day", **report})
         if op == "week":

@@ -205,9 +205,11 @@ def test_multi_entry_close_reviews_commits_and_undoes_the_whole_day(counter):
     assert [event["type"] for event in saved["events"]] == ["payment_recorded", "drawer_counted"]
     assert shop.handle("haan", request_id="batch-review") == saved
     assert shop.balance(customer_id) == 35000
-    assert shop.db.get_kv("undo", [], shop_id=shop.shop_id) == [
-        {"feature": "galla", "label": "Aaj ka hisaab", "close_id": saved["card"]["close_id"]},
-    ]
+    assert saved["undo_available"] is True
+    [undo] = shop.db.get_kv("undo", [], shop_id=shop.shop_id)
+    assert undo["feature"] == "galla"
+    assert undo["label"] == "Aaj ka hisaab"
+    assert undo["close_id"] == saved["card"]["close_id"]
     assert shop.handle("galat ho gaya")["status"] == "done"
     assert shop.balance(customer_id) == 50000
     assert drawer(shop)["latest_count"] is None
