@@ -40,10 +40,13 @@
       </div>
 
       <div class="tools">
-        <div class="wake-control">
-          <button type="button" class="wake-toggle" id="voice-wake-toggle" aria-pressed="false"
-            aria-label="Hey BolDukaan" title="Hey BolDukaan" data-say="Hey BolDukaan|Hey Bol Dukaan|Suno BolDukaan|wake word on|wake word off">Hey BolDukaan</button>
-          <span class="wake-indicator" id="voice-wake-status" role="status" aria-live="polite" data-state="off">Wake word off</span>
+
+        <div class="demo-shop-tools" id="demo-shop-banner" hidden role="group" aria-label="Demo shop actions">
+          <div class="demo-freshness" id="demo-freshness" hidden>
+            <span>Aaj demo mein hisaab nahi hai.</span>
+            <button type="button" class="btn demo-refresh" id="demo-refresh-btn" data-say="Demo phir se shuru|demo phir se shuru karein|refresh demo data">Demo phir se shuru</button>
+          </div>
+          <button type="button" class="btn btn--primary create-shop-compact" id="create-shop-btn" data-say="अपनी दुकान बनाएँ|apni dukaan banayein|create a shop">Apni dukaan banayein</button>
         </div>
         <button type="button" class="icon-btn" id="mute-btn" aria-pressed="false" aria-label="Mute spoken replies" title="Mute spoken replies" data-say="आवाज़ बंद करें|awaaz band karein|mute spoken replies">
           <svg class="icon icon-sound-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z"/><path d="M15.5 9.2a4 4 0 0 1 0 5.6M18.2 6.6a7.6 7.6 0 0 1 0 10.8"/></svg>
@@ -57,13 +60,7 @@
     </div>
   </header>
 
-  <aside class="demo-shop-banner" id="demo-shop-banner" hidden aria-label="Demo shop">
-    <p class="demo-freshness" id="demo-freshness" hidden>
-      Aaj demo mein hisaab nahi hai.
-      <button type="button" class="btn demo-refresh" id="demo-refresh-btn" data-say="Demo phir se shuru|demo phir se shuru karein|refresh demo data">Demo phir se shuru</button>
-    </p>
-    <button type="button" class="btn btn--primary create-shop-compact" id="create-shop-btn" data-say="अपनी दुकान बनाएँ|apni dukaan banayein|create a shop">Apni dukaan banayein</button>
-  </aside>
+
 
   <!-- Settings and info: what is switched on, plus Reset demo -->
   <div class="popover" id="info-pop" popover>
@@ -85,19 +82,6 @@
       <div class="console card" id="console">
         <div class="judge-tour" id="judge-tour" hidden></div>
         <div class="dock" id="dock">
-          <button type="button" class="mic" id="mic" aria-pressed="false" aria-label="Speak a command" aria-describedby="voice-status" data-say="माइक चालू करें|mic chalu karein|speak a command|start microphone">
-            <span class="mic-halo" aria-hidden="true"></span>
-            <span class="mic-ring" aria-hidden="true"></span>
-            <span class="mic-ring mic-ring--late" aria-hidden="true"></span>
-            <svg class="mic-glyph mic-glyph--mic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11.5" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg>
-            <svg class="mic-glyph mic-glyph--stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2.6"/></svg>
-          </button>
-
-          <div class="voice">
-            <h2 class="home-voice-title"><span lang="hi">बोलो</span> <span class="card-title-en">Speak</span></h2>
-            <p class="voice-status" id="voice-status" role="status">Tap the mic or hold Ctrl + Space. For Wispr Flow, open Voice options.</p>
-            <p class="voice-transcript" id="voice-transcript"></p>
-          </div>
 
           <form class="composer" id="composer" autocomplete="off">
             <label class="sr-only" for="cmd-input">Type a command</label>
@@ -209,6 +193,25 @@
   </main>
   </div>
 
+  <div id="voice-bar" class="voice-bar" data-state="idle" aria-live="polite">
+    <button type="button" class="mic voice-bar-pill" id="mic" aria-pressed="false" aria-label="Speak a command" aria-describedby="voice-status" data-say="माइक चालू करें|mic chalu karein|speak a command|start microphone">
+      <span class="mic-halo" aria-hidden="true"></span>
+      <span class="mic-ring" aria-hidden="true"></span>
+      <span class="mic-ring mic-ring--late" aria-hidden="true"></span>
+      <svg class="mic-glyph mic-glyph--mic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11.5" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg>
+      <svg class="mic-glyph mic-glyph--stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2.6"/></svg>
+      <span class="voice-bar-level" aria-hidden="true"></span>
+      <span class="voice-bar-text">
+        <span class="voice-status" id="voice-status" role="status">Tap the mic or hold Ctrl + Space. For Wispr Flow, open Voice options.</span>
+        <span class="voice-transcript" id="voice-transcript"></span>
+      </span>
+    </button>
+    <div class="wake-control voice-bar-wake">
+      <button type="button" class="wake-toggle" id="voice-wake-toggle" aria-pressed="false"
+        aria-label="Hey BolDukaan" title="Hey BolDukaan" data-say="Hey BolDukaan|Hey Bol Dukaan|Suno BolDukaan|wake word on|wake word off">Hey BolDukaan</button>
+      <span class="wake-indicator" id="voice-wake-status" role="status" aria-live="polite" data-state="off">Wake word off</span>
+    </div>
+  </div>
   <div id="voice-bubble-root"></div>
   <dialog class="setup-assistant" id="first-run-assistant" aria-labelledby="setup-title"></dialog>
   <section class="reply-sheet" id="reply-sheet" popover="manual" role="dialog" aria-labelledby="reply-sheet-title" hidden>

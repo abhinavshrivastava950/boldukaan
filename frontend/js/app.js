@@ -253,7 +253,6 @@ async function sendCommand(text, { source = 'text', language = voice.language, i
     return false;
   } finally {
     setBusy(false);
-    voice.onIdle();
     if (!replay) void offline.run();
     showTranscript('');
   }
@@ -299,7 +298,6 @@ async function readBack(path, body) {
     return result;
   } finally {
     setBusy(false);
-    voice.onIdle();
   }
 }
 
@@ -332,6 +330,7 @@ function setBusy(busy) {
   els.sendBtn.setAttribute('aria-disabled', String(busy));
   $('#open-bills').setAttribute('aria-busy', String(busy));
   updateVoiceStatus();
+  if (!busy) voice.onIdle();
 }
 
 async function changeBill(path) {
@@ -528,7 +527,12 @@ function paintReply({ tone = 'idle', heard = '', filtered = [], text = '', inten
   els.replyActions.hidden = controls.length === 0;
 
   replay(reply, 'is-fresh');
-  if (tone === 'idle') replySheet.close(false);
+  const barAvailable = voice.barAvailable ?? Boolean($('#voice-bar'));
+  const needsSheet = hasCard || controls.length > 0 || tone === 'ask';
+  if (barAvailable && !needsSheet) {
+    replySheet.close(false);
+    voice.presentReply(text, false);
+  } else if (tone === 'idle') replySheet.close(false);
   else replySheet.open({ raise: tone !== 'busy' });
 }
 
