@@ -5,21 +5,22 @@ from collections import Counter, defaultdict
 from unicodedata import decimal, normalize
 
 from ..indic import romanize, script
-from ..lexicon import FUNCTION_KEYS, UNIT_KEYS
+from ..lexicon import FUNCTION_KEYS, UNIT_KEYS, tags_for
 from ..navigation import SCREENS
 from ..normalize import pkey
 from ..numbers import FRACTION_WORDS, SCALE_WORDS, UNIT_WORDS
-from . import bn, gu, kn, ml, mr, pa, ta, te
+from . import bn, gu, kn, ml, mr, mwr, pa, sd, ta, te
 
-PACKS = {pack.__name__.rsplit(".", 1)[-1]: pack for pack in (kn, ta, te, mr, bn, gu, pa, ml)}
+PACKS = {pack.__name__.rsplit(".", 1)[-1]: pack for pack in (kn, ta, te, mr, bn, gu, pa, ml, sd, mwr)}
 LANGUAGES = [
-    {"code": f"{code}-IN", "label": label, "name": name, "tts": f"{code}-IN"}
-    for code, label, name in (
-        ("hi", "हिन्दी", "Hindi"), ("en", "English", "English"),
-        ("kn", "ಕನ್ನಡ", "Kannada"), ("ta", "தமிழ்", "Tamil"),
-        ("te", "తెలుగు", "Telugu"), ("mr", "मराठी", "Marathi"),
-        ("bn", "বাংলা", "Bengali"), ("gu", "ગુજરાતી", "Gujarati"),
-        ("pa", "ਪੰਜਾਬੀ", "Punjabi"), ("ml", "മലയാളം", "Malayalam"),
+    {"code": f"{code}-IN", "label": label, "name": name, "tts": tts}
+    for code, label, name, tts in (
+        ("hi", "हिन्दी", "Hindi", "hi-IN"), ("en", "English", "English", "en-IN"),
+        ("kn", "ಕನ್ನಡ", "Kannada", "kn-IN"), ("ta", "தமிழ்", "Tamil", "ta-IN"),
+        ("te", "తెలుగు", "Telugu", "te-IN"), ("mr", "मराठी", "Marathi", "mr-IN"),
+        ("bn", "বাংলা", "Bengali", "bn-IN"), ("gu", "ગુજરાતી", "Gujarati", "gu-IN"),
+        ("pa", "ਪੰਜਾਬੀ", "Punjabi", "pa-IN"), ("ml", "മലയാളം", "Malayalam", "ml-IN"),
+        ("sd", "सिंधी", "Sindhi", "hi-IN"), ("mwr", "मारवाड़ी", "Marwari", "hi-IN"),
     )
 ]
 
@@ -108,6 +109,51 @@ _ITEM_KEYS = {code: {key for variants in pack.ITEM_NAMES.values()
               for code, pack in PACKS.items()}
 _MAX_SPAN = max(map(len, (key for table in [*_VOCABULARY.values(), *_PRODUCTS.values(), *_ITEM_KEYS.values()]
                           for key in table)))
+_MIXED_CODES = {"gu", "mwr", "sd"}
+_MIXED_HOMOGRAPHS = _SHARED_ROMAN | {"ar", "ain", "ane", "ba", "te"}
+_QUANTITY_SUFFIXES = {"kg", "gram", "litre", "packet", "dozen", "rupaye"}
+
+
+def _mixed_vocabulary():
+    proposals = defaultdict(set)
+    eligible = set()
+    for code in PACKS:
+        entries = _VOCABULARY[code] | _PRODUCTS[code]
+        if code in _MIXED_CODES:
+            eligible.update(entries)
+        for key, replacement in entries.items():
+            proposals[key].add(replacement)
+    return {key: next(iter(proposals[key])) for key in eligible if len(proposals[key]) == 1}
+
+
+_MIXED_WORDS = _mixed_vocabulary()
+
+
+def _in_pack(code, key):
+    # Roman 'do' is also a Hindi give verb; the core parser uses context.
+    if key == ("do",):
+        return None
+    return _PRODUCTS.get(code, {}).get(key) or _VOCABULARY.get(code, {}).get(key)
+
+
+def _mixed_replacement(key, following):
+    replacement = _MIXED_WORDS.get(key)
+    if replacement is None or len(key) != 1:
+        return replacement
+    word = key[0]
+    if pkey(romanize(word)) in _CORE_KEYS:
+        return None
+    if word not in _MIXED_HOMOGRAPHS:
+        return replacement
+    # Common homographs can be quantities when followed by a spoken unit or
+    # currency word. Leave other readings to the main language and parser.
+    unit_key = pkey(romanize(following))
+    if replacement.isdecimal() and (
+        unit_key in UNIT_KEYS or "MONEY" in tags_for(unit_key)
+        or _MIXED_WORDS.get((following,)) in _QUANTITY_SUFFIXES
+    ):
+        return replacement
+    return None
 
 
 def _spans(text, matches, start):
@@ -179,17 +225,17 @@ def rewrite(text: str, language: str | None = None) -> str:
     text = "".join(str(decimal(ch, ch)) for ch in text)
     matches = list(_WORD.finditer(text))
     keys = [_key(match[0]) for match in matches]
+    scripts = [{code for ch in match[0] if (code := script(ch)) and code != "mr"}
+               for match in matches]
     hint = (language or "").replace("_", "-").split("-")[0].lower()
     # Closely related languages can agree on a phrase. Accept ties only where
     # every candidate gives the same result.
-    candidates = {_rewrite(text, matches, keys, code)
+    candidates = {_rewrite(text, matches, keys, scripts, code)
                   for code in _detect(text, matches, keys, hint) if code in PACKS}
-    return candidates.pop() if len(candidates) == 1 else romanize(text, devanagari=False)
+    return candidates.pop() if len(candidates) == 1 else _rewrite(text, matches, keys, scripts, None)
 
 
-def _rewrite(text, matches, keys, code):
-    words = _VOCABULARY[code]
-    products = _PRODUCTS[code]
+def _rewrite(text, matches, keys, scripts, code):
     out = []
     cursor = i = 0
     while i < len(matches):
@@ -197,10 +243,14 @@ def _rewrite(text, matches, keys, code):
         out.append(text[cursor:start])
         for end in _spans(text, matches, i):
             key = tuple(keys[i:end])
-            replacement = products.get(key) or words.get(key)
-            # Roman 'do' is both a Punjabi number and the core give verb.
-            if key == ("do",) and code == "pa":
-                replacement = None
+            native = set().union(*scripts[i:end])
+            if len(native) > 1:
+                continue
+            span_code = next(iter(native), code)
+            following = keys[end] if end < len(keys) and text[matches[end - 1].end():matches[end].start()].isspace() else ""
+            replacement = _in_pack(span_code, key)
+            if replacement is None and not native:
+                replacement = _mixed_replacement(key, following)
             if replacement is not None:
                 out.append("dedo" if replacement == "de do" else replacement)
                 cursor = matches[end - 1].end()
@@ -208,7 +258,7 @@ def _rewrite(text, matches, keys, code):
                 break
         else:
             word = matches[i][0]
-            if code == "kn" and word.endswith("\u200cಗೆ"):
+            if (code == "kn" or "kn" in scripts[i]) and word.endswith("\u200cಗೆ"):
                 word = word.removesuffix("\u200cಗೆ") + " ko"
             out.append(romanize(word, devanagari=False))
             cursor = matches[i].end()

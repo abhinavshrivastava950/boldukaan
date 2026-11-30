@@ -1,3 +1,5 @@
+import { browserSpeechLocale } from './languages.js';
+
 const Recognition = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
 
 export class VoiceInput {
@@ -19,7 +21,7 @@ export class VoiceInput {
   start() {
     if (!Recognition || this.active) return;
     const rec = new Recognition();
-    rec.lang = this.lang;
+    rec.lang = browserSpeechLocale(this.lang);
     rec.interimResults = true;
     // Hands-free starts a new recognizer after each phrase and spoken reply.
     rec.continuous = false;
@@ -109,7 +111,7 @@ export class Speaker {
   setLanguage(language) {
     this.language = language;
     if (!this.supported) return;
-    const requested = language.toLowerCase();
+    const requested = browserSpeechLocale(language).toLowerCase();
     const base = requested.split('-')[0];
     const locale = (voice) => voice.lang.replace('_', '-').toLowerCase();
     const voices = this.synth.getVoices();
@@ -123,7 +125,7 @@ export class Speaker {
     if (!this.supported || this.muted || !text) return;
     this.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = this.voice?.lang.replace('_', '-') || this.language;
+    utterance.lang = this.voice?.lang.replace('_', '-') || browserSpeechLocale(this.language);
     if (this.voice) utterance.voice = this.voice;
     const finished = () => {
       if (this.utterance !== utterance) return;
