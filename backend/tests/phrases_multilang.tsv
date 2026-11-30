@@ -613,3 +613,10 @@ chaanwar hatao please	remove_item	1 kg Chawal				mixed
 Ramesh ko याद दिलावो please	send_reminder		Ramesh Kumar			mixed
 Sita ko याद करायो please	send_reminder		Sita Devi			mixed
 Sita ka balance કેટલું hai please	balance_query		Sita Devi			mixed
+Ramesh nu ketlu baki chhe	balance_query		Ramesh Kumar			gu
+Ramesh nu udhaar batavo	balance_query		Ramesh Kumar			gu
+aaj no hisaab ketlo	insights.day					gu
+ivattu day total eshtu	insights.day					kn
+counter open maadi	nav.counter					kn
+ಸಪ್ಲಯರ್ ತೋರಿಸಿ	nav.suppliers					kn
+counter kholo sa	nav.counter					mwr

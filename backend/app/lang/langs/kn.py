@@ -42,9 +42,11 @@ WORDS = {
     "packet": "ಪ್ಯಾಕೆಟ್|pyaaket", "dozen": "ಡಜನ್|dajan",
     "de do": "ಕೊಡಿ|ಕೊಡು|kodi|kodu", "khata mein likho": "ಖಾತೆಗೆ ಹಾಕಿ|ಖಾತೆಗೆ ಬರೆಯಿರಿ|khatege haaki|khaatege bareyiri|ಉಧಾರಕ್ಕೆ ಹಾಕಿ|udharakke haaki",
     "chuka diya": "ಕೊಟ್ಟರು|kottaru|ಪಾವತಿಸಿದರು|paavatisidaru", "paid": "ಪಾವತಿಯಾಯಿತು|paavatiyaayitu",
+    "aaye": "stock ge bantu|ಸ್ಟಾಕಿಗೆ ಬಂತು",
     "kitna": "ಎಷ್ಟು|eshtu|estu", "baaki": "ಬಾಕಿ|baaki|ಉಳಿದಿದೆ|ulidide",
     "remind": "ನೆನಪಿಸಿ|nenapisi", "hatao": "ತೆಗೆದು ಹಾಕಿ|ತೆಗೆದುಹಾಕಿ|tegedu haaki|ತೆಗೆದುಹಾಕು|ತೆಗೆದುಬಿಡಿ",
     "aaj ki bikri": "ಇವತ್ತಿನ ಮಾರಾಟ|ಇಂದಿನ ಮಾರಾಟ|ivattina maaraata|indina maarata",
+    "aaj ka hisaab": "ivattu day total eshtu",
     "undo": "ರದ್ದು ಮಾಡಿ|raddu maadi", "haan": "ಹೌದು|haudu|howdu", "nahi": "ಇಲ್ಲ|illa|ಬೇಡ|beda",
     "aur": "ಮತ್ತು|mattu",
 }
@@ -77,7 +79,7 @@ ITEM_NAMES = {
 
 NAVIGATION = {
     "show": "ತೋರಿಸಿ|torisi|thorisi",
-    "open": "ತೆರೆಯಿರಿ|ತೆರೆಯಿ|tereyiri|tereyi",
+    "open": "ತೆರೆಯಿರಿ|ತೆರೆಯಿ|tereyiri|tereyi|open maadi|ಓಪನ್ ಮಾಡಿ",
     "counter": "ಕೌಂಟರ್|kauntar|kounter|ಹಿಂದೆ ಹೋಗಿ|ಮುಖ್ಯ ಪುಟ|ಮುಖಪುಟಕ್ಕೆ ಹೋಗಿ|hinde hogi|mukhaputakke hogi",
     "requests": "ಗ್ರಾಹಕರ ಬೇಡಿಕೆಗಳು|ಬೇಡಿಕೆಗಳು|graahakara bedikegalu|bedikegalu",
     "bills": "ಬಿಲ್‌ಗಳು|ಬಿಲ್‌ಗಳ ಪಟ್ಟಿ|billgalu|billgala patti",
@@ -85,7 +87,7 @@ NAVIGATION = {
     "khata": "ಖಾತೆ|ಖಾತಾ|ಖಾತಾಪುಸ್ತಕ|khaate|khate",
     "stock": "ದಾಸ್ತಾನು|ಸ್ಟಾಕ್|dastaanu|staak",
     "galla": "ಗಲ್ಲಾ|ನಗದು ಪೆಟ್ಟಿಗೆ|gallaa|nagadu pettige",
-    "suppliers": "ಪೂರೈಕೆದಾರ|ಸಪ್ಲೈಯರ್|pooraikedara|saplaiyar",
+    "suppliers": "ಪೂರೈಕೆದಾರ|ಸಪ್ಲೈಯರ್|ಸಪ್ಲಯರ್|pooraikedara|saplaiyar|saplayar",
     "upi": "ಯುಪಿಐ|ಯುಪಿಐ ಪುಟ|yupi ai",
     "online": "ಆನ್‌ಲೈನ್|aanlain",
     "settings": "ಸೆಟ್ಟಿಂಗ್‌ಗಳು|ಸೆಟ್ಟಿಂಗ್ಸ್|settingsgalu",

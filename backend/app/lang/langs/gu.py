@@ -38,10 +38,15 @@ WORDS = {
     "kg": "કિલો", "gram": "ગ્રામ|graam", "litre": "લિટર|લીટર", "packet": "પેકેટ|પૅકેટ|peket", "dozen": "ડઝન|dazan",
     "de do": "આપો|આપી દો|aapo|aapi do", "khata mein likho": "ખાતામાં લખો|ખાતામાં નાખો|khatama lakho|khatama nakho|ઉધારમાં લખો",
     "chuka diya": "ચૂકવ્યા|ભર્યા|chukavya|bharya", "paid": "પૈસા આપ્યા|paisa aapya",
+    "aaye": "આવ્યા|aavyaa|aavya",
     "kitna": "કેટલું|કેટલા|કેટલી|ketlu|ketla|ketli", "baaki": "બાકી|baaki",
+    "ka kitna baaki hai": "નું કેટલું બાકી છે|nu ketlu baki chhe|nu ketlu baaki chhe",
+    "ka khata dikhao": "નું ઉધાર બતાવો|nu udhaar batavo",
+    "aaj ka hisaab": "આજનો હિસાબ કેટલો|aaj no hisaab ketlo|aajno hisaab ketlo",
+    "galle mein": "galla mein",
     "remind": "યાદ કરાવો|યાદ અપાવો|yaad karavo|yaad apavo", "hatao": "કાઢી નાખો|કાઢો|kaadhi nakho|kaadho",
     "aaj ki bikri": "આજનું વેચાણ|આજનું વેચાણ કેટલું|aajnu vechaan", "undo": "રદ કરો|પાછું લો|rad karo|paachhu lo",
-    "haan": "હા|haa", "nahi": "ના|નહીં|nahi", "aur": "અને|ane",
+    "haan": "હા|haa|બરાબર|barabar", "nahi": "ના|નહીં|nahi", "aur": "અને|ane",
 }
 
 ITEM_NAMES = {
