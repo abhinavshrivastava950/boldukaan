@@ -138,14 +138,14 @@ Evidence is reported with the environment and scope so parser coverage is not co
 | Evidence | Result |
 |---|---|
 | Full test gate | Backend **1,075 passed**; CI runs it with the phrase sets, the frontend tests and a no-key Docker start on every push. |
-| Phrase evaluations | All **100%**: 206 core, 57 feature, 306 Devanagari, 80 English, 73 English heard as Devanagari, 83 close answers, 106 three-language phrases (Kannada, Sindhi, Marathi, Hindi and English), and 640 regional phrases. |
+| Phrase evaluations | All **100%**: 206 core, 57 feature, 306 Devanagari, 80 English, 73 English heard as Devanagari, 83 close answers, 126 three-language phrases (Kannada, Sindhi, Marathi, Hindi and English), and 640 regional phrases. |
 | Independent acceptance | **23/23** checks: the 14 issues from an outside review, real-recognizer transcripts and the money safeguards. |
 | Real-use owner sentences | **44/44** everyday sentences (units, amount lines, payments, returns, supplier, summaries, English) behave as an owner expects. |
 | Real speech, Google recognizer | **132 recorded clips** re-recognized byte-identically. Hindi (`hi-IN`): 49/52 correct on first reply, 50/52 after one clarification. English with Hindi speech language: 39/40, then 40/40. English (`en-IN`): 39/40, then 40/40. |
+| Regional speech | 20 three-language sentences spoken by neural voices and recognized by Google in the same locale: Marathi **7/7**, Kannada **5/7**, Hindi with Sindhi words **5/6** (synthetic voices; typed versions 20/20). |
 | Real voice in Chrome | Native Chrome, Hindi speech language, zero clicks and fresh profiles: **4/4** commands—show khata, add two kg sugar, Kannada mix and Sindhi mix. Earlier runs also covered Hindi khata and the 60-second demo. |
 | Wake word | **25/25** recorded “Hey BolDukaan” variants detected, including how Google writes them (*ही बोल दुकान*, *he bol dukaan*); both non-wake sentences ignored. |
 | Page sync | **84/84** Chrome checks on the clean demo: Home, Galla and spoken summary update from ₹4,160 to ₹4,190 after classifying ₹30 as sale and ₹120 as old udhaar; Ramesh moves ₹300 → ₹180 and the original ₹4,160 close remains. |
-| Phone end-to-end | `tests/e2e/phase5-hisaab.mjs` drives the real UI in headless Chrome at 390×844 from a fresh shop: the close saves at ₹4,160 with ₹150 UPI to classify, and Khata shows Ramesh at ₹300. |
 | Edge | Edge has not been retested with recorded audio. |
 | Owner-day simulation | Three scripted owner days (UP/Bihar Hinglish, Surat Gujarati-Marwari, Bengaluru Kannada-English): **183/183 turns**, and every cash, khata, stock and UPI checkpoint matches. This is a simulation, not a pilot. |
 
