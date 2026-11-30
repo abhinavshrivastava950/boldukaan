@@ -7,8 +7,6 @@
   <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="18" stdDeviation="18" flood-color="#0b3f38" flood-opacity=".12"/></filter>
 </defs>
 <rect width="1600" height="500" rx="34" fill="url(#paper)"/>
-<circle cx="1480" cy="25" r="205" fill="#dceee7" opacity=".68"/>
-<circle cx="1365" cy="455" r="188" fill="#f6e9c8" opacity=".48"/>
 <g font-family="Inter,Segoe UI,Arial,sans-serif" fill="#10211e">
   <rect x="68" y="60" width="54" height="54" rx="17" fill="#064e45"/>
   <path d="M87 84v8m8-18v28m8-20v12m8-7v3" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
@@ -18,12 +16,12 @@
   <text x="70" y="330" font-size="25" fill="#52615d">Ek close sentence. Saaf rows. Haan se save.</text>
   <rect x="68" y="374" width="505" height="67" rx="20" fill="#fff" stroke="#d3e0da"/>
   <circle cx="101" cy="407" r="7" fill="#6536dc"/>
-  <text x="123" y="416" font-size="21" font-weight="650">No API key  ?  Local parser  ?  Integer paise</text>
+  <text x="123" y="416" font-size="21" font-weight="650">No API key · Local parser · Integer paise</text>
 </g>
 <g filter="url(#shadow)">
   <rect x="770" y="67" width="750" height="365" rx="30" fill="#fff" stroke="#d4e1dc" stroke-width="2"/>
   <rect x="795" y="91" width="700" height="85" rx="22" fill="#f1ebff"/>
-  <text x="823" y="123" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="14" font-weight="700" fill="#5934b9">BOLIYE</text>
+  <text x="823" y="123" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="14" font-weight="700" fill="#5934b9">Boliye</text>
   <text x="823" y="151" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="18" font-weight="600" fill="#1b2421">Subah 500 the, doodh wale ko 260 diye...</text>
   <circle cx="866" cy="285" r="73" fill="url(#orb)"/>
   <rect x="851" y="250" width="30" height="54" rx="15" fill="none" stroke="#fff" stroke-width="7"/>
@@ -32,10 +30,10 @@
   <rect x="977" y="263" width="486" height="46" rx="15" fill="#fffdf7" stroke="#d5e0db"/>
   <rect x="977" y="321" width="486" height="46" rx="15" fill="#e6f3ed" stroke="#b7d7cb"/>
   <g font-family="Inter,Segoe UI,Arial,sans-serif" font-size="17" fill="#24322e">
-    <text x="1000" y="234">Shuru ki rakam</text><text x="1435" y="234" text-anchor="end" font-weight="700">Rs 500</text>
-    <text x="1000" y="292">Galle se diye</text><text x="1435" y="292" text-anchor="end" font-weight="700">Rs 260</text>
-    <text x="1000" y="350">Andaaza ? confirm ke baad</text><text x="1435" y="350" text-anchor="end" font-weight="750" fill="#07564c">Rs 4,420</text>
+    <text x="1000" y="234">Shuru ki rakam</text><text x="1435" y="234" text-anchor="end" font-weight="700">₹500</text>
+    <text x="1000" y="292">Galle se diye</text><text x="1435" y="292" text-anchor="end" font-weight="700">₹260</text>
+    <text x="1000" y="350">Andaaza · confirm ke baad</text><text x="1435" y="350" text-anchor="end" font-weight="750" fill="#07564c">₹4,420</text>
   </g>
 </g>
-<text x="1190" y="466" text-anchor="middle" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="15" fill="#5f6d68">VOICE FIRST  /  REVIEW BEFORE WRITE  /  YOUR SHOP'S HISTORY</text>
+<text x="1190" y="466" text-anchor="middle" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="15" fill="#5f6d68">Voice first · Review before write · Your shop's history</text>
 </svg>
