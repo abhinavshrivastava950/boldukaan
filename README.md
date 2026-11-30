@@ -4,13 +4,17 @@
   <img src="docs/readme/hero.svg" alt="BolDukaan: say the close, review every row, save with one confirmation" width="100%">
 </p>
 
-**Close the day by voice: review the cash and khata rows, say “haan” once, and keep a dated record.**
+<p align="center">
+  <img src="docs/img/voice-turn.gif" alt="A voice close becomes editable rows, is confirmed, then appears as a dated record" width="100%">
+</p>
 
-[![CI](https://github.com/abhinavshrivastava950/boldukaan/actions/workflows/ci.yml/badge.svg)](https://github.com/abhinavshrivastava950/boldukaan/actions/workflows/ci.yml) [![Docker Compose](https://img.shields.io/badge/Docker-Compose%20up-2496ED?logo=docker&logoColor=white)](docker-compose.yml) [![No API key](https://img.shields.io/badge/Core-0%20API%20keys-16875B)](.env.example) [![13 input varieties](https://img.shields.io/badge/Parser-13%20input%20varieties-6C5CE7)](#verified-mixed-language-commands) [![MIT License](https://img.shields.io/badge/License-MIT-222222)](LICENSE)
+**Say the day’s cash and khata changes in one sentence; review every row, say “haan” once, and save a dated close you can undo.**
 
-CI runs on every push. The core parser and ledger run without API keys. Use browser speech input where available, type a command, or dictate with Wispr Flow.
+[![CI](https://github.com/abhinavshrivastava950/boldukaan/actions/workflows/ci.yml/badge.svg)](https://github.com/abhinavshrivastava950/boldukaan/actions/workflows/ci.yml) [![Docker Compose](https://img.shields.io/badge/Docker-Compose%20up-2496ED?logo=docker&logoColor=white)](docker-compose.yml) [![No API key](https://img.shields.io/badge/Core-0%20API%20keys-16875B)](.env.example) [![13 input varieties](https://img.shields.io/badge/Parser-13%20input%20varieties-6C5CE7)](#say-it-like-this) [![MIT License](https://img.shields.io/badge/License-MIT-222222)](LICENSE)
 
-**Navigate:** [The close](#one-close-one-review-one-save) · [Try it](#30-second-quickstart) · [Screenshots](#390px-screenshot-tour) · [Voice commands](#verified-mixed-language-commands) · [Architecture](#architecture-and-safeguards) · [Evidence](#evidence) · [Limits](#honest-limits)
+CI runs on pushes to `main` and on pull requests. The core parser and ledger run without API keys. Use browser speech input where available, type a command, or dictate with Wispr Flow. Say “Hey BolDukaan” to arm the wake word; Ears mode keeps large text and spoken replies, and visible controls can be triggered by saying their labels.
+
+**Navigate:** [The close](#one-close-one-review-one-save) · [What's different](#what-makes-boldukaan-different) · [Quickstart](#30-second-quickstart) · [Screenshots](#390px-screenshot-tour) · [Say it like this](#say-it-like-this) · [Architecture](#architecture-and-safeguards) · [Evidence](#evidence) · [Limits](#honest-limits)
 
 ## One close, one review, one save
 
@@ -26,36 +30,50 @@ BolDukaan drafts four editable rows. Check them, correct anything that is wrong,
 
 ### The one demo sequence
 
-The screenshots below use a fresh **no-bills** demo on **2026-11-30**. To reproduce the same numbers:
-
-1. Start the no-bills demo tour.
-2. Add two synthetic UPI messages: `You received ₹350.00. UPI Ref: DEMO3501` and `You received ₹150.00. UPI Ref: DEMO1510`.
-3. Classify DEMO3501 as today's sale and confirm. Leave DEMO1510 unclassified.
-4. Say the close sentence above, review the four rows, then say **haan** once.
-
-Expected record: opening cash ₹500; payout ₹260; Ramesh's cash repayment ₹150; drawer count ₹4,200; **₹4,420 estimated paid sales**; **₹150 UPI still to classify**; zero itemised bills. The estimate is the cash reconciliation plus the classified ₹350 UPI sale. The unclassified ₹150 is shown separately. These amounts are demo data, not a forecast or a claim about a real shop.
+The animated capture is one close from spoken sentence to saved record. The exact example and resulting rows appear below; amounts shown in the refreshed screenshots are synthetic demo data, not a forecast or a claim about a real shop.
 
 ## 390px screenshot tour
 
-Each portrait capture is a 390 CSS-pixel viewport at 2x image resolution. The wide capture is 1440px across. Images are from the running app; each caption follows the demo sequence above.
+Each portrait capture is a 390 CSS-pixel viewport at 2x image resolution. The wide capture is 1440px across. Images are from the running app.
 
 | Screen | Capture and caption |
 |---|---|
-| Home | <img src="docs/img/home.png" width="260" alt="BolDukaan home screen at 390 pixels"> First screen before opening the no-bills tour. |
-| UPI receipts | <img src="docs/img/upi-classify.png" width="260" alt="Two synthetic UPI receipts, one classified and one pending"> DEMO3501 is ₹350 and classified as a sale; DEMO1510 is ₹150 and remains pending. |
-| Close review | <img src="docs/img/close-review.png" width="260" alt="Four editable close rows awaiting confirmation"> Opening ₹500, payout ₹260, Ramesh repayment ₹150, and count ₹4,200 are still under review. |
-| Saved close | <img src="docs/img/close-saved.png" width="260" alt="Dated close with estimated paid sales and unclassified UPI"> The saved record shows the ₹4,420 estimate and ₹150 pending UPI. |
+| Home | <img src="docs/img/home.png" width="260" alt="BolDukaan home screen at 390 pixels"> Home before the close conversation. |
+| UPI receipts | <img src="docs/img/upi-classify.png" width="260" alt="UPI receipts with sale and pending classifications"> Review receipts and classify them as sale, old udhaar, or split. |
+| Close review | <img src="docs/img/close-review.png" width="260" alt="Editable close rows awaiting confirmation"> Edit the proposed rows before confirmation. |
+| Saved close | <img src="docs/img/close-saved.png" width="260" alt="Dated close with estimated sales and unclassified UPI"> The dated record keeps the estimate and unclassified receipts visible. |
 | Ears mode | <img src="docs/img/ears-mode.png" width="260" alt="Large spoken reply and confirmation controls in ears mode"> Large reply text and visible Haan/Nahi controls. |
-| Wide review | <img src="docs/img/close-review-wide.png" width="520" alt="Close review on a wide desktop screen"> Same four-row review at 1440px. |
+| Wide review | <img src="docs/img/close-review-wide.png" width="520" alt="Close review on a wide desktop screen"> Close review at a 1440px viewport. |
 
-## Verified mixed-language commands
+## What makes BolDukaan different
 
-These exact transcripts come from `MIXED_CLOSE` in the regional day-close regression tests. The backend test verifies that each creates the same review rows and leaves the ledger untouched before confirmation. This is transcript/parser evidence; it does not establish microphone or wake-word accuracy.
+- **One sentence closes a no-bill day.** Opening cash, payouts, cash repayments and the drawer count become editable rows; one *haan* saves a dated close and one undo reverses it. UPI receipts are classified as today's sale, old udhaar, *apna paisa* or a split, and a later correction keeps the original record.
+- **"Hey BolDukaan", zero clicks.** The wake word is on by default after the mic test; one black voice capsule sits at the centre of the Counter and docks at the bottom of every other screen. Replies are spoken in Hindi; *haan*, *nahi*, *galat ho gaya* and *ruko* work without the wake word while a reply is open.
+- **Say anything, in any order.** If BolDukaan is asking something and you give a new command, it does the new thing and then asks again.
+- **13 input varieties, mixed in one sentence.** Hindi, Hinglish, English and 10 regional packs including Sindhi and Marwari, with Gujarati, Marwari and Sindhi words mixed into Hinglish.
+- **Kirana units as people say them.** *1 kilo doodh* is 1 litre (2 packets of 500 ml); *paav, aadha, dedh, dhai*; *250 gram ghee* is a quarter litre; *₹20 ka dhaniya* adds a ₹20 line; *ek kilo aloo 30 rupaye* sets the price as it adds the item.
+- **The rest of the counter by voice.** Supplier shortfalls (12 promised, 10 received), returns and exchanges, stock-in, expiry and dead stock, restock lists, change at the counter (*500 diye, bill 340*), *aaya kya?* UPI claim checks, a morning briefing and CSV export for the accountant.
+- **Safeguards before money moves.** Read-back and one *haan*, duplicate warnings, big amounts in words, a check for merged numbers (*₹10,050 or ₹150?*), a unit sanity check, and append-only undo.
+- **No API key, one command.** `docker compose up` runs the whole app; the parser and ledger are local.
 
-| Exact transcript | Verified review result |
+## Say it like this
+
+These exact transcripts are regression fixtures or owner-day simulation inputs. They show parser behavior, not microphone accuracy. The close sentences are tested to draft rows without writing before confirmation.
+
+| Exact transcript | Fixture or current parser result |
 |---|---|
 | `Subah 500 cash the, દૂધવાળાને 260 rupees આપ્યા, Ramesh ने 150 purana udhaar cash ચૂકવ્યા, aur હવે ગલ્લામાં 4200 rupees છે.` | Opening ₹500; payout ₹260; Ramesh cash repayment ₹150; count ₹4,200. No write before confirmation. |
 | `સવારે 500 rupees હતા, doodh wale ko 260 cash diye, Ramesh ne જૂના ઉધારના 150 cash चुका दियो, aur ab galle mein 4200 cash hain.` | Same four rows, same amounts, Ramesh resolved as the customer; no write before confirmation. |
+| `1 kilo doodh aur 2 bread` | Current parser response: adds 2 packets of Doodh and 2 Bread items, total ₹150. |
+| `doodh wale ko 260 diye` | Payout fixture: drafts a ₹260 milk-supplier payout. |
+| `hik kilo ચોખા aur doy kilo Cheeni please` | Mixed Gujarati/Roman fixture: 1 kg Chawal and 2 kg Cheeni. |
+| `doy kilo ચોખા और adh kilo sugar please` | Mixed Gujarati/Hindi/Roman fixture: 2 kg Chawal and 0.5 kg Cheeni. |
+| `veeh packet Maggi aur doy packet Namak please` | Mixed Marwari/Roman fixture: 20 Maggi packets and 2 Namak packets. |
+| `Ramesh ne panjah rupees चुका दियो please` | Mixed payment fixture: records a ₹50 payment from Ramesh. |
+| `Sita ne veeh rupees जमा कर दियो` | Mixed payment fixture: records a ₹20 payment from Sita. |
+| `Mohan ko veeh rupees khatai mein likho please` | Mixed credit fixture: adds ₹20 to Mohan's khata. |
+| `ચોખા ka price કેટલું hai` | Gujarati/Hinglish query fixture: asks the price of 1 kg Chawal. |
+| `Ramesh ka balance ketro hai` | Mixed balance-query fixture: looks up Ramesh's balance. |
 
 Other regression-tested phrases include `260 nahi 250`, `Ramesh nahi Mohan`, and `dusri entry 250 karo` for editing a pending close; `Ramesh ne 1200 no wait 1000 diye` and `tel 1500 nahi 140 ka udhaar Ramesh ko` for inline correction. A bare `close today` asks one plain question at a time. See [regional close tests](backend/tests/test_regional_day_close.py), [close edit tests](backend/tests/test_counter_batch.py), and [core phrase tests](backend/tests).
 
@@ -100,15 +118,17 @@ Evidence is reported with the environment and scope so parser coverage is not co
 
 | Evidence | Result |
 |---|---|
-| Pinned test environment | Python 3.13.7 / pytest 9.2.0. The full suite did not complete in this sandbox; it stopped making progress at 42%. The importer module was excluded after provider/async stalls and one UPI stream-limit test was deselected. After the latest merge, focused drawer/Galla and UPI-classification tests passed **52/52**. |
-| Independent acceptance | **23/23 pass** on round2 f099a19, as reported by the maintainers. |
-| Phrase evaluations | **166/166 core, 51/51 feature, and 607/607 regional + mixed** (all 100%). |
-| ASR/wake transcript fixtures | **42 passed, 2 skipped** in the frontend fixture and wake tests; the skipped UPI clip has no returned transcripts. |
-| Prerecorded audio replay | 37 clip/locale trials yielded 35 transcripts. Wake detection passed **25/25 decoded** trials and **25/27 planned** wake trials. Full expected intent and amount passed **28/37 (75.7%)**. Native Chrome WAV playback passed **13/20 planned** trials; one failed during harness startup. |
-| Owner-day simulation | Recorded three-persona run at `adc8d26`: **158/183 scheduled turns (86.3%)**; 11 approvals were withheld. A rerun on this branch could not start its loopback server in this sandbox. This was scripted simulation, not a shopkeeper pilot. |
-| Reproducible screenshot demo | Four close rows; ₹4,420 estimated paid sales; ₹150 unclassified UPI; zero itemised bills, using synthetic inputs on 2026-11-30. |
+| Full test gate | At commit `896050d`: **930 passed, 2 skipped, 1 xfailed**; no failures. Frontend tests: **55 passed**. |
+| Phrase evaluations | Locally rerun on this merge: **188/188 core, 51/51 feature, and 640/640 regional + mixed** (all 100%). The regional set contains 10 regional packs plus mixed fixtures. |
+| Independent acceptance | **23/23 pass**, as reported by the maintainers. |
+| Real-use owner sentences | **44/44** everyday sentences (units, amount lines, payments, returns, supplier, summaries, English) behave as an owner expects. |
+| Page sync | **92/92** cross-page checks: Home, Galla, Khata, UPI and the spoken summary show the same numbers. |
+| Real voice in Chrome | Maintainer-run zero-click flow: Khata → ₹200 review → “haan” → save → Undo; spoken replies used Google Hindi (`hi-IN`). This is one recorded run, not a reliability rate. |
+| Real voice in Edge | Edge listened, but did not route the WAV command. It did not complete the same flow. |
+| Prerecorded recognizer replay | On an earlier build, **25/25 wake phrases** were detected and both negative sentences were ignored. Full intent-plus-amount outcomes were **28/37**; this replay is not a live-shop accuracy estimate. |
+| Owner-day simulation | Three-persona scripted day (UP/Bihar Hinglish, Surat Gujarati-Marwari, Bengaluru Kannada-English): **162/183 turns (88.5%)** on a recent build. This is a simulation, not a pilot. |
 
-Parser phrase sets are regression examples, not recognition accuracy in a noisy shop. The audio matrix uses prerecorded neural-TTS clips, not live shopkeeper speech. The owner-day run is scripted simulation, not a field pilot; its result and failed scenarios are summarized above.
+Parser phrase sets are regression examples, not recognition accuracy in a noisy shop. The recognizer replay uses recorded audio and the owner-day run is scripted simulation; neither is a shopkeeper pilot. The Chrome and Edge results are single-browser runs, not comparative accuracy measurements.
 
 ## 30-second quickstart
 
@@ -125,7 +145,7 @@ Open [http://localhost:8000](http://localhost:8000). On first run, choose a lang
 - Browser speech recognition depends on browser support and its speech service; it may require internet access. Typed commands remain available. The prerecorded audio result above is not a live-shop accuracy estimate.
 - The demo uses synthetic shop activity. Its balances and close estimates do not represent a live business.
 - Estimated paid sales depend on the entered drawer count, cash rows, and receipt classifications. Unclassified UPI stays visible until a person chooses how to classify it.
-- Supplier shortfall wording is phrase-sensitive. A reported mixed-language HTTP case mentioning the promised quantity, bill amount, and actual delivery was misrouted both with and without an open bill; inspect the returned card before confirming. The Hindi supplier-review baseline is covered separately.
+- Supplier shortfall wording is phrase-sensitive. On the current parser, the reported `Sharma Traders said 12 piece Lux, bill ₹300, lekin das hi aaye` routes to `checkout_paid`; `Sharma Traders ne 12 piece Lux bole the, ₹300 ka bill, but only 10 came` opens a new bill. Neither produces a supplier review. The Hindi supplier-review baseline is covered by tests; these mixed forms remain a known limitation.
 - This is an operational assistant, not accounting, tax, or payment-settlement advice. Owners should check the review card before confirming.
 - Optional integrations may need credentials; core command and ledger flows do not.
 

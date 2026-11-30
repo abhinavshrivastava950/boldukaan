@@ -394,3 +394,29 @@ def test_delivery_then_promise_reviews_supplier_shortfall_without_adding_bill_it
     assert saved["card"]["type"] == "supplier.saved"
     assert saved["card"]["issue"]["pending_qty"] == 2
     assert not saved["state"]["bill"]["items"]
+
+
+@pytest.mark.parametrize("phrase", [
+    "Sharma Traders said 12 piece Lux, bill Rs 300, lekin das hi aaye.",
+    "Sharma Traders ne 12 piece Lux bole the, Rs 300 ka bill, but only 10 came.",
+])
+def test_mixed_supplier_shortfall_with_invoice_takes_precedence_over_bill_commands(db, phrase):
+    shop = Shop(db)
+    before = shop.state()
+    result = shop.handle(phrase, source="voice")
+    assert result["intent"] == "supplier.report"
+    assert result["status"] == "asked"
+    card = result["card"]
+    assert card["type"] == "supplier.review"
+    assert card["supplier_name"] == "Sharma Traders"
+    assert card["item"] == "Sabun"  # The seeded product is sold under the Lux alias.
+    assert (card["promised_qty"], card["received_qty"], card["pending_qty"]) == (12, 10, 2)
+    assert (card["unit"], card["total_paise"]) == ("piece", 30000)
+    assert result["state"]["bills"] == before["bills"]
+    assert result["state"]["bill"] == before["bill"]
+    assert result["state"]["features"]["supplier"]["issues"] == before["features"]["supplier"]["issues"]
+
+    saved = shop.handle("haan", source="voice")
+    assert saved["card"]["type"] == "supplier.saved"
+    assert saved["card"]["issue"]["pending_qty"] == 2
+    assert saved["state"]["bills"] == before["bills"]

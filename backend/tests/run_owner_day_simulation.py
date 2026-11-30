@@ -131,7 +131,12 @@ def expectations():
     step("day_end_ok", card="galla.count", **{
         DRAWER + ".latest_count.amount_paise": 71500,
     })
-    step("day_after", card="insights.day", **{"card.sales_estimate.total_paise": 32000})
+    step("day_after", card="insights.day", prompt="UPI ₹125", **{
+        "card.sales_estimate.total_paise": 19500,
+        "card.sales_estimate.upi_paise": 0,
+        "card.sales_estimate.unclassified_upi_paise": 12500,
+        "card.upi_received_paise": 12500,
+    })
     return rules
 
 
@@ -208,14 +213,17 @@ def play(base, rows, persona, rules):
     checkpoints = {
         "cash_reconciliation": check(final, {
             DRAWER + ".latest_count.amount_paise": 71500, DRAWER + ".latest_count.difference_paise": 0,
-            DRAWER + ".today.sales_paise": 32000, BILL: 0,
+            DRAWER + ".today.sales_paise": 19500, BILL: 0,
         }),
         "customer_balance": check(final, {
             BALANCE: 10000, "state.khata.customer_count": 1, "customers.Ramesh.balance_paise": 10000,
         }),
         "stock": check(final, {f"catalog.{product}.stock": qty for product, qty in
                               (("Aloo", 18), ("Pyaaz", 10), ("Lux", 5), ("Parle-G", 21))}),
-        "upi": check(final, {UPI: 12500, "receipt_count": 1}),
+        "upi": check(final, {
+            UPI: 12500, DRAWER + ".today.unclassified_upi_paise": 12500,
+            DRAWER + ".today.upi_sales_paise": 0, "receipt_count": 1,
+        }),
     }
     return {"steps": outcomes, "checkpoints": checkpoints}
 
