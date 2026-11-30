@@ -35,7 +35,7 @@ _OPEN = {pkey(token.roman) for phrase in (
 _DEMO = {tokenize(word)[0].key for word in ("demo", "डेमो")}
 _SECOND_PREFIX = {tuple(token.key for token in tokenize(phrase)) for phrase in (
     "60 second ka", "60 seconds ka", "second ka", "seconds ka", "सेकेंड्स का", "सेकंड्स का",
-    "60 सेकेंड का", "60 सेकेंड्स का", "60 सेकंड का",
+    "60 सेकेंड का", "60 सेकेंड्स का", "60 सेकंड का", "60 सेकंड्स का",
 )}
 
 
