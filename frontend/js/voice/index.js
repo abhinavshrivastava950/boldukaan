@@ -1,6 +1,6 @@
 import { insertDictation, textField, watchDictation } from './dictation.js';
 import { createEars } from './ears.js';
-import { speechLanguages } from './languages.js';
+import { speechLanguageOption, speechLanguages } from './languages.js';
 import { MicMeter } from './meter.js';
 import { browserMicHint, createVoicePanel, flowReviewHint, flowShortcut } from './panel.js';
 import { Speaker, VoiceInput } from './speech.js';
@@ -161,9 +161,15 @@ export function mountVoice(ctx, {
     controls.transcript.hidden = !transcript || Boolean(previewField);
     controls.transcript.textContent = transcript;
     controls.mic.textContent = voice.active || handsFree ? 'Stop listening' : 'Start mic';
+    controls.mic.dataset.say = voice.active || handsFree
+      ? 'सुनना बंद करें|sunna band karein|stop listening'
+      : 'वॉइस माइक चालू करें|voice mic chalu karein|start mic';
     controls.mic.disabled = flowEnabled;
     controls.hands.disabled = flowEnabled;
     controls.hands.setAttribute('aria-pressed', String(handsFree));
+    controls.hands.dataset.say = handsFree
+      ? 'हैंड्स फ्री बंद करें|hands free band karein|turn off hands-free'
+      : 'बिना हाथ लगाए|bina haath lagaye|turn on hands-free|hands-free';
     controls.ears.disabled = flowEnabled;
     controls.ears.setAttribute('aria-pressed', String(earsActive));
     controls['wake-indicator'].dataset.state = !handsFree ? 'off' : voice.listening ? 'listening' : 'sleeping';
@@ -296,7 +302,7 @@ export function mountVoice(ctx, {
 
   function setLanguages(languages) {
     const options = speechLanguages(languages);
-    controls.language.replaceChildren(...options.map(([locale, label]) => new Option(label, locale)));
+    controls.language.replaceChildren(...options.map(speechLanguageOption));
     const chosen = options.some(([locale]) => locale === language) ? language : options[0][0];
     controls.language.value = chosen;
     if (chosen === language) speaker.setLanguage(chosen);

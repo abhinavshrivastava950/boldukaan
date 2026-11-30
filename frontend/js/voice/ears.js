@@ -5,7 +5,7 @@ export function createEars(root, stop, send = () => {}) {
   view.setAttribute('popover', 'manual');
   view.setAttribute('aria-labelledby', 'ears-title');
   view.innerHTML = '<header><h2 id="ears-title"><span lang="hi">सुन रहा है</span> <span>Ears mode</span></h2>'
-    + '<button type="button" class="btn ears-exit" data-say="ears band karo|stop ears mode|exit ears mode|close ears" aria-label="Exit ears mode">बंद करें <span>Stop</span></button></header>'
+    + '<button type="button" class="btn ears-exit" data-say="सुनना बंद करें|ears band karo|stop ears mode|exit ears mode|close ears" aria-label="Exit ears mode">बंद करें <span>Stop</span></button></header>'
     + '<p class="ears-status ears-state" data-state="sleeping" role="status"></p><div class="ears-content">'
     + '<p class="ears-heard" aria-live="polite"></p><p class="ears-reply ears-answer" aria-live="polite"></p></div>'
     + '<div class="ears-actions"></div>';
@@ -41,7 +41,7 @@ export function createEars(root, stop, send = () => {}) {
           : normalized.includes('pooch') ? 'asking' : 'sleeping';
       if (asking) status.dataset.state = 'asking';
       actions.replaceChildren(...(asking ? [
-        ['Haan', 'haan|yes|confirm', 'haan'], ['Nahi', 'nahi|no|cancel', 'nahi'],
+        ['Haan', 'हाँ|haan|yes|confirm', 'haan'], ['Nahi', 'नहीं|nahi|no|cancel', 'nahi'],
       ].map(([label, aliases, command]) => {
         const button = document.createElement('button');
         button.type = 'button';

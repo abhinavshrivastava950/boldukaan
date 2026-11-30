@@ -1,3 +1,5 @@
+import { spokenAliases } from '../ui.js';
+
 const fallback = [
   ['hi-IN', 'हिन्दी'], ['en-IN', 'English'], ['kn-IN', 'ಕನ್ನಡ'], ['ta-IN', 'தமிழ்'],
   ['te-IN', 'తెలుగు'], ['mr-IN', 'मराठी'], ['bn-IN', 'বাংলা'], ['gu-IN', 'ગુજરાતી'],
@@ -5,6 +7,15 @@ const fallback = [
   ['sd-IN', 'सिंधी'], ['mwr-IN', 'मारवाड़ी'],
 ];
 const labels = new Map(fallback);
+const hindiNames = new Intl.DisplayNames('hi', { type: 'language' });
+const englishNames = new Intl.DisplayNames('en', { type: 'language' });
+
+export function speechLanguageOption([locale, label]) {
+  const code = locale.split('-')[0];
+  const option = new Option(label, locale);
+  option.dataset.say = spokenAliases(label, hindiNames.of(code), englishNames.of(code));
+  return option;
+}
 
 // The new packs accept Devanagari, and browser replies are written in Hindi.
 export function browserSpeechLocale(locale) {

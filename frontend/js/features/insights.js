@@ -1,5 +1,5 @@
-import { registerCard, registerView, renderCard } from '../registry.js';
-import { formatQty, h } from '../ui.js';
+import { registerCard, registerView } from '../registry.js';
+import { formatQty, h, spokenAliases } from '../ui.js';
 import { closePreview, closeRecord, commandButton, dataTable, drawerCard, estimateCard, moneyPaise, timeOf } from './galla.js';
 import { renderExpenses } from './expenses.js';
 import { renderCloseUpi } from './upi.js';
@@ -11,51 +11,6 @@ const formatQuantity = (qty, unit) => `${formatQty(qty)} ${unit}`;
 function breakdown(title, rows) {
   return dataTable(title, ['Hisaab', 'Rakam'], rows.map(([label, amount]) => [label, moneyPaise(amount)]));
 }
-
-const CLOSE_KINDS = new Set(['opening', 'payout', 'cash_repayment', 'count', 'owner_cash', 'supplier_refund']);
-const CLOSE_LABELS = { opening: 'Shuru ki rakam', payout: 'Galle se diye', cash_repayment: 'Nakad khata jama',
-  count: 'Cash gina', owner_cash: 'Maalik ne cash liya', supplier_refund: 'Supplier se refund' };
-
-function closeReview(card, ctx) {
-  const rows = card.rows ?? card.entries ?? [];
-  const ordinal = ['pehli', 'dusri', 'teesri', 'chauthi', 'paanchvi', 'chhathi'];
-  return h('section', { class: 'card galla-card close-review', 'data-card-type': 'galla.close_review' },
-    h('h2', { class: 'card-title' }, 'Aaj ka close check karein'),
-    h('div', { class: 'close-rows' }, rows.filter((row) => CLOSE_KINDS.has(row.kind)).map((row) => h('div', {
-      class: 'close-row', 'data-kind': row.kind,
-    },
-      h('label', { class: 'close-row-label', for: `close-row-${row.id}` }, CLOSE_LABELS[row.kind]),
-      h('input', { class: 'close-row-amount', id: `close-row-${row.id}`, type: 'number', inputmode: 'decimal', min: '0', step: '0.01',
-        value: row.amount_paise == null ? '' : (row.amount_paise / 100).toFixed(2), 'data-say': `Entry ${row.id} ki rakam|Amount for entry ${row.id}`,
-        onchange: (event) => {
-          const next = event.currentTarget.value.trim();
-          if (next) void ctx.send(`${ordinal[row.id - 1] ?? `entry ${row.id}`} entry ${next} karo`, { source: 'text', pendingId: card.pending_id });
-        } }),
-      h('input', { class: 'close-row-note', value: [row.note, row.customer_name].filter(Boolean).join(' · '),
-        'aria-label': `Entry ${row.id} ka note`, 'data-say': `Entry ${row.id} ka note|Note for entry ${row.id}`,
-        onchange: (event) => {
-          const next = event.currentTarget.value.trim();
-          const previous = [row.note, row.customer_name].filter(Boolean).join(' · ');
-          if (next && next !== previous) void ctx.send(`${previous} nahi ${next}`, { source: 'text', pendingId: card.pending_id });
-        } }),
-    ))),
-    card.pending_id ? h('p', { class: 'close-review-pending' }, 'Sab entries check karke “haan” boliye.') : null,
-  );
-}
-
-function closeRecord(card) {
-  return h('section', { class: 'card galla-card close-record', 'data-card-type': 'galla.close_saved' },
-    h('h2', { class: 'card-title' }, 'Aaj ka close save ho gaya'),
-    h('p', { class: 'close-record-date' }, card.date ?? card.closed_at ?? ''),
-    h('div', { class: 'close-record-lines' }, (card.rows ?? card.entries ?? []).map((row) =>
-      h('p', {}, `${CLOSE_LABELS[row.kind] ?? row.kind}: ${moneyPaise(row.amount_paise)}`))),
-    h('p', { class: 'close-record-evidence' }, card.evidence ?? ''),
-    h('div', { class: 'close-record-correction' }, card.correction ?? ''),
-  );
-}
-
-registerCard('galla.close_review', closeReview);
-registerCard('galla.close_saved', closeRecord);
 
 registerCard('insights.day', (card, ctx) => {
   const rows = [
@@ -78,16 +33,19 @@ registerCard('insights.day', (card, ctx) => {
         h('span', {}, `Aaj · ${timeOf(card.end)} tak`)),
       breakdown('Bikri aur jama', rows),
       card.bill_ids.length ? h('details', { class: 'galla-detail' },
-        h('summary', {}, `${card.bill_count} bill`),
-        h('div', { class: 'galla-actions' }, card.bill_ids.map((id) => commandButton(`Bill ${id}`, `bill number ${id} dikhao`, ctx))),
+        h('summary', { 'data-say': 'आज के बिल|aaj ke bill|today’s bills' }, `${card.bill_count} bill`),
+        h('div', { class: 'galla-actions' }, card.bill_ids.map((id) =>
+          commandButton(`Bill ${id}`, `bill number ${id} dikhao`, ctx,
+            `बिल ${id} दिखाएँ|bill number ${id} dikhao|show bill ${id}`))),
       ) : h('p', { class: 'empty' }, 'Aaj koi bill nahi bana.'),
       card.top_items.length ? h('details', { class: 'galla-detail' },
-        h('summary', {}, 'Sabse zyada bike'),
+        h('summary', { 'data-say': 'सबसे ज़्यादा बिके|sabse zyada bike|top sellers' }, 'Sabse zyada bike'),
         dataTable('Sabse zyada bike', ['Samaan', 'Kitna', 'Bikri'], card.top_items.map((item) => [
           item.name, formatQuantity(item.qty, item.unit), moneyPaise(item.sales_paise),
         ])),
       ) : null,
-      h('details', { class: 'galla-detail' }, h('summary', {}, `Stock kam · ${card.low_stock.length}`),
+      h('details', { class: 'galla-detail' },
+        h('summary', { 'data-say': 'कम स्टॉक|stock kam|low stock' }, `Stock kam · ${card.low_stock.length}`),
         card.low_stock.length ? dataTable('Kam stock', ['Samaan', 'Bacha'], card.low_stock.map((item) => [
           item.name, formatQuantity(item.stock, item.unit),
         ])) : h('p', { class: 'empty' }, 'Kisi cheez ka stock kam nahi hai.'),
@@ -97,9 +55,9 @@ registerCard('insights.day', (card, ctx) => {
     card.bill_count ? drawerCard(card.drawer, ctx) : null,
   );
 });
-
 registerCard('insights.week', (card, ctx) => {
   const dateLabel = new Intl.DateTimeFormat('hi-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
+  const englishDate = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
   return h('section', { class: 'card galla-card' },
     h('header', { class: 'card-head' }, h('h2', { class: 'card-title' }, 'पिछले 7 दिन · 7-day sales')),
     card.closed_days ? h('p', {}, `${card.closed_days} din ki andaazi bikri `,
@@ -107,11 +65,13 @@ registerCard('insights.week', (card, ctx) => {
     card.days.map((day) => {
       const estimate = day.sales_estimate;
       const closed = estimate.total_paise != null;
-      const label = dateLabel.format(new Date(`${day.date}T00:00:00+05:30`));
+      const date = new Date(`${day.date}T00:00:00+05:30`);
+      const label = dateLabel.format(date);
       const status = closed ? `Andaaza ${moneyPaise(estimate.total_paise)}`
         : day.bill_count ? `Bill ${moneyPaise(day.billed_paise)}` : 'Galla baaki';
       return h('details', { class: 'galla-detail' },
-        h('summary', {}, h('span', {}, label), h('span', { class: 'num' }, status)),
+        h('summary', { 'data-say': spokenAliases(label, `show ${englishDate.format(date)}`) },
+          h('span', {}, label), h('span', { class: 'num' }, status)),
         breakdown(label, [
           ['Udhaar diya', day.udhaar_given_paise], ['Udhaar jama', day.collected_paise],
           ...(day.bill_count && !closed ? [['Bill · Nakad', day.billed_cash_paise]] : []),
@@ -132,12 +92,14 @@ registerCard('insights.bill', ({ bill, lines, payments, ledger, stock }) =>
       line.name, formatQuantity(line.qty, line.unit), moneyPaise(line.line_paise),
     ])),
     payments.length ? breakdown('Kaise chukaya', payments.map((entry) => [MODE[entry.mode], entry.amount_paise])) : null,
-    ledger.length ? h('details', { class: 'galla-detail' }, h('summary', {}, 'Khata ki entries'),
+    ledger.length ? h('details', { class: 'galla-detail' },
+      h('summary', { 'data-say': 'खाते की एंट्री|khata ki entries|khata entries' }, 'Khata ki entries'),
       dataTable('Khata ki entries', ['Entry', 'Kaam', 'Rakam'], ledger.map((entry) => [
         `#${entry.id}`, TYPE[entry.type], moneyPaise(entry.delta_paise),
       ])),
     ) : null,
-    stock.length ? h('details', { class: 'galla-detail' }, h('summary', {}, 'Stock ki entries'),
+    stock.length ? h('details', { class: 'galla-detail' },
+      h('summary', { 'data-say': 'स्टॉक की एंट्री|stock ki entries|stock entries' }, 'Stock ki entries'),
       dataTable('Stock ki entries', ['Samaan', 'Kaam', 'Kitna'], stock.map((entry) => [
         entry.name, TYPE[entry.type], formatQuantity(entry.qty, entry.unit),
       ])),
@@ -163,7 +125,9 @@ registerView({
       || close?.record?.evidence.receipts || drawer.sales_estimate?.lines?.upi_received?.entries;
     return h('div', { class: 'galla-view close-today' },
       h('div', { class: 'galla-actions' },
-        commandButton(close?.draft ? 'Close today jaari rakhein' : 'Close today', 'close today', ctx, 'Aaj ka hisaab band karo|Close today'),
+        commandButton(close?.draft ? 'Close today jaari rakhein' : 'Close today', 'close today', ctx, close?.draft
+          ? 'आज का हिसाब जारी रखें|aaj ka hisaab jaari rakhein|continue close today'
+          : 'आज का हिसाब बंद करें|aaj ka hisaab band karo|close today'),
         commandButton('Din ka hisaab', 'din ka hisaab', ctx, 'Din ka hisaab|Day summary'),
         commandButton('Pichhle 7 din', 'hafte ka hisaab', ctx, 'Pichhle 7 din|Last seven days'),
         commandButton('Kisse paise lene hain?', 'kisse paise lene hain', ctx, 'Kisse paise lene hain|Who owes me'),
@@ -185,4 +149,3 @@ registerView({
     );
   },
 });
-

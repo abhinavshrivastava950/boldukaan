@@ -1,22 +1,23 @@
 import { api } from './api.js';
-import { $, h, scrollBehavior } from './ui.js';
+import { $, h, scrollBehavior, spokenAliases } from './ui.js';
 
 export function createShopControls(changeShop, toast) {
   const picker = $('#shop-picker');
   const shopName = $('#shop-name');
   const lockView = $('#khata-unlock');
-  const unlock = pinForm('owner-pin', 'Unlock khata', 'current-password');
-  const pin = pinForm('new-pin', 'Save PIN', 'new-password');
+  const unlock = pinForm('owner-pin', 'Unlock khata', 'current-password', 'खाता खोलें|khata unlock karein|unlock khata');
+  const pin = pinForm('new-pin', 'Save PIN', 'new-password', 'पिन रखें|PIN rakhein|save PIN');
   const unlockMessage = h('p', { class: 'shop-form-status', role: 'status' });
   const create = h('form', { class: 'shop-form' },
-    textField('new-shop-name', 'Shop name', 'name'),
-    textField('new-shop-owner', 'Owner name', 'owner'),
-    h('button', { type: 'submit', class: 'btn btn--primary' }, 'Create shop'),
+    textField('new-shop-name', 'Shop name', 'name', 'दुकान का नाम|dukaan ka naam|shop name'),
+    textField('new-shop-owner', 'Owner name', 'owner', 'मालिक का नाम|maalik ka naam|owner name'),
+    h('button', { type: 'submit', class: 'btn btn--primary',
+      'data-say': 'नई दुकान बनाएँ|nayi dukaan banayein|create shop' }, 'Create shop'),
   );
   const createSection = h('section', { class: 'shop-settings', hidden: true },
     h('h2', { class: 'card-title' }, 'Start a new empty shop'), create,
   );
-  const clearPin = h('button', { type: 'button', class: 'btn' }, 'Remove PIN');
+  const clearPin = h('button', { type: 'button', class: 'btn', 'data-say': 'पिन हटाएँ|PIN hatayein|remove PIN' }, 'Remove PIN');
   const pinTitle = h('h2', { class: 'card-title' }, 'Khata PIN');
   const pinNotice = h('p', { class: 'card-sub' }, 'Unlock khata to change the PIN.');
   const pinSection = h('section', { class: 'shop-settings', hidden: true }, pinTitle, pin, clearPin, pinNotice);
@@ -40,7 +41,9 @@ export function createShopControls(changeShop, toast) {
     const choices = shops.some((shop) => String(shop.id) === id) ? shops : [...shops, current];
     picker.replaceChildren(...choices.map((shop) => {
       const kind = Boolean(shop.is_demo) ? 'Demo dukaan (namoona data)' : 'Apni dukaan';
-      return h('option', { value: shop.id }, `${kind} · ${shop.name}`);
+      return h('option', { value: shop.id,
+        'data-say': spokenAliases(shop.name, `${shop.name} चुनें`, `switch to ${shop.name}`),
+      }, `${kind} · ${shop.name}`);
     }));
     picker.value = id;
     picker.setAttribute('aria-label', Boolean(current.is_demo)
@@ -139,15 +142,15 @@ export function createShopControls(changeShop, toast) {
   return { refresh, sync, settings, openCreate };
 }
 
-function textField(id, label, name) {
-  return h('label', { for: id }, label, h('input', { id, name, type: 'text', required: true }));
+function textField(id, label, name, say) {
+  return h('label', { for: id }, label, h('input', { id, name, type: 'text', required: true, 'data-say': say }));
 }
 
-function pinForm(id, action, autocomplete) {
+function pinForm(id, action, autocomplete, say) {
   return h('form', { class: 'shop-form' },
     h('label', { for: id }, 'PIN',
       h('input', { id, name: 'pin', type: 'password', inputmode: 'numeric',
-        pattern: '[0-9]+', autocomplete, required: true })),
-    h('button', { type: 'submit', class: 'btn btn--primary' }, action),
+        pattern: '[0-9]+', autocomplete, required: true, 'data-say': 'पिन लिखें|PIN likhein|PIN field' })),
+    h('button', { type: 'submit', class: 'btn btn--primary', 'data-say': say }, action),
   );
 }

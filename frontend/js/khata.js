@@ -1,4 +1,4 @@
-import { $, clock, dayLabel, errorText, formatMoney, formatWhen, h, initials, langOf, rupees, setMoney, toDate } from './ui.js';
+import { $, clock, dayLabel, errorText, formatMoney, formatWhen, h, initials, langOf, rupees, setMoney, spokenAliases, toDate } from './ui.js';
 
 const els = {
   khataTotal: $('#khata-total'),
@@ -33,6 +33,7 @@ export function renderKhata(khata, focusId, ctx, firstPaint) {
         type: 'button',
         class: customer.id === focusId ? 'khata-row is-highlight' : 'khata-row',
         title: `Open ${customer.name}'s khata`,
+        'data-say': spokenAliases(`${customer.name} का खाता खोलें`, `${customer.name} ka khata kholo`, `open ${customer.name}'s khata`),
         onclick: () => openCustomer(customer.id, ctx),
       },
       h('span', { class: 'avatar', 'aria-hidden': 'true' }, initials(customer.name)),
@@ -123,7 +124,9 @@ function renderCustomer({ customer, entries = [] }) {
     h(
       'div',
       { class: 'ledger-sum-side' },
-      customer.phone ? h('a', { href: `tel:${customer.phone}` }, customer.phone) : h('span', {}, 'No phone saved'),
+      customer.phone ? h('a', { href: `tel:${customer.phone}`,
+        'data-say': spokenAliases(`${customer.name} को फ़ोन करें`, `${customer.name} ko phone karein`, `call ${customer.name}`),
+      }, customer.phone) : h('span', {}, 'No phone saved'),
       customer.last_activity ? h('p', {}, `Last: ${formatWhen(customer.last_activity)}`) : null,
     ),
   );

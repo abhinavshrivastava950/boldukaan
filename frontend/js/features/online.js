@@ -1,18 +1,22 @@
 import { registerCard, registerView } from '../registry.js';
-import { h } from '../ui.js';
+import { h, spokenAliases } from '../ui.js';
 
-function link(label, href, primary = false) {
+function link(label, href, say, primary = false) {
   return h('a', { class: primary ? 'btn btn--primary' : 'btn', href,
-    target: '_blank', rel: 'noopener noreferrer' }, label);
+    target: '_blank', rel: 'noopener noreferrer', 'data-say': spokenAliases(label, say, primary ? 'share on WhatsApp' : 'open link'),
+  }, label);
 }
 
 function khataRow(customer, ctx) {
   const actions = h('div', { class: 'online-actions' });
-  const button = h('button', { type: 'button', class: 'btn', 'aria-label': `${customer.name} ka khata link dekhein`, onclick: async () => {
+  const button = h('button', { type: 'button', class: 'btn', 'aria-label': `${customer.name} ka khata link dekhein`,
+    'data-say': spokenAliases(`${customer.name} के खाते का लिंक`, `${customer.name} ka khata link dekhein`, `get ${customer.name}'s account link`),
+    onclick: async () => {
     button.disabled = true;
     try {
       const shared = await ctx.api(`/api/online/khata/${customer.id}/link`, { method: 'POST' });
-      actions.replaceChildren(link('Khata kholein', shared.url), link('WhatsApp par share karein', shared.share_url, true));
+      actions.replaceChildren(link('Khata kholein', shared.url, `${customer.name} का खाता खोलें`),
+        link('WhatsApp par share karein', shared.share_url, `व्हाट्सऐप पर ${customer.name} को भेजें`, true));
       if (actions.isConnected) actions.firstElementChild.focus();
     } catch (error) {
       ctx.toast(error.message, 'error');
@@ -26,7 +30,7 @@ function khataRow(customer, ctx) {
 
 registerCard('online.share', (card) => h('div', { class: 'upi-qr online-share' },
   h('img', { src: card.qr, alt: 'Dukaan ka QR', width: 180, height: 180 }),
-  link('WhatsApp par share karein', card.share_url, true),
+  link('WhatsApp par share karein', card.share_url, 'व्हाट्सऐप पर दुकान भेजें', true),
 ));
 
 registerView({
@@ -42,8 +46,9 @@ registerView({
         h('div', { class: 'upi-qr' },
           h('img', { src: '/api/online/qr.svg', alt: 'Dukaan ka QR', width: 180, height: 180 }),
           h('div', { class: 'online-actions' },
-            link('Dukaan kholein', online.url),
+            link('Dukaan kholein', online.url, 'ऑनलाइन दुकान खोलें'),
             h('button', { type: 'button', class: 'btn btn--primary',
+              'data-say': 'दुकान का लिंक भेजें|dukaan ka link share karein|share shop link',
               onclick: () => ctx.send('dukaan ka link do', { source: 'button' }) }, 'Dukaan ka link share karein'),
           ),
         ),
