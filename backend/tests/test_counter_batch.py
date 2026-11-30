@@ -15,6 +15,12 @@ DAY_CLOSE = ("Subah ₹500 the, doodh wale ko ₹260 diye, "
 FOUNDER_CLOSE = ("Subah 500 the, doodh wale ko 260 diye, "
                  "Ramesh ne 150 purana udhaar cash diya, aur ab galle mein 4200 hain")
 
+OPENING = ("opening", 500)
+PAYOUT = ("payout", 260)
+REPAYMENT = ("cash_repayment", 150)
+COUNT = ("count", 4200)
+HERO = [OPENING, PAYOUT, REPAYMENT, COUNT]
+
 
 @pytest.fixture
 def counter(monkeypatch):
@@ -30,6 +36,133 @@ def counter(monkeypatch):
 
 def drawer(shop):
     return galla.drawer_report(shop.db, shop.shop_id, NOW)
+
+
+@pytest.mark.parametrize(("sentence", "expected"), [
+    (FOUNDER_CLOSE, HERO),
+    (DAY_CLOSE, HERO),
+    ("Doodh wale ko 260 diye, subah 500 the, ab galle mein 4200 hain, Ramesh ne 150 cash diye",
+     [PAYOUT, OPENING, COUNT, REPAYMENT]),
+    ("Ab galle mein 4200 hain; Ramesh ne 150 cash diye; doodh wale ko 260 diye; subah 500 the",
+     [COUNT, REPAYMENT, PAYOUT, OPENING]),
+    ("Ramesh ne 150 cash diye, doodh wale ko 260 diye, subah 500 the, galle mein 4200 hain",
+     [REPAYMENT, PAYOUT, OPENING, COUNT]),
+    ("Shuru mein 500 the, 260 doodh wale ko diye, Ramesh se 150 nakad mile, 4200 galle mein hain", HERO),
+    ("500 subah galle mein the, doodh wale ko diye 260, Ramesh ne cash 150 diye, galle mein hain 4200", HERO),
+    ("Galle mein 500 se shuru, galle se 260 doodh wale ko diye, Ramesh ne diye 150 nakad, ab 4200 galle mein hain", HERO),
+    ("Subah 500 the aur doodh wale ko 260 diye aur Ramesh ne 150 nakad diye aur ab galle mein 4200 hain", HERO),
+    ("Subah 500 the. Doodh wale ko 260 diye. Ramesh ne 150 nakad diye. Ab galle mein 4200 hain.", HERO),
+    ("Subah 500 the\nDoodh wale ko 260 diye\nRamesh ne 150 cash diye\nAb galle mein 4200 hain", HERO),
+    ("सुबह 500 थे, दूध वाले को 260 दिए, रमेश ने 150 पुराना उधार नकद दिया और अब गल्ले में 4200 हैं", HERO),
+    ("सुबह ₹५०० थे। दूधवाले को ₹२६० दिए। रमेश ने ₹१५० नकद दिए। गल्ले में ₹४,२०० हैं।", HERO),
+    ("पाँच सौ सुबह थे, दूध वाले को दो सौ साठ दिए, रमेश से डेढ़ सौ नकद मिले, अब गल्ले में चार हज़ार दो सौ हैं", HERO),
+    ("सुबह पाँच सौ रुपये थे, दूधवाले को ढाई सौ दिए, रमेश ने डेढ़ सौ नकद दिए, गल्ले में साढ़े चार हजार हैं",
+     [OPENING, ("payout", 250), REPAYMENT, ("count", 4500)]),
+    ("अब गल्ले में ४२०० हैं, रमेश ने नकद १५० दिए, दूध वाले को २६० दिए, सुबह ५०० थे",
+     [COUNT, REPAYMENT, PAYOUT, OPENING]),
+    ("Subah 500 the, दूधवाले को 260 दिए, रमेश ने 150 cash दिए, ab गल्ले में 4200 हैं", HERO),
+    ("Subah paanch sau the, doodh wale ko do sau saath diye, Ramesh ne dedh sau nakad diye, ab galle mein chaar hazaar do sau hain", HERO),
+    ("Subah paanch sau the, doodh wale ko dhai sau diye, Ramesh se dedh sau mile aur galle mein saadhe chaar hazaar hain",
+     [OPENING, ("payout", 250), REPAYMENT, ("count", 4500)]),
+    ("Subah zero the, doodh wale ko dhai sau diye, Ramesh ne dedh sau rupaye diye, galle mein ek hazaar hai",
+     [("opening", 0), ("payout", 250), REPAYMENT, ("count", 1000)]),
+    ("Subah 500 rupaye the, doodh wale ko 260 rupaye diye, Ramesh ne 150 rupees diye, galle mein 4200 rupay hain", HERO),
+    ("Subah Rs. 500 the, doodh wale ko Rs.260 diye, Ramesh ne Rs 150 cash diye, ab galle mein Rs. 4,200 hain", HERO),
+    ("Subah INR 500 the, doodh wale ko ₹260.50 diye, Ramesh ne 150 rupaye diye, galle mein ₹4,200.25 hain",
+     [OPENING, ("payout", 260.5), REPAYMENT, ("count", 4200.25)]),
+    ("Subah ₹500.50 the, doodh wale ko 260 diye, Ramesh ne 150 cash diye, galle mein 4200 hain",
+     [("opening", 500.5), PAYOUT, REPAYMENT, COUNT]),
+    ("Subah 500 the, galle se 50 paise doodh wale ko diye, Ramesh ne 150 diye, galle mein 4200 hain",
+     [OPENING, ("payout", 0.5), REPAYMENT, COUNT]),
+    ("Opening was 500, paid the milkman 260, Ramesh paid 150 old dues in cash, drawer has 4200 now", HERO),
+    ("Opening cash was five hundred, paid the milkman two hundred sixty, Ramesh paid one hundred fifty old dues in cash, drawer has four thousand two hundred now", HERO),
+    ("Opening was five hundred, paid the milkman two hundred and sixty, Ramesh paid one hundred and fifty old dues in cash, drawer has four thousand and two hundred now", HERO),
+    ("Opening cash: 500; I paid 260 to the milkman; Ramesh paid 150 cash; I counted 4200 in the drawer", HERO),
+    ("Started with 500, paid the milkman 260, Ramesh paid 150 old dues in cash, there is 4200 in the drawer now", HERO),
+    ("The opening balance was 500; paid out 260 for milk; Ramesh paid back 150 in cash; the till has 4200 now", HERO),
+    ("Haan to subah 500 the, dekho doodh wale ko 260 diye, Ramesh ne 150 nakad diye, ab galle mein 4200 hain", HERO),
+    ("देखो सुबह ५०० थे, दूध वाले को २६० दिए, रमेश ने १५० दिए, हाँ तो अब गल्ले में ४२०० हैं", HERO),
+    ("Aaj subah 500 cash the, phir doodh wale ko 260 diye, phir Ramesh ne 150 diye, phir galle mein 4200 hain", HERO),
+    ("Subah 500 the, doodh wale ko 260 nahi 250 diye, Ramesh ne 150 cash diye, galle mein 4200 hain",
+     [OPENING, ("payout", 250), REPAYMENT, COUNT]),
+    ("Subah 600 nahi 500 the, doodh wale ko 260 diye, Ramesh ne 150 diye, galle mein 4500 nahi 4200 hain", HERO),
+    ("Subah 500 the, doodh wale ko 260, nahi 250 diye, Ramesh ne 150 diye, galle mein 4200 hain",
+     [OPENING, ("payout", 250), REPAYMENT, COUNT]),
+    ("Subah 500 the, doodh wale ko 260 diye, Ramesh ne 150 diye, maine apne 1000 daale, galle mein 4200 hain",
+     [OPENING, PAYOUT, REPAYMENT, ("owner_cash", 1000), COUNT]),
+    ("Subah 500 the, maine galle mein 1000 daale, doodh wale ko 260 diye, Ramesh ne 150 diye, galle mein 4200 hain",
+     [OPENING, ("owner_cash", 1000), PAYOUT, REPAYMENT, COUNT]),
+    ("सुबह ५०० थे, मैंने अपने १००० डाले, रमेश ने १५० दिए, गल्ले में ४२०० हैं",
+     [OPENING, ("owner_cash", 1000), REPAYMENT, COUNT]),
+    ("Opening was 500, I added 1000 of my own cash, paid the milkman 260, Ramesh paid 150 cash, drawer has 4200 now",
+     [OPENING, ("owner_cash", 1000), PAYOUT, REPAYMENT, COUNT]),
+    ("Subah 500 the, doodh wale ko 260 diye, Gupta supplier ne 200 wapas diye, Ramesh ne 150 diye, galle mein 4200 hain",
+     [OPENING, PAYOUT, ("supplier_refund", 200), REPAYMENT, COUNT]),
+    ("सुबह ५०० थे, सप्लायर गुप्ता ने २०० वापस दिए, रमेश ने १५० दिए, गल्ले में ४२०० हैं",
+     [OPENING, ("supplier_refund", 200), REPAYMENT, COUNT]),
+    ("Opening was 500, supplier Gupta refunded 200 cash, Ramesh paid 150 cash, drawer has 4200 now",
+     [OPENING, ("supplier_refund", 200), REPAYMENT, COUNT]),
+    ("Subah 500 the, doodh wale ko 260 diye aur chai wale ko 40 diye, Ramesh ne 150 diye, galle mein 4200 hain",
+     [OPENING, PAYOUT, ("payout", 40), REPAYMENT, COUNT]),
+    ("Subah 500 the, galle se chai wale ko 40 diye aur doodh wale ko 260 diye, Ramesh ne 150 diye, galle mein 4200 hain",
+     [OPENING, ("payout", 40), PAYOUT, REPAYMENT, COUNT]),
+    ("Doodh wale ko 260 diye, Ramesh ne 150 cash diye, ab galle mein 4200 hain",
+     [PAYOUT, REPAYMENT, COUNT, ("opening", None)]),
+    ("Ramesh ne 150 diye, ab galle mein 4200 bache",
+     [REPAYMENT, COUNT, ("opening", None)]),
+    ("Paid the milkman 260, Ramesh paid 150 old dues in cash, drawer has 4200 now",
+     [PAYOUT, REPAYMENT, COUNT, ("opening", None)]),
+])
+def test_hero_close_wording_variants(counter, sentence, expected):
+    shop, customer_id = counter
+    result = shop.handle(sentence, source="flow")
+    card = result["card"]
+    assert result["status"] == "asked" and card and card["type"] == "galla.close_review", result["reply"]
+    assert card["unresolved"] == [], card
+    assert [row["id"] for row in card["rows"]] == list(range(1, len(expected) + 1))
+    assert [(row["kind"], row["amount_paise"]) for row in card["rows"]] == [
+        (kind, round(rupees * 100) if rupees is not None else None) for kind, rupees in expected
+    ]
+    assert card["ready"] is all(rupees is not None for _, rupees in expected)
+    assert all(row["customer_id"] == customer_id for row in card["rows"] if row["kind"] == "cash_repayment")
+    assert result["events"] == []
+    assert drawer(shop)["latest_count"] is None
+    assert shop.balance(customer_id) == 50000
+
+
+@pytest.mark.parametrize("sentence", [
+    "Ramesh ne 150 diye", "galle mein kitne hain?", "galle mein 4200 hain", "aaj ki bikri dikhao",
+    "galla kholo", "galle se 260 doodh wale ko diye", "galle mein 500 se shuru", "Ramesh ka hisaab dikhao",
+    "laptop drawer mein rakho", "ek Maggi aur do kilo cheeni", "paid the milkman 260",
+    "drawer has a broken handle, Ramesh paid 150 cash", "drawer has two compartments, Ramesh paid 150 cash",
+    "subah 5 kilo cheeni, Ramesh ne 150 diye", "galle mein kitne hain, Ramesh ne 150 diye",
+])
+def test_other_utterances_stay_out_of_close(counter, sentence):
+    shop, customer_id = counter
+    result = shop.handle(sentence, source="flow")
+    assert result["intent"] != "counter_batch"
+    assert (result["card"] or {}).get("type") != "galla.close_review"
+    assert result["state"]["features"]["galla"]["close_today"]["draft"] is None
+    assert shop.balance(customer_id) == 50000
+
+
+def test_two_amounts_for_one_payout_leave_it_unresolved(counter):
+    shop, _ = counter
+    result = shop.handle("Subah 500 the, 300 doodh wale ko 260 diye, galle mein 4200 hain")
+    card = result["card"]
+    assert not card["ready"]
+    assert card["rows"][1]["kind"] == "payout"
+    assert card["row_meta"]["2"]["missing"] == ["amount_paise"]
+    assert shop.handle("haan")["status"] == "asked"
+    assert drawer(shop)["expected_paise"] == 0
+
+
+def test_explicit_owner_drawer_deposit_can_anchor_a_batch_without_a_count(counter):
+    shop, _ = counter
+    result = shop.handle("Maine galle mein 1000 daale, doodh wale ko 260 diye")
+    assert [(row["kind"], row["amount_paise"]) for row in result["card"]["rows"]] == [
+        ("owner_cash", 100000), ("payout", 26000),
+    ]
 
 
 def test_multi_entry_close_reviews_commits_and_undoes_the_whole_day(counter):
