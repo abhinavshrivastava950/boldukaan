@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Requ
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StrictInt
 
+from . import visitor_demos
 from .api_context import get_shop, require_khata, select_shop, set_shop_cookie, set_unlock_cookie
 from .db import IST, iso, now
 from .engine import ResetMode, Shop
@@ -238,29 +239,32 @@ def activate_bill(bill_id: str, shop: SelectedShop, key: RequestKey = None) -> J
 
 @router.post("/reset")
 def reset(shop: UnlockedShop, key: RequestKey = None, mode: ResetMode = "default") -> JSONResponse:
-    if shop.shop_id != 1:
-        raise HTTPException(409, "Select the demo shop to reset its data.")
-
     def reset_and_read():
         shop.reset(mode=mode)
         return shop.state()
 
-    return _write(shop, "reset/no_bills" if mode == "no_bills" else "reset", key, 200, reset_and_read, state_result=True)
+    with shop.db.lock:
+        if not shop.db.one("SELECT 1 FROM shops WHERE id = ? AND is_demo = 1", (shop.shop_id,)):
+            raise HTTPException(409, "Select the demo shop to reset its data.")
+        return _write(shop, "reset/no_bills" if mode == "no_bills" else "reset", key, 200, reset_and_read, state_result=True)
 
 
 @router.get("/shops")
 def list_shops(shop: SelectedShop) -> dict:
     with shop.db.lock:
-        return {"shops": shops.all_shops(shop.db), "selected_id": shop.shop_id}
+        owner = shop.db.one("SELECT visitor_session FROM shops WHERE id = ?", (shop.shop_id,))["visitor_session"]
+        return {"shops": shops.all_shops(shop.db, visitor=owner), "selected_id": shop.shop_id}
 
 
 @router.post("/shops", status_code=201)
 def add_shop(body: ShopInput, request: Request, shop: SelectedShop, key: RequestKey = None) -> JSONResponse:
     # A repeated create can arrive with the cookie that already selected the new shop.
-    registry = Shop(shop.db)
-    created = _write(registry, "shops", key, 201, lambda: {"id": shops.create(shop.db, body.name, body.owner)})
-    shop_id = json.loads(created.body)["id"]
-    return _select_response(request, shop_id, status=201)
+    with shop.db.lock:
+        owner = visitor_demos.require_owner(request)
+        registry = Shop(shop.db, visitor_demos.demo_shop_id(shop.db, owner))
+        created = _write(registry, "shops", key, 201,
+                         lambda: {"id": shops.create(shop.db, body.name, body.owner, visitor=owner)})
+        return _select_response(request, json.loads(created.body)["id"], status=201)
 
 
 @router.post("/shops/{shop_id}/select")

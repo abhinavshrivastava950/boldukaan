@@ -15,7 +15,10 @@
   "share_target": {
     "action": "/share.html",
     "method": "POST",
-    "enctype": "application/x-www-form-urlencoded",
-    "params": { "title": "title", "text": "text", "url": "url" }
+    "enctype": "multipart/form-data",
+    "params": {
+      "title": "title", "text": "text", "url": "url",
+      "files": [{ "name": "statement", "accept": [".csv", "text/csv", "application/vnd.ms-excel"] }]
+    }
   }
 }
