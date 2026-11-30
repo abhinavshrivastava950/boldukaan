@@ -1,5 +1,6 @@
 import asyncio
 import json
+from datetime import date
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -9,6 +10,7 @@ from app.db import Database
 from app.engine import Shop
 from app.features.upi import (
     _InboxBody, _StatementBody, _demo_qr_svg, _post_inbox, _post_statement, _qr_svg, _receive_statement, _webhook,
+    _parse_bulk, _stage_bulk, daily_upi_totals, parse_incoming_payment,
 )
 from app.main import app
 
@@ -48,6 +50,33 @@ def test_configure_vpa_read_back_qr_pay_and_undo(counter):
     assert counter.db.one("SELECT amount_paise FROM bill_payments WHERE mode = 'upi'")["amount_paise"] == total
     assert counter.handle("galat ho gaya")["status"] == "done"
     assert counter._bill_total() == total
+
+
+@pytest.mark.parametrize(("stamp", "expected"), [
+    ("03/04/2025 at 10:07 PM", "2025-04-03T22:07:00+05:30"),
+    ("03-Apr-25", "2025-04-03T00:00:00+05:30"),
+    ("2025-04-03T20:30:00Z", "2025-04-04T02:00:00+05:30"),
+])
+def test_incoming_payment_date_formats(stamp, expected):
+    payment = parse_incoming_payment(f"UPI credited Rs 150 on {stamp} from Ramesh Kumar. UPI Ref WAVE6002")
+    assert payment.occurred_at == expected
+    assert payment.payer == "Ramesh Kumar"
+
+
+def test_single_and_bulk_use_message_day(counter):
+    request = Request({"type": "http", "app": app})
+    single = _post_inbox(request, _InboxBody(text="UPI credited Rs 151 on 03/04/2025. UPI ref WAVE6211"), None)
+    assert "03/04/2025" in single["reply"]["text"]
+    bulk_text = "You received Rs 24. UPI ref WAVE6212\nDate: 2025-04-04 19:30"
+    draft = _stage_bulk(counter, bulk_text, *_parse_bulk(bulk_text), None)
+    assert "04/04/2025" in draft["reply"]["text"]
+    saved = counter.handle("haan")
+    assert "04/04/2025" in saved["reply"]["text"]
+    assert daily_upi_totals(counter.ctx, date(2025, 4, 3))["received_paise"] == 15100
+    assert daily_upi_totals(counter.ctx, date(2025, 4, 4))["received_paise"] == 2400
+    assert saved["state"]["features"]["upi"]["today"]["received_paise"] == 0
+    counter.handle("galat ho gaya")
+    assert daily_upi_totals(counter.ctx, date(2025, 4, 4))["received_paise"] == 0
 
 
 def test_inbox_choices_confirm_duplicate_reference_and_undo(counter):
