@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import urllib.parse
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, replace
@@ -282,10 +283,83 @@ class Shop:
         return next(bill for bill in bills if bill["id"] == session["active"]), bills
 
     def _pending(self) -> dict | None:
-        return self.db.get_kv("pending", shop_id=self.shop_id)
+        pending = self.db.get_kv("pending", shop_id=self.shop_id)
+        return pending if self._question_is_current(pending) else None
+
+    def _question_is_current(self, pending: dict | None) -> bool:
+        return bool(pending and pending.get("opened_at")
+                    and self.ctx.now() - parse_iso(pending["opened_at"]) < timedelta(minutes=2))
 
     def _set_pending(self, pending: dict | None) -> None:
+        if pending is not None and "opened_at" not in pending:
+            pending = dict(pending, opened_at=iso(self.ctx.now()))
         self.db.set_kv("pending", pending, shop_id=self.shop_id)
+
+    def _suspended_questions(self) -> list[dict]:
+        return [pending for pending in self.db.get_kv("pending_stack", [], shop_id=self.shop_id)
+                if self._question_is_current(pending)]
+
+    def _is_new_command(self, p: Parse, pending: dict) -> bool:
+        if p.intent in {"unknown", "empty", "confirm", "deny", "cancel", "undo", "choose", "name"}:
+            return False
+        heard = canonical(p.transcript or p.heard)
+        if any(heard == canonical(option[key]) for option in pending.get("options", [])
+               for key in ("label", "send") if option.get(key)):
+            return False
+        if pending["kind"] == "price" and p.intent == "set_price":
+            return p.items[0].name.casefold() != pending["item"]["name"].casefold()
+        action = pending.get("action", {})
+        if action.get("type") == "counter_batch":
+            if action.get("past_close") and p.intent == "counter_batch" and p.extra.get("close"):
+                return False
+            if action.get("close") and (p.intent.startswith("upi.") or p.intent in {
+                "galla.opening", "galla.count", "galla.close", "galla.cash_addition", "galla.reconcile",
+                "galla.close_update",
+            }):
+                return False
+            if re.search(r"\b(?:entry|rakam chuno|naya khata)\b", heard) or (
+                "DENY" in p.tags and p.intent not in {"command_chain", "counter_batch"}
+            ):
+                return False
+        if pending["kind"] == "feature":
+            question = pending["feature_kind"]
+            if (question in {"mode", "pay_mode"}
+                    and re.fullmatch(r"(?:cash|nakad|nakd|upi|khata|khaata|udhaar)"
+                                     r"(?: (?:se|mein|me))?(?: (?:bhara|diya|diye|paid))?", heard)):
+                return False
+            if pending["feature"] == "upi" and question == "target" and re.fullmatch(
+                r"(?:यूपीआई|यू पी आई) चुन \d+", (p.transcript or p.heard).strip(" .!।?")
+            ):
+                return False
+            if p.intent == "add_items" and question in {
+                "customer", "classification_customer", "product", "item", "returned", "replacement",
+            } and not p.tags & {"ADD", "WRITE"}:
+                return False
+        return True
+
+    def _respond_in_dialogue(self, p: Parse) -> Reply:
+        pending = self._pending()
+        stack = self._suspended_questions()
+        if pending and self._is_new_command(p, pending):
+            stack = [*stack, pending][-3:]
+            self._set_pending(None)
+        if p.intent == "cancel" and not pending and canonical(p.transcript or p.heard) in {"chhodo", "chodo"}:
+            reply = Reply("Abhi koi sawaal nahi hai.", "अभी कोई सवाल नहीं है।")
+        else:
+            reply = self._respond(p)
+        active = self._pending()
+        if stack and active is None:
+            previous = stack.pop()
+            self._set_pending(previous)
+            if self.khata_unlocked or not _protected_pending(previous):
+                say = previous.get("say", previous["prompt"])
+                reply = replace(reply, status="failed" if reply.status == "failed" else "asked", tone="ask",
+                                text=f"{reply.text} Aur pehle wala sawaal: {previous['prompt']}",
+                                say=f"{reply.say} और पहले वाला सवाल। {say}", actions=previous.get("options", []),
+                                card=previous.get("card") or previous.get("write_review", {}).get("card") or reply.card)
+        if stack != self.db.get_kv("pending_stack", [], shop_id=self.shop_id):
+            self.db.set_kv("pending_stack", stack, shop_id=self.shop_id)
+        return reply
 
     def _pending_public(self, p: dict | None) -> dict | None:
         if not p:
@@ -332,7 +406,7 @@ class Shop:
                 if target["customer_id"]:
                     return True
         pending = self._pending()
-        if pending:
+        if pending and not self._is_new_command(p, pending):
             if pending.get("action", {}).get("type") == "counter_batch":
                 return True
             return p.intent not in {"deny", "cancel", "undo"} and _protected_pending(pending)
@@ -347,7 +421,7 @@ class Shop:
     def ask(self, feature: str, kind: str, text: str, say: str, data: dict,
             options: list[dict] | None = None) -> Reply:
         self._set_pending({"kind": "feature", "feature": feature, "feature_kind": kind,
-                           "data": data, "prompt": text, "options": options or []})
+                           "data": data, "prompt": text, "say": say, "options": options or []})
         return Reply(text, say, "ask", actions=options or [], status="asked")
 
     def confirm(self, action: dict, text: str, say: str, card: dict | None = None) -> Reply:
@@ -358,7 +432,7 @@ class Shop:
         if confirmation_id := action.get("confirmation_id"):
             options = [dict(option, pending_id=confirmation_id) for option in options]
         self._set_pending({"kind": "confirm", "action": action, "prompt": text, "options": options,
-                           "write_review": readback})
+                           "say": say, "write_review": readback})
         hl = {"type": "customer", "id": action["customer_id"]} if action.get("customer_id") else None
         return Reply(text, say, "ask", actions=options, highlight=hl, status="asked", card=card)
 
@@ -372,7 +446,7 @@ class Shop:
         previous = self._command_events
         self._command_events = events
         try:
-            return self._respond(p)
+            return self._respond_in_dialogue(p)
         finally:
             self._command_events = previous
 
@@ -456,7 +530,7 @@ class Shop:
                 batch_pending = (pending or {}).get("action", {}).get("type") == "counter_batch"
                 chain = self._parse_chain(clean, matcher, language) if source != "share" else None
                 batch = (counter_batch.propose(self, clean, matcher, language)
-                         if not chain and (not pending or batch_pending) and source != "share" else None)
+                         if not chain and source != "share" else None)
                 p = chain or (Parse("counter_batch", 1, clean, extra=batch) if batch is not None
                               else self.parse_command(clean, matcher, language))
                 if batch_pending:
@@ -470,10 +544,11 @@ class Shop:
                         if p2.intent != "unknown":
                             p, used_ai = p2, True
                             p.confidence = round(min(p.confidence, 0.8), 2)
-                protected = self._requires_khata(p)
                 p.transcript = clean
+                protected = self._requires_khata(p)
                 reply = (_locked_reply() if protected and not self.khata_unlocked and chain is None
                          else self._respond_with_events(p, events))
+                protected = protected or (self.khata_unlocked and _protected_pending(self._pending()))
                 if used_ai and reply.status != "failed":
                     reply.text += "  (AI se samjha)"
             command_id = self.db.run(
@@ -565,7 +640,10 @@ class Shop:
                     p.intent = {"choose": "choose", "name": "name", "price": "price"}.get(pending["kind"], p.intent)
                     p.confidence = max(p.confidence, 0.85)
                 return answer
-            self._set_pending(None)  # the shopkeeper moved on; drop the question
+            self._set_pending(pending)
+            return Reply(pending["prompt"], pending.get("say", pending["prompt"]), "ask",
+                         actions=pending.get("options", []), status="asked",
+                         card=pending.get("card") or pending.get("write_review", {}).get("card"))
         if "." in p.intent:
             feature = features.get(p.intent.partition(".")[0])
             if feature is not None:
@@ -590,6 +668,8 @@ class Shop:
         else:
             customer = None
             for step in steps[1:]:
+                if step.intent in {"confirm", "deny", "cancel", "undo", "choose"}:
+                    break
                 if not self.khata_unlocked and self._requires_khata(step):
                     replies.append(_locked_reply())
                     break

@@ -745,7 +745,7 @@ def parse_normalized(text: str, m: Matcher) -> Parse:
         return done("record_payment", 0.88 * (customer.conf if customer else 0.7))
     if (customer or new_name) and amount is None and not tags & {"WRITE"} and (
         "BAAKI" in tags or "HISAAB" in tags or ("KITNA" in tags and tags & {"UDHAAR", "KHATA"})
-        or ("KHATA" in tags and "SHOW" in tags)  # "Sita ka khata dikhao"
+        or (tags & {"KHATA", "UDHAAR"} and "SHOW" in tags)  # "Sita ka udhaar dikhao"
     ):
         needs_name()
         return done("balance_query", 0.92 * (customer.conf if customer else 0.7))

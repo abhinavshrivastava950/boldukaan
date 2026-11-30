@@ -297,6 +297,11 @@ Money is always `*_paise` (integers).
 the pending read-back. Customer-specific khata queries and storefront share
 commands keep their usual replies.
 
+**Pending voice questions** — a new command can run while a question is open.
+The engine keeps up to three earlier questions per shop and re-asks the most
+recent one when the new command finishes. “Haan”, “nahi” and “chhodo” apply
+to the current question. Questions expire two minutes after they are asked.
+
 **Voice prices and clarification** — a `set_price` command reads back the
 item, price and unit before saving. A named price can answer an outstanding
 price question. A bare answer such as “30 rupaye kilo” also works when that

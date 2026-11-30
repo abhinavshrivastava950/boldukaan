@@ -365,10 +365,11 @@ def test_drawer_voice_ambiguous_count_and_undo(shop):
     assert shop.handle("galat ho gaya")["state"]["features"]["galla"]["latest_count"] is None
 
 
-def test_unrelated_bill_item_exits_amount_follow_up(shop):
+def test_unrelated_bill_item_resumes_amount_follow_up(shop):
     assert shop.handle("galle se diye")["state"]["pending"]["kind"] == "feature"
     result = shop.handle("ek Maggi")
-    assert result["state"]["pending"] is None
+    assert result["state"]["pending"]["prompt"] == "Kitne rupaye?"
+    assert "Aur pehle wala sawaal" in result["reply"]["text"]
     assert result["state"]["bill"]["total_paise"] == 1400
 
 
