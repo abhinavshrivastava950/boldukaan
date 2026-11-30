@@ -70,12 +70,20 @@ def test_day_readback_uses_saved_close_without_counting_unclassified_upi_as_sale
     assert shop.handle("haan")["status"] == "done"
 
     result = shop.handle("aaj ka hisaab")
-    assert result["card"]["sales_estimate"]["total_paise"] == 442000
+    assert result["card"]["sales_estimate"]["total_paise"] == 407000
     assert result["card"]["saved_close"]["estimate"]["estimated_paid_sales_paise"] == 407000
     assert result["card"]["upi_received_paise"] == 50000
     text = result["reply"]["text"]
     assert "₹4,070 estimated paid sales" in text and "₹350 UPI ka hisaab baaki" in text
     assert "UPI ₹500" in text and "₹4,420" not in text
+    receipt = shop.db.one("SELECT id FROM upi_inbox WHERE shop_id = ? AND reference = 'WAIT350'", (shop.shop_id,))
+    assert shop.handle(f"UPI classify {receipt['id']} sale")["status"] == "asked"
+    assert shop.handle("haan")["status"] == "done"
+    revised = shop.handle("aaj ka hisaab")
+    assert revised["card"]["saved_close"]["estimate"]["estimated_paid_sales_paise"] == 407000
+    assert revised["card"]["saved_close"]["update"]["evidence"]["estimated_paid_sales_paise"] == 442000
+    assert revised["state"]["features"]["galla"]["today"]["sales_paise"] == 442000
+    assert "₹4,420 estimated paid sales" in revised["reply"]["text"] and "UPI ₹500" in revised["reply"]["text"]
 
 
 def test_opening_yesterdays_demo_refreshes_only_the_demo_and_only_once(demo, monkeypatch):

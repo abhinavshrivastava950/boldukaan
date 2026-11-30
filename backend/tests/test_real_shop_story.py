@@ -117,8 +117,8 @@ def play_real_shop_day(shop):
     assert day["state"]["features"]["galla"]["today"]["sales_paise"] == estimate["total_paise"]
     assert day["state"]["features"]["galla"]["today"]["upi_sales_paise"] == estimate["upi_paise"]
     text, spoken = day["reply"]["text"], day["reply"]["say"]
-    assert "Andaazi bikri ₹145" in text and "Nakad ₹145, UPI ₹0" in text
-    assert "अंदाज़ी बिक्री 145 रुपये" in spoken and "नकद 145 रुपये, यूपीआई 0 रुपये" in spoken
+    assert "Andaazi bikri ₹145" in text and "Nakad ₹145, UPI ₹125" in text
+    assert "अंदाज़ी बिक्री 145 रुपये" in spoken and "नकद 145 रुपये, यूपीआई 125 रुपये" in spoken
     assert estimate["unclassified_upi_paise"] == 12500
     assert day["card"]["bill_count"] == 2
 
