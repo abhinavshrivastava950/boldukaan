@@ -310,6 +310,7 @@ def reorder_groups(db, shop_id, at, resolve_supplier=None):
         " (SELECT 1 FROM purchases r WHERE r.shop_id = x.shop_id AND r.reverses_id = x.id)"
         " ORDER BY x.created_at DESC, x.id DESC LIMIT 1) AS supplier"
         " FROM products p LEFT JOIN bill_items i ON i.product_id = p.id AND i.shop_id = p.shop_id"
+        " AND i.quantity_known"
         " LEFT JOIN bills b ON b.id = i.bill_id AND b.shop_id = p.shop_id"
         " AND b.status = 'closed' AND b.created_at BETWEEN ? AND ?"
         " WHERE p.shop_id = ? AND p.archived = 0 AND p.stock <= p.reorder_level GROUP BY p.id ORDER BY p.name",
@@ -341,7 +342,7 @@ def reorder_groups(db, shop_id, at, resolve_supplier=None):
 def sales_by_product(db, shop_id, start, end):
     """Closed bill sales within [start, end), grouped by product and unit."""
     return [dict(row) for row in db.q(
-        "SELECT p.id, p.name, p.name_hi, p.unit, SUM(i.qty) AS qty,"
+        "SELECT p.id, p.name, p.name_hi, p.unit, SUM(CASE WHEN i.quantity_known THEN i.qty ELSE 0 END) AS qty,"
         " SUM(i.line_paise) AS sales_paise"
         " FROM bills b JOIN bill_items i ON i.bill_id = b.id AND i.shop_id = b.shop_id"
         " JOIN products p ON p.id = i.product_id AND p.shop_id = b.shop_id"
@@ -353,14 +354,14 @@ def sales_by_product(db, shop_id, start, end):
 def estimate_profit(db, shop_id, start, end):
     """Estimate using current average cost. Count sales lines without a recorded cost."""
     rows = db.q(
-        "SELECT i.qty, i.unit_price_paise, p.cost_paise"
+        "SELECT i.qty, i.line_paise, CASE WHEN i.quantity_known THEN p.cost_paise END AS cost_paise"
         " FROM bills b JOIN bill_items i ON i.bill_id = b.id AND i.shop_id = b.shop_id"
         " JOIN products p ON p.id = i.product_id AND p.shop_id = b.shop_id"
         " WHERE b.shop_id = ? AND b.status = 'closed' AND b.created_at >= ? AND b.created_at < ?",
         (shop_id, iso(start), iso(end)),
     )
     profit = sum((
-        (row["unit_price_paise"] - row["cost_paise"]) * Decimal(str(row["qty"]))
+        row["line_paise"] - row["cost_paise"] * Decimal(str(row["qty"]))
         for row in rows if row["cost_paise"] is not None
     ), Decimal(0))
     return {"profit_paise": rounded_paise(profit), "sale_lines": len(rows), "missing_cost_lines": sum(

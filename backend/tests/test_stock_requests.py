@@ -35,7 +35,8 @@ def db():
         CREATE TABLE customers (id INTEGER PRIMARY KEY, shop_id INTEGER, name TEXT, phone TEXT);
         CREATE TABLE bills (id INTEGER PRIMARY KEY, shop_id INTEGER, status TEXT, created_at TEXT);
         CREATE TABLE bill_items (
-            shop_id INTEGER, bill_id INTEGER, product_id INTEGER, qty REAL, unit_price_paise INTEGER, line_paise INTEGER
+            shop_id INTEGER, bill_id INTEGER, product_id INTEGER, qty REAL, unit_price_paise INTEGER, line_paise INTEGER,
+            quantity_known INTEGER NOT NULL DEFAULT 1
         );
         CREATE TABLE stock_movements (
             id INTEGER PRIMARY KEY, shop_id INTEGER, product_id INTEGER, type TEXT, qty REAL,
@@ -133,8 +134,10 @@ def test_reorder_profit_and_product_sales(db):
         (4, 1, "void", 1, 100), (5, 2, "closed", 1, 100),
     ):
         db.run("INSERT INTO bills VALUES (?, ?, ?, ?)", (bill_id, shop, status, iso(AT - timedelta(days=days))))
-        db.run("INSERT INTO bill_items VALUES (?, ?, 1, ?, 5000, ?)", (shop, bill_id, qty, qty * 5000))
-    db.run("INSERT INTO bill_items VALUES (1, 1, 2, 3, 700, 2100)")
+        db.run("INSERT INTO bill_items (shop_id, bill_id, product_id, qty, unit_price_paise, line_paise)"
+               " VALUES (?, ?, 1, ?, 5000, ?)", (shop, bill_id, qty, qty * 5000))
+    db.run("INSERT INTO bill_items (shop_id, bill_id, product_id, qty, unit_price_paise, line_paise)"
+           " VALUES (1, 1, 2, 3, 700, 2100)")
     groups = stock.reorder_groups(db, 1, AT, lambda name: {"name": name})
     assert groups[0]["supplier"] == "Sharma"
     assert groups[0]["items"][0]["suggested_qty"] == 10

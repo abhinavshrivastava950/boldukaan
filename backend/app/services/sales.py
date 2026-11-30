@@ -13,14 +13,18 @@ if TYPE_CHECKING:
     from ..features import Ctx
 
 
+def charge_for(product: dict, qty: float) -> int:
+    return product["bill_line_paise"] if "bill_line_paise" in product else line_amount(qty, product["price_paise"])
+
+
 def total_for(lines: list[tuple[dict, float]]) -> int:
-    return sum(line_amount(qty, product["price_paise"]) for product, qty in lines)
+    return sum(charge_for(product, qty) for product, qty in lines)
 
 
 def close(ctx: Ctx, lines: list[tuple[dict, float]], customer_id: int | None, payments: list[dict],
           at=None, *, adjust_stock: bool = True, label: str | None = None) -> int:
     at = at or ctx.now()
-    amounts = [line_amount(qty, product["price_paise"]) for product, qty in lines]
+    amounts = [charge_for(product, qty) for product, qty in lines]
     total = sum(amounts)
     modes = {part.get("mode") for part in payments}
     if not lines or not payments or len(modes) != len(payments) or modes - {"cash", "upi", "udhaar"}:
@@ -41,11 +45,13 @@ def close(ctx: Ctx, lines: list[tuple[dict, float]], customer_id: int | None, pa
     )
     movement_ids = []
     for (product, qty), amount in zip(lines, amounts):
+        quantity_known = product.get("quantity_known", True)
         ctx.db.run(
-            "INSERT INTO bill_items (shop_id, bill_id, product_id, qty, unit_price_paise, line_paise)"
-            " VALUES (?, ?, ?, ?, ?, ?)", (ctx.shop_id, bill_id, product["id"], qty, product["price_paise"], amount),
+            "INSERT INTO bill_items (shop_id, bill_id, product_id, qty, unit_price_paise, line_paise, quantity_known)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (ctx.shop_id, bill_id, product["id"], qty, product["price_paise"], amount, quantity_known),
         )
-        if adjust_stock:
+        if adjust_stock and quantity_known:
             movement = inventory.move(ctx, product["id"], "sale", -qty, ref_type="bill", ref_id=bill_id, at=at)
             movement_ids.append(movement["id"])
     ledger_id = None
@@ -54,7 +60,8 @@ def close(ctx: Ctx, lines: list[tuple[dict, float]], customer_id: int | None, pa
         ctx.db.run("INSERT INTO bill_payments (shop_id, bill_id, mode, amount_paise, ref) VALUES (?, ?, ?, ?, ?)",
                    (ctx.shop_id, bill_id, mode, amount, payment.get("ref")))
         if mode == "udhaar":
-            note = ", ".join(f"{qty_label(qty, product['unit'])} {product['name']}" for product, qty in lines)
+            note = ", ".join(f"{qty_label(qty, product['unit'])} {product['name']}"
+                             if product.get("quantity_known", True) else product["name"] for product, qty in lines)
             ledger_id = credit.record(ctx, customer_id, "credit", amount, note, bill_id, at,
                                       pay_mode="udhaar", notify=adjust_stock)
     if adjust_stock:
@@ -229,7 +236,7 @@ def bills(ctx: Ctx, start: str | None = None, stop: str | None = None, *, limit:
     for row in rows:
         bill_args = (ctx.shop_id, row["id"])
         items = ctx.db.q(
-            "SELECT i.product_id, p.name, p.name_hi, p.unit, i.qty, i.unit_price_paise, i.line_paise"
+            "SELECT i.product_id, p.name, p.name_hi, p.unit, i.qty, i.unit_price_paise, i.line_paise, i.quantity_known"
             " FROM bill_items i JOIN products p ON p.shop_id = i.shop_id AND p.id = i.product_id"
             " WHERE i.shop_id = ? AND i.bill_id = ? ORDER BY i.id", bill_args)
         payments = ctx.db.q(

@@ -40,6 +40,7 @@ class ItemReq:
     factor: float = 1.0         # gram -> 0.001 kg, darjan -> 12 piece
     conf: float = 1.0
     catalog: dict | None = None
+    line_paise: int | None = None
 
 
 @dataclass
@@ -382,14 +383,16 @@ def _extract_items(tokens: list[Token], m: Matcher, skip: set[int]) -> list[Item
                     while k < n and tags_for(tokens[k].key) & {"KA"}:
                         k += 1
                     if (m.product_at(tokens, k, allow_verbish=True)
+                            or (k > j + 1 and _amount_item_follows(tokens, k, skip))
                             or (k > j + 1 and cur is not None and cur["pid"] is not None
                                 and cur["value"] is None)):
                         unit = "rs"
                     else:
                         i = k  # a money amount, not an item
                         continue
-                elif (value >= 5 and k < n and tags_for(tokens[k].key) & {"KA"}
-                      and (m.product_at(tokens, k + 1, allow_verbish=True)
+                elif (value > 0 and k < n and tags_for(tokens[k].key) & {"KA"}
+                      and (_amount_item_follows(tokens, k + 1, skip)
+                           or m.product_at(tokens, k + 1, allow_verbish=True)
                            or (cur is not None and cur["pid"] is not None and cur["value"] is None
                                and (k + 1 == n or k + 1 in skip or tokens[k + 1].sep
                                     or tags_for(tokens[k + 1].key) & {"KHATA", "UDHAAR"})))):
@@ -454,6 +457,49 @@ def _unknown_item(words: list[Token]) -> tuple[str, str, dict | None]:
             "pack_size": item.pack_size, "pack_unit": item.pack_unit,
         }
     return pretty_name(words), " ".join(token.raw for token in words), None
+
+
+def _amount_item_follows(tokens: list[Token], start: int, skip: set[int]) -> bool:
+    if start >= len(tokens) or start in skip:
+        return False
+    word = tokens[start]
+    return (not word.sep and word.roman.isalpha() and word.key not in FUNCTION_KEYS and word.key not in _NAME_BOUNDARIES
+            and word.key not in UNIT_KEYS and not is_numberish(word))
+
+
+def _inline_sale_price(tokens: list[Token], m: Matcher) -> tuple[ItemReq, float, str | None, float] | None:
+    """Match one measured item followed by an explicit price in rupees."""
+    if any(token.sep for token in tokens):
+        return None
+    words = [token for token in tokens if token.key not in REQUEST_KEYS and token.key not in FILLER_KEYS]
+    quantity = read_number(words, 0)
+    if not quantity:
+        return None
+    value, end = quantity
+    if end >= len(words) or words[end].key not in UNIT_KEYS or value <= 0:
+        return None
+    unit, factor = UNIT_KEYS[words[end].key]
+    start = end + 1
+    for stop in range(start + 1, min(start + 5, len(words) - 1) + 1):
+        quote = _read_price(words, stop)
+        if quote is None:
+            continue
+        amount, price_unit, price_factor, tail, currency = quote
+        if not currency or amount <= 0 or tuple(word.key for word in words[tail:]) not in _PRICE_ENDINGS:
+            continue
+        name = words[start:stop]
+        if hit := m.product_at(name, 0, allow_verbish=True, fuzzy=False):
+            if hit[1] != len(name):
+                continue
+            product = m.products[hit[0]]
+            item = ItemReq(product["id"], product["name"], product["name_hi"], value, unit, factor)
+        else:
+            roman, spoken, catalog = _unknown_item(name)
+            if not catalog and not all(_amount_item_follows(name, i, set()) for i in range(len(name))):
+                continue
+            item = ItemReq(None, roman, spoken, value, unit, factor, catalog=catalog)
+        return item, amount, price_unit, price_factor
+    return None
 
 
 def _set_price(tokens: list[Token], m: Matcher) -> tuple[ItemReq, float] | None:
@@ -639,6 +685,11 @@ def parse_normalized(text: str, m: Matcher) -> Parse:
     for i, token in enumerate(tokens):
         if not token.sep and (i == 0 or (tokens[i - 1].key, token.key) not in _REQUEST_PAIRS):
             tags |= tags_for(token.key)
+    if not tags & {"KHATA", "UDHAAR", "REMIND", "PAYMODE", "PAY_VERB", "GOT", "PRICE", "STOCK", "REMOVE"}:
+        if priced := _inline_sale_price(tokens, m):
+            item, amount, unit, factor = priced
+            return Parse("set_price", .98, heard, items=[item], amount=amount, tags=tags,
+                         extra={"inline_price": {"unit": unit, "factor": factor}})
     if not tags & {"KHATA", "UDHAAR", "REMIND", "PAYMODE"} and (price := _set_price(tokens, m)):
         item, amount = price
         return Parse("set_price", 0.98, heard, items=[item], amount=amount, tags=tags)
@@ -652,7 +703,7 @@ def parse_normalized(text: str, m: Matcher) -> Parse:
     items = _extract_items(tokens, m, skip)
     amount = _find_amount(tokens, m, skip)
     product_ids = list(dict.fromkeys(i.product_id for i in items if i.product_id is not None))
-    has_qty = any(i.value is not None and i.product_id is not None for i in items)
+    has_qty = any(i.value is not None and (i.product_id is not None or i.unit == "rs") for i in items)
     item_conf = min([i.conf for i in items], default=1.0)
     p = Parse("unknown", 0.2, heard, items=items, customer=customer, amount=amount,
               product_ids=product_ids, tags=tags)

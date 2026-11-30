@@ -91,7 +91,7 @@ registerCard('insights.bill', ({ bill, lines, payments, ledger, stock }) =>
       h('strong', { class: 'num' }, moneyPaise(bill.total_paise))),
     h('p', {}, [bill.customer_name, bill.created_at.slice(0, 10), timeOf(bill.created_at)].filter(Boolean).join(' · ')),
     dataTable('Bill ka samaan', ['Samaan', 'Kitna', 'Rakam'], lines.map((line) => [
-      line.name, formatQuantity(line.qty, line.unit), moneyPaise(line.line_paise),
+      line.name, line.quantity_known === 0 ? '—' : formatQuantity(line.qty, line.unit), moneyPaise(line.line_paise),
     ])),
     payments.length ? breakdown('Kaise chukaya', payments.map((entry) => [MODE[entry.mode], entry.amount_paise])) : null,
     ledger.length ? h('details', { class: 'galla-detail' },

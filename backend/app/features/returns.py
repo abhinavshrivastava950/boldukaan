@@ -180,8 +180,8 @@ class ReturnsFeature(Feature):
                             f"कितना {product['name_hi']} वापस आया?", dict(action, item_id=line["id"]))
         qty = (shop._qty_for(ItemReq(**returned), product) if returned and returned["value"] is not None
                else remaining)
-        price = line["unit_price_paise"]
-        refund = line_amount(round(line["returned_qty"] + qty, 4), price) - line_amount(line["returned_qty"], price)
+        refund = (line_amount(round(line["returned_qty"] + qty, 4) / line["qty"], line["line_paise"])
+                  - line_amount(line["returned_qty"] / line["qty"], line["line_paise"]))
         mode = action.get("mode")
         if mode is None:
             modes = ctx.db.q("SELECT mode FROM bill_payments WHERE shop_id = ? AND bill_id = ? AND amount_paise > 0",
@@ -202,15 +202,21 @@ class ReturnsFeature(Feature):
         shop = ctx.shop
         if qty <= 0:
             return Reply("Wapas aayi sahi matra boliye.", "वापस आई सही मात्रा बोलिए।", "warn", status="failed")
-        incoming = f"{qty_label(qty, product['unit'])} {product['name']}"
-        incoming_hi = f"{qty_say(qty, product['unit'])} {product['name_hi']}"
+        quantity_known = line is None or bool(line["quantity_known"])
+        incoming = f"{qty_label(qty, product['unit'])} {product['name']}" if quantity_known else product["name"]
+        incoming_hi = (f"{qty_say(qty, product['unit'])} {product['name_hi']}" if quantity_known else product["name_hi"])
         out_line, sale = None, 0
         text, say = f"{incoming} wapas stock mein jodun?", f"{incoming_hi} वापस स्टॉक में जोड़ूँ?"
+        if not quantity_known:
+            text, say = f"{incoming} ki wapsi likhun?", f"{incoming_hi} की वापसी लिखूँ?"
         if mode == "stock":
             text = f"Bill nahi mila. Sirf stock mein {incoming} wapas jodun?"
             say = f"बिल नहीं मिला। सिर्फ़ स्टॉक में {incoming_hi} वापस जोड़ूँ?"
         if replacement:
             out = shop.product(replacement["product_id"])
+            if out.get("unpriced") and not out["price_paise"]:
+                return Reply(f"Badle ke liye pehle {out['name']} ka daam rakh dijiye.",
+                             f"बदले के लिए पहले {out['name_hi']} का दाम रख दीजिए।", "ask", status="asked")
             requested = ItemReq(**replacement)
             out_qty = shop._qty_for(requested, out)
             if shop._needs_pack_quantity(requested, out, out_qty):
@@ -222,7 +228,7 @@ class ReturnsFeature(Feature):
             sale = line_amount(out_qty, out["price_paise"])
             out_line = {"product_id": out["id"], "name": out["name"], "qty": out_qty,
                         "unit": out["unit"], "price_paise": out["price_paise"]}
-            shelf = dict(out, stock=out["stock"] + (qty if out["id"] == product["id"] else 0))
+            shelf = dict(out, stock=out["stock"] + (qty if quantity_known and out["id"] == product["id"] else 0))
             if warning := stock_check(ctx, shelf, out_qty):
                 out_line["warned_stock"] = True
                 text += f" {warning[0]} Phir bhi badlun?"
@@ -260,7 +266,7 @@ class ReturnsFeature(Feature):
         confirmed = dict(action, op="record", card=card, mode=mode, quantity=qty, product_id=product["id"],
                          confirmation_id=uuid4().hex,
                          amount_paise=abs(difference), item_id=line["id"] if line else None,
-                         returned_before=line["returned_qty"] if line else None)
+                         returned_before=line["returned_qty"] if line else None, quantity_known=quantity_known)
         if mode == "udhaar" and difference > 0:
             confirmed["ledger_review"] = [{"type": "credit", "customer_id": action["customer_id"],
                                            "amount_paise": difference}]
@@ -310,6 +316,7 @@ class ReturnsFeature(Feature):
                 card = action["card"]
                 cid, mode = action.get("customer_id"), action["mode"]
                 item_id, qty = action["item_id"], action["quantity"]
+                quantity_known = action.get("quantity_known", True)
                 if item_id:
                     lines = _available_lines(ctx, cid, action["product_id"], item_id=item_id)
                     if (not lines or lines[0]["returned_qty"] != action["returned_before"]
@@ -321,7 +328,8 @@ class ReturnsFeature(Feature):
                     ledger_id = credit.adjust_return(ctx, cid, card["returned_paise"], card["bill_id"], at)
                 if line := card["replacement"]:
                     product = shop.product(line["product_id"])
-                    shelf = dict(product, stock=product["stock"] + (qty if product["id"] == action["product_id"] else 0))
+                    shelf = dict(product, stock=product["stock"] + (
+                        qty if quantity_known and product["id"] == action["product_id"] else 0))
                     if (product["price_paise"] != line["price_paise"]
                             or (not line.get("warned_stock") and stock_check(ctx, shelf, line["qty"]))):
                         raise InvalidRecord("replacement price or stock changed")
@@ -334,9 +342,11 @@ class ReturnsFeature(Feature):
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (ctx.shop_id, card["bill_id"], item_id, action["product_id"], qty, card["returned_paise"],
                      mode, bill_id, ledger_id, iso(at)))
-                movement = inventory.move(ctx, action["product_id"], "reversal", qty,
-                                          ref_type="customer_return", ref_id=record_id, note="Maal wapas", at=at)
-                shop.emit("return_recorded", return_id=record_id, bill_id=bill_id, movement_id=movement["id"],
+                movement = (inventory.move(ctx, action["product_id"], "reversal", qty,
+                                           ref_type="customer_return", ref_id=record_id, note="Maal wapas", at=at)
+                            if quantity_known else None)
+                shop.emit("return_recorded", return_id=record_id, bill_id=bill_id,
+                          movement_id=movement["id"] if movement else None,
                           ledger_id=ledger_id, amount_paise=card["returned_paise"])
                 shop.push_undo({"feature": self.name, "return_id": record_id, "label": "Saamaan wapas"})
         except (InvalidRecord, MissingRecord):
@@ -366,10 +376,13 @@ class ReturnsFeature(Feature):
                     AND NOT EXISTS (SELECT 1 FROM stock_movements r WHERE r.shop_id = m.shop_id
                         AND r.ref_type = 'return_undo' AND r.ref_id = m.id
                         AND r.type = 'reversal')""", (ctx.shop_id, row["id"]))
-                if not movement or stock_check(ctx, shop.product(row["product_id"]), movement["qty"]):
-                    raise InvalidRecord("the returned stock changed")
-                inventory.move(ctx, row["product_id"], "reversal", -movement["qty"],
-                               ref_type="return_undo", ref_id=movement["id"])
+                source = ctx.db.one("SELECT quantity_known FROM bill_items WHERE shop_id = ? AND id = ?",
+                                    (ctx.shop_id, row["source_item_id"]))
+                if source is None or source["quantity_known"]:
+                    if not movement or stock_check(ctx, shop.product(row["product_id"]), movement["qty"]):
+                        raise InvalidRecord("the returned stock changed")
+                    inventory.move(ctx, row["product_id"], "reversal", -movement["qty"],
+                                   ref_type="return_undo", ref_id=movement["id"])
                 reversal_id = ctx.db.run("""INSERT INTO counter_returns (shop_id, source_bill_id, source_item_id,
                     product_id, qty, amount_paise, mode, created_at, reverses_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (ctx.shop_id, row["source_bill_id"], row["source_item_id"], row["product_id"], row["qty"],
