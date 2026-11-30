@@ -40,8 +40,8 @@ export function post(path, body, { key } = {}) {
 }
 
 export const endpoints = {
-  state: () => api('/api/state', { cache: 'no-store' }),
-  config: () => api('/api/config', { cache: 'no-store' }),
+  state: (signal) => api('/api/state', { cache: 'no-store', signal }),
+  config: (signal) => api('/api/config', { cache: 'no-store', signal }),
   command: (text, { source, language, id, pendingId }) => api('/api/command', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

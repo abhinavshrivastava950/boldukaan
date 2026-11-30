@@ -1,5 +1,7 @@
 import { listPanels, listViews } from './registry.js';
 import { $, desktop, h, icon, spokenAliases } from './ui.js';
+import { renderOfflineView } from './voice/offline.js';
+import { offlineViews } from './voice/offline-state.js';
 
 const PHONE_TABS = new Set(['counter', 'khata', 'stock', 'galla']);
 
@@ -121,13 +123,19 @@ export function createScreen(ctx, renderSettings) {
   desktop.addEventListener('change', () => {
     const restoreFocus = desktop.matches && more.open;
     if (restoreFocus) more.close();
-    drawNavigation(listViews(defaults), ctx.state());
+    drawNavigation(availableViews(), ctx.state());
     if (restoreFocus) nav.querySelector('[aria-current="page"]')?.focus();
   });
 
+  function availableViews() {
+    const views = listViews(defaults);
+    return ctx.offline() ? views.filter(({ id }) => offlineViews.has(id))
+      .map(view => view.id === 'counter' ? { ...view, label: 'Today', labelHi: 'आज का हिसाब' } : view) : views;
+  }
+
   function drawNavigation(views, state) {
     const secondaryActive = !PHONE_TABS.has(active);
-    moreButton.hidden = desktop.matches;
+    moreButton.hidden = desktop.matches || !views.some(({ id }) => !PHONE_TABS.has(id));
     moreButton.toggleAttribute('data-current', secondaryActive);
     moreButton.setAttribute('aria-label', secondaryActive
       ? `More, current page ${views.find(({ id }) => id === active).label}` : 'More');
@@ -136,13 +144,27 @@ export function createScreen(ctx, renderSettings) {
   }
 
   function render() {
-    const views = listViews(defaults);
+    const offline = ctx.offline();
+    const views = availableViews();
+    if (!views.some(({ id }) => id === active)) active = 'counter';
     const view = views.find(({ id }) => id === active);
     const state = ctx.state();
-    renderScreenHelp(active, state);
+    if (offline) {
+      if (more.open) more.close();
+      hint.textContent = 'Type or dictate a command to queue it.';
+      examples.replaceChildren();
+    } else renderScreenHelp(active, state);
     drawNavigation(views, state);
     main.setAttribute('aria-label', view.label);
     chart.toggleAttribute('data-active', active === 'galla');
+
+    if (offline) {
+      if (commandSurface.parentElement !== secondary) secondary.prepend(commandSurface);
+      counter.hidden = true;
+      secondary.hidden = false;
+      placeView(renderOfflineView(active, offline.snapshot));
+      return;
+    }
 
     if (active === 'counter' && view.render === defaults[0].render) {
       if (commandSurface.parentElement !== counter) counter.prepend(commandSurface);
@@ -231,7 +253,7 @@ export function createScreen(ctx, renderSettings) {
 
   function navigate(id) {
     if (more.open) more.close();
-    if (id === active || !listViews(defaults).some((view) => view.id === id)) return;
+    if (id === active || !availableViews().some((view) => view.id === id)) return;
     active = id;
     render();
     main.focus({ preventScroll: true });

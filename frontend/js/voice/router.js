@@ -224,6 +224,7 @@ export function createVoiceRouter(ctx, root = document) {
     const report = (message) => { ctx.notice(message); return false; };
     const hasControl = (phrase) => matchControl(root, phrase, false).length > 0;
     const steps = pending() ? [text] : splitChain(text, hasControl);
+    if (ctx.offline?.() && steps.length > 1) return ctx.send(text, options);
     if (steps.filter((step) => moneyClause.test(step)).length > 1 && !steps.some((step) => press.test(step))) {
       return ctx.send(text, options);
     }
@@ -259,7 +260,7 @@ export function createVoiceRouter(ctx, root = document) {
         const spokenActions = matchControl(root, step, pending());
         if (spokenActions.length > 1) return report('Is naam ke kai button hain. Poora naam boliye.');
         const command = spokenActions[0]?.dataset.voiceCommand;
-        const spokenNavigation = spokenActions[0]?.dataset.view && navigation.test(key) && !press.test(step);
+        const spokenNavigation = !ctx.offline?.() && spokenActions[0]?.dataset.view && navigation.test(key) && !press.test(step);
         if (spokenActions.length === 1 && !command && !spokenNavigation) {
           spokenActions[0].click();
           await Promise.resolve();
