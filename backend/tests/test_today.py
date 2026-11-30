@@ -70,7 +70,7 @@ def test_day_readback_uses_saved_close_without_counting_unclassified_upi_as_sale
     assert shop.handle("haan")["status"] == "done"
 
     result = shop.handle("aaj ka hisaab")
-    assert result["card"]["sales_estimate"]["total_paise"] == 442000
+    assert result["card"]["sales_estimate"]["total_paise"] == 407000  # unclassified UPI is pending, not sales
     assert result["card"]["saved_close"]["estimate"]["estimated_paid_sales_paise"] == 407000
     assert result["card"]["upi_received_paise"] == 50000
     text = result["reply"]["text"]
