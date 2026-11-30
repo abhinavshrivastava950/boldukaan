@@ -5,7 +5,7 @@ import re
 from .corrections import starts_correction
 
 _BOUNDARY = re.compile(
-    r"(?<!\d),|,(?!\d)|\.(?!\d)|[;!?।\n]+|\s+(?:aur|and|phir|then|और|फिर)\s+",
+    r"(?<!\d),|,(?!\d)|(?<!\brs)\.(?!\d)|[;!?।\n]+|\s+(?:aur|and|phir|then|और|फिर)\s+",
     re.IGNORECASE,
 )
 _LEADING_JOIN = re.compile(r"^(?:aur|and|phir|then|और|फिर)\s+", re.IGNORECASE)
