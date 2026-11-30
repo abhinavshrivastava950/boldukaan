@@ -25,7 +25,7 @@ from .fmt import (UNIT_SAY, days_ago_say, days_ago_text, join_en, join_hi, line_
 from .lang.langs import rewrite
 from .lang.chatter import split_chatter
 from .lang.clauses import split_clauses
-from .lang.corrections import correct_inline
+from .lang.corrections import correct_inline, has_checkout_price_correction
 from .lang.normalize import Token, canonical, tokenize
 from .lang.lexicon import tags_for
 from .lang.navigation import SCREENS
@@ -377,6 +377,8 @@ class Shop:
         corrected = correct_inline(normalized, matcher)
         core = parse_normalized(corrected, matcher)
         core.transcript = text
+        if corrected != normalized and has_checkout_price_correction(normalized):
+            core.extra["corrected_spoken_price"] = True
         if core.intent == "set_price":
             return core
         navigates = core.intent.startswith("nav.")
@@ -901,7 +903,8 @@ class Shop:
             if action.get("checkout"):
                 p = Parse("checkout_udhaar", 1, "", items=items,
                           customer=CustomerRef(**action["customer"]) if action.get("customer") else None,
-                          new_name=CustomerRef(**action["new_name_ref"]) if action.get("new_name_ref") else None)
+                          new_name=CustomerRef(**action["new_name_ref"]) if action.get("new_name_ref") else None,
+                          extra={"corrected_spoken_price": action.get("corrected_spoken_price", False)})
                 return self._start_udhaar_checkout(p, action.get("spoken_amount_paise"))
             return self._add_to_bill(items)
         if kind == "edit_checked":
@@ -1372,6 +1375,7 @@ class Shop:
         spoken_amount_paise = _positive_paise(p.amount)
         action = {"type": "add_checked", "checkout": True, "items": [asdict(item) for item in p.items],
                   "spoken_amount_paise": spoken_amount_paise,
+                  "corrected_spoken_price": p.extra.get("corrected_spoken_price", False),
                   "customer": asdict(p.customer) if p.customer else None,
                   "new_name_ref": asdict(p.new_name) if p.new_name else None}
         warning = self._check_items(p.items, action)
@@ -1393,6 +1397,7 @@ class Shop:
         if spoken_amount_paise is not None and added and len(added) == len(p.items):
             price_check = {
                 "spoken_amount_paise": spoken_amount_paise,
+                "corrected_spoken_price": p.extra.get("corrected_spoken_price", False),
                 "spoken_items": [{"product_id": product["id"], "qty": qty} for product, qty in added],
             }
         return self._start_checkout(p, "udhaar_bill", [_payment("udhaar", total)], total, price_check=price_check)

@@ -383,8 +383,9 @@ def _extract_items(tokens: list[Token], m: Matcher, skip: set[int]) -> list[Item
                         continue
                 elif (value >= 5 and k < n and tags_for(tokens[k].key) & {"KA"}
                       and (m.product_at(tokens, k + 1, allow_verbish=True)
-                           or (k + 1 == n and cur is not None and cur["pid"] is not None
-                               and cur["value"] is None))):
+                           or (cur is not None and cur["pid"] is not None and cur["value"] is None
+                               and (k + 1 == n or k + 1 in skip or tokens[k + 1].sep
+                                    or tags_for(tokens[k + 1].key) & {"KHATA", "UDHAAR"})))):
                     # "pachaas ka tel", "bees ki chai patti": a price, not a count
                     unit = "rs"
                     k += 1

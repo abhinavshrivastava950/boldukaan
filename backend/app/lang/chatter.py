@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from .corrections import has_checkout_price_correction
 from .items import lookup
 from .lexicon import FUNCTION_KEYS, UNIT_KEYS
 from .normalize import pkey, tokenize
@@ -102,7 +103,9 @@ def split_chatter(text: str) -> tuple[str, list[str], bool]:
         asides += list(_CHANGE.finditer(text)) + list(_NO_CHANGE.finditer(text))
         asides += list(_STOCK_ASIDE.finditer(text))
     if accounting or resuming:
-        asides += list(_PRICE_QUESTION.finditer(text)) + list(_WAIT_PRICE.finditer(text))
+        asides += list(_PRICE_QUESTION.finditer(text))
+        if wait_quotes := list(_WAIT_PRICE.finditer(text)):
+            asides += wait_quotes[:-1] if has_checkout_price_correction(text) else wait_quotes
     if not asides:
         if _TIME.fullmatch(text.strip(" .!।?")):
             return "", [text.strip()], True

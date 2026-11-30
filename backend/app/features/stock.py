@@ -707,8 +707,12 @@ class StockFeature(Feature):
             quantities[pid] = quantities.get(pid, 0) + item["qty"]
         products = {pid: product(ctx.db, ctx.shop_id, pid) for pid in quantities}
         expected = sum(fmt.line_amount(qty, products[pid]["price_paise"]) for pid, qty in quantities.items())
-        # Ignore small differences and amounts within a factor of three.
-        if expected <= 0 or abs(spoken - expected) < 2000 or max(spoken, expected) < 3 * min(spoken, expected):
+        if expected <= 0 or expected == spoken:
+            return []
+        # Read back any mismatch when the owner explicitly corrected a price quote.
+        if not action.get("corrected_spoken_price") and (
+            abs(spoken - expected) < 2000 or max(spoken, expected) < 3 * min(spoken, expected)
+        ):
             return []
         only = next(iter(products.values())) if len(products) == 1 else None
         name = only["name"] if only else "In saamaanon"
