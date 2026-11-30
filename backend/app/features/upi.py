@@ -14,17 +14,18 @@ import json
 import os
 import re
 from secrets import compare_digest
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, Literal
 from unicodedata import category, normalize
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Header, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Header, HTTPException, Path as PathParam, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, ValidationError
 import segno
 from starlette.concurrency import run_in_threadpool
 
 from . import Ctx, Feature, Utterance
+from . import upi_classification
 from ..db import IST, iso
 from ..fmt import money, money_say
 from ..lang.normalize import canonical, tokenize
@@ -449,6 +450,7 @@ def received_entries(ctx: Ctx, start: datetime, end: datetime, *,
     start, end = _as_aware(start), _as_aware(end)
     cutoff = max(end, _as_aware(classified_at)) if classified_at else end
     first, last, as_of = iso(start), iso(end), iso(cutoff)
+    classifications = upi_classification.active_classifications(ctx, cutoff)
     args = {"shop": ctx.shop_id, "cutoff": as_of}
     inbox = ctx.db.q("""
         WITH bulk AS (
@@ -490,6 +492,10 @@ def received_entries(ctx: Ctx, start: datetime, end: datetime, *,
 
     def trace(source, entry, at, reference, match=None):
         kind, booked = match or (None, {})
+        amount = entry["amount_paise"]
+        classified = classifications.get(entry["id"]) if source == "upi_inbox" and kind is None else None
+        sale = classified["sale_paise"] if classified else amount if kind == "bill_payment" else 0
+        old_udhaar = classified["old_udhaar_paise"] if classified else amount if kind == "ledger" else 0
         return {
             "id": entry["id"], "receipt_id": f"{source}:{entry['id']}", "source": source,
             "reference": reference, "ref": reference, "created_at": at, "amount_paise": entry["amount_paise"],
@@ -497,6 +503,8 @@ def received_entries(ctx: Ctx, start: datetime, end: datetime, *,
             "bill_id": booked.get("bill_id") if kind == "bill_payment" else None,
             "ledger_id": booked.get("id") if kind == "ledger" else None,
             "customer_id": booked.get("customer_id"), "matched_at": booked.get("created_at"),
+            "classification_id": classified["id"] if classified else None,
+            "sale_paise": sale, "old_udhaar_paise": old_udhaar, "unclassified_paise": amount - sale - old_udhaar,
         }
 
     for row in inbox:
@@ -542,6 +550,58 @@ def daily_upi_totals(ctx: Ctx, day: date) -> dict[str, int]:
     end = start + timedelta(days=1, seconds=-1)
     now = ctx.now()
     return upi_totals(ctx, start, min(end, now), classified_at=now)
+
+
+def close_upi_summary(entries: list[dict]) -> dict[str, int]:
+    """Classified UPI amounts for estimated paid sales and the open questions."""
+    return {field: sum(entry[field] for entry in entries)
+            for field in ("sale_paise", "old_udhaar_paise", "unclassified_paise")}
+
+
+def _classifiable_receipt(ctx: Ctx, inbox_id: int) -> dict | None:
+    entry = _inbox_entry(ctx, inbox_id)
+    if entry is None:
+        return None
+    return next((row for row in received_entries(ctx, datetime.fromisoformat(entry["created_at"]), ctx.now())
+                 if row["source"] == "upi_inbox" and row["id"] == inbox_id and row["matched"] == "unassigned"), None)
+
+
+_ALLOCATION_WORDS = {
+    "aaj ki sale": "sale", "aaj ki bikri": "sale", "आज की सेल": "sale", "आज की बिक्री": "sale",
+    "purana udhaar": "old_udhaar", "purana udhar": "old_udhaar", "पुराना उधार": "old_udhaar",
+}
+_ALLOCATION_LABEL = "|".join(_ALLOCATION_WORDS)
+
+
+def _spoken_allocation_paise(text: str) -> int | None:
+    if re.search(r"[-−+]", text):
+        return None
+    amount = _MONEY.fullmatch(text.strip())
+    direct = _rupees_to_paise(amount[1] if amount else text.strip())
+    if direct is not None:
+        return direct
+    tokens = tokenize(text)
+    if tokens and tokens[-1].roman in {"rupaye", "rupees", "rupye"}:
+        tokens.pop()
+    number = read_number(tokens, 0)
+    return _rupees_to_paise(str(number[0])) if number and number[1] == len(tokens) else None
+
+
+def _parse_classification(text: str) -> dict | None:
+    if match := re.fullmatch(r"upi classify ([0-9]{1,18}) (sale|old_udhaar)", text):
+        return {"inbox_id": int(match[1]), "kind": match[2]}
+    if match := re.fullmatch(r"upi classify ([0-9]{1,18}) split ([0-9]{1,18}) ([0-9]{1,18})", text):
+        return {"inbox_id": int(match[1]), "kind": "split", "sale_paise": int(match[2]), "old_udhaar_paise": int(match[3])}
+    inbox_id = None
+    if match := re.fullmatch(r"(?:upi|यूपीआई) #?(\d{1,18}) (.+)", text):
+        inbox_id, text = int(match[1]), match[2]
+    if kind := _ALLOCATION_WORDS.get(text):
+        return {"inbox_id": inbox_id, "kind": kind}
+    if match := re.fullmatch(rf"(.+?) ({_ALLOCATION_LABEL})[, ]+(?:aur |और )?(.+?) ({_ALLOCATION_LABEL})", text):
+        parts = {_ALLOCATION_WORDS[match[2]] + "_paise": _spoken_allocation_paise(match[1]),
+                 _ALLOCATION_WORDS[match[4]] + "_paise": _spoken_allocation_paise(match[3])}
+        return {"inbox_id": inbox_id, "kind": "split", **{key: value or 0 for key, value in parts.items()}}
+    return None
 
 
 def _known_bulk_refs(ctx: Ctx) -> set[str]:
@@ -613,6 +673,12 @@ class _BulkBody(BaseModel):
     text: str = Field(min_length=1, max_length=_BULK_MAX_CHARS)
 
 
+class _ClassificationBody(BaseModel):
+    kind: Literal["sale", "old_udhaar", "split"]
+    sale_paise: int | None = Field(None, gt=0, lt=10**18, strict=True)
+    old_udhaar_paise: int | None = Field(None, gt=0, lt=10**18, strict=True)
+
+
 _router = APIRouter()
 
 
@@ -677,6 +743,29 @@ async def _receive_bulk(request: Request, idempotency_key: Annotated[str | None,
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     return await run_in_threadpool(_stage_bulk, request.app.state.shop, body.text, payments, unread, idempotency_key)
+
+
+@_router.get("/classifications")
+def _classifications(request: Request, day: date | None = None):
+    ctx = request.app.state.shop.ctx
+    with ctx.db.lock:
+        now = ctx.now()
+        start = datetime.combine(day or now.date(), datetime.min.time(), IST)
+        end = min(now, datetime.combine(start.date(), datetime.max.time(), IST))
+        entries = received_entries(ctx, start, end, classified_at=now)
+        return {"day": start.date().isoformat(), "entries": entries, **close_upi_summary(entries)}
+
+
+@_router.post("/classifications/{inbox_id}")
+def _propose_classification(request: Request, inbox_id: Annotated[int, PathParam(gt=0, lt=10**18)],
+                            body: _ClassificationBody,
+                            idempotency_key: Annotated[str | None, Header(max_length=64)] = None):
+    parts = (body.sale_paise, body.old_udhaar_paise)
+    if (body.kind == "split" and not all(parts)) or (body.kind != "split" and any(parts)):
+        raise HTTPException(422, "Send both amounts only for a split")
+    suffix = f" {body.sale_paise} {body.old_udhaar_paise}" if body.kind == "split" else ""
+    key = "upi-classify:" + hashlib.sha256(idempotency_key.encode()).hexdigest()[:48] if idempotency_key else None
+    return request.app.state.shop.handle(f"UPI classify {inbox_id} {body.kind}{suffix}", "button", key)
 
 
 def _stage_bulk(shop, text: str, payments: list[IncomingPayment], unread: int, request_key: str | None) -> dict:
@@ -803,14 +892,17 @@ class UpiFeature(Feature):
         PRIMARY KEY (shop_id, batch_id),
         FOREIGN KEY (shop_id, batch_id) REFERENCES upi_bulk_batches(shop_id, id)
     );
-    """
+    """ + upi_classification.SCHEMA
 
     def detect(self, u: Utterance) -> Parse | None:
         text = canonical(u.text)
         spoken = " ".join(u.text.casefold().strip(" .!।?").split()).replace("यू पी आई", "यूपीआई")
         words = [token.roman for token in u.words]
         op, extra = None, {"strong": True}
-        if match := re.fullmatch(r"upi bulk choose ([0-9]{1,18}) ([0-9]{1,3}) ([0-9]{1,18})", spoken):
+        if classification := _parse_classification(spoken):
+            op = "classify"
+            extra.update(classification)
+        elif match := re.fullmatch(r"upi bulk choose ([0-9]{1,18}) ([0-9]{1,3}) ([0-9]{1,18})", spoken):
             op = "bulk_choose"
             extra.update(zip(("batch_id", "row_id", "customer_id"), map(int, match.groups())))
         elif match := re.fullmatch(r"upi bulk review ([0-9]{1,18})", spoken):
@@ -848,6 +940,8 @@ class UpiFeature(Feature):
         from ..engine import Reply
 
         op = p.intent.partition(".")[2]
+        if op == "classify":
+            return self._review_classification(ctx, p.extra)
         if op == "bulk":
             return self._review_bulk(ctx, p.extra["batch_id"])
         if op == "bulk_choose":
@@ -919,6 +1013,39 @@ class UpiFeature(Feature):
         from ..engine import Reply
 
         return Reply("Bill khali hai. Pehle saamaan boliye.", "बिल खाली है। पहले सामान बोलिए।", "warn", status="failed")
+
+    def _review_classification(self, ctx: Ctx, proposal: dict) -> Reply:
+        from ..engine import Reply
+
+        inbox_id = proposal.get("inbox_id")
+        if inbox_id is None:
+            now = ctx.now()
+            start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+            pending = [row for row in received_entries(ctx, start, now) if row["unclassified_paise"]]
+            if len(pending) != 1:
+                return Reply("UPI payment ka number boliye, ya galla mein payment chuniye.",
+                             "यूपीआई भुगतान का नंबर बोलिए, या गल्ले में भुगतान चुनिए।", "ask", status="asked")
+            inbox_id = pending[0]["id"]
+        row = _classifiable_receipt(ctx, inbox_id)
+        if row is None:
+            return Reply("Yeh UPI payment nahi mila ya khate ya bill se juda hai.",
+                         "यह यूपीआई भुगतान नहीं मिला या खाते या बिल से जुड़ा है।", "warn", status="failed")
+        amount = row["amount_paise"]
+        kind = proposal["kind"]
+        sale = amount if kind == "sale" else proposal.get("sale_paise", 0)
+        old = amount if kind == "old_udhaar" else proposal.get("old_udhaar_paise", 0)
+        if sale + old != amount or (kind == "split" and not (sale > 0 and old > 0)):
+            return Reply(f"Dono rakam milkar {money(amount)} honi chahiye.",
+                         f"दोनों रकम मिलकर {money_say(amount)} होनी चाहिए।", "warn", status="failed")
+        action = {"feature": self.name, "op": "classify", "inbox_id": inbox_id,
+                  "classification_id": row["classification_id"], "sale_paise": sale, "old_udhaar_paise": old}
+        today = datetime.fromisoformat(row["created_at"]).date() == ctx.now().date()
+        sale_label, sale_say = ("aaj ki bikri", "आज की बिक्री") if today else ("us din ki bikri", "उस दिन की बिक्री")
+        return ctx.shop.confirm(action,
+                                f"UPI #{inbox_id}: {money(sale)} {sale_label} aur {money(old)} purana udhaar likhun?",
+                                f"यूपीआई {inbox_id}: {money_say(sale)} {sale_say} और {money_say(old)} पुराना उधार लिखूँ?",
+                                card={"type": "upi.classification", "receipt": row,
+                                      "sale_paise": sale, "old_udhaar_paise": old})
 
     def _bulk_plan(self, ctx: Ctx, batch_id: int) -> dict | None:
         batch = ctx.db.one("SELECT parsed, unread FROM upi_bulk_batches WHERE shop_id = ? AND id = ?", (ctx.shop_id, batch_id))
@@ -1068,6 +1195,9 @@ class UpiFeature(Feature):
         inbox_id, amount = entry["id"], entry["amount_paise"]
         if _completed_inbox(ctx, inbox_id):
             return Reply("Yeh UPI payment pehle likh diya hai.", "यह यूपीआई भुगतान पहले लिख दिया है।")
+        if inbox_id in upi_classification.active_classifications(ctx, ctx.now()):
+            return Reply("Yeh payment galle ke hisaab mein baant diya hai. Badalna ho to galla kholiye.",
+                         "यह भुगतान गल्ले के हिसाब में बाँट दिया है। बदलना हो तो गल्ला खोलिए।")
         _, open_bills = ctx.shop.open_bill_state()
         bills = {bill["id"]: bill for bill in open_bills}
         customers = ctx.shop.customers()
@@ -1153,6 +1283,17 @@ class UpiFeature(Feature):
         op = action["op"]
         if op == "bulk":
             return self._confirm_bulk(ctx, action["batch_id"], action["plan"])
+        if op == "classify":
+            inbox_id = action["inbox_id"]
+            row = _classifiable_receipt(ctx, inbox_id)
+            if row is None or row["classification_id"] != action["classification_id"]:
+                return Reply("Payment ka hisaab badal gaya. Dobara chuniye.",
+                             "भुगतान का हिसाब बदल गया। दोबारा चुनिए।", "warn", status="failed")
+            event_id = upi_classification.append_classification(ctx, inbox_id, action["sale_paise"], action["old_udhaar_paise"])
+            ctx.shop.push_undo({"feature": self.name, "op": op, "id": event_id, "label": "UPI hisaab"})
+            ctx.shop.emit("upi_classified", inbox_id=inbox_id, classification_id=event_id,
+                          sale_paise=action["sale_paise"], old_udhaar_paise=action["old_udhaar_paise"])
+            return Reply("UPI ka hisaab likh liya.", "यूपीआई का हिसाब लिख लिया।")
         if op == "id":
             old = shop_payment_details(ctx)
             ctx.db.run("UPDATE shops SET upi_id = ?, upi_name = COALESCE(upi_name, name) WHERE id = ?",
@@ -1164,6 +1305,9 @@ class UpiFeature(Feature):
         entry = _inbox_entry(ctx, inbox_id) if inbox_id is not None else None
         if inbox_id is not None and (entry is None or _completed_inbox(ctx, inbox_id)):
             return Reply("Yeh UPI payment dobara nahi likha.", "यह यूपीआई भुगतान दोबारा नहीं लिखा।", "warn", status="failed")
+        if inbox_id is not None and inbox_id in upi_classification.active_classifications(ctx, ctx.now()):
+            return Reply("Yeh UPI payment galle ke hisaab mein pehle se hai.",
+                         "यह यूपीआई भुगतान गल्ले के हिसाब में पहले से है।", "warn", status="failed")
         if op == "bill":
             bill = action["bill"]
             if _bill_snapshot(ctx, bill["id"]) != bill or (entry and entry["amount_paise"] != bill["total_paise"]):
@@ -1194,6 +1338,11 @@ class UpiFeature(Feature):
     def undo(self, ctx: Ctx, entry: dict) -> Reply:
         from ..engine import Reply
 
+        if entry.get("op") == "classify":
+            if upi_classification.reverse_classification(ctx, entry["id"]):
+                ctx.shop.emit("upi_classification_reversed", classification_id=entry["id"])
+                return Reply("UPI ka pichhla hisaab palat diya.", "यूपीआई का पिछला हिसाब पलट दिया।")
+            return super().undo(ctx, entry)
         if entry.get("op") == "bulk":
             batch_id = entry["batch_id"]
             rows = ctx.db.q(

@@ -2,6 +2,7 @@ import { registerCard, registerView } from '../registry.js';
 import { formatQty, h, spokenAliases } from '../ui.js';
 import { commandButton, dataTable, drawerCard, estimateCard, moneyPaise, timeOf } from './galla.js';
 import { renderExpenses } from './expenses.js';
+import { renderCloseUpi } from './upi.js';
 
 const MODE = { cash: 'Nakad', upi: 'UPI', udhaar: 'Udhaar' };
 const TYPE = { credit: 'Udhaar', payment: 'Jama', reversal: 'Radd', sale: 'Bikri' };
@@ -126,6 +127,7 @@ registerView({
         commandButton('Kisse paise lene hain?', 'kisse paise lene hain', ctx, 'outstanding balances'),
       ),
       estimateCard(drawer.sales_estimate, ctx),
+      renderCloseUpi(drawer.sales_estimate?.lines?.upi_received?.entries, ctx),
       state.today?.bills_count === 0 ? null : drawerCard(drawer, ctx),
       renderExpenses(state.features?.expenses),
     );
