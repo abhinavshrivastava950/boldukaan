@@ -40,6 +40,8 @@ from .services.inventory import MAX_PAISE, MAX_QTY
 
 VERSION = "0.1.0"
 ResetMode = Literal["default", "no_bills"]
+_MERGED_RUPEES = re.compile(r"(?<!\w)(?<!\d[.,])([1-9][0-9]*00)([1-9][0-9])(?!\w|[.,]\d)")
+_DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
 
 
 @dataclass
@@ -308,6 +310,8 @@ class Shop:
             return False
         if pending["kind"] == "price" and p.intent == "set_price":
             return p.items[0].name.casefold() != pending["item"]["name"].casefold()
+        if pending["kind"] == "amount_choice" and self._selected_amount(p, pending) is not None:
+            return False
         action = pending.get("action", {})
         if action.get("type") == "counter_batch":
             if action.get("past_close") and p.intent == "counter_batch" and p.extra.get("close"):
@@ -644,6 +648,8 @@ class Shop:
             return Reply(pending["prompt"], pending.get("say", pending["prompt"]), "ask",
                          actions=pending.get("options", []), status="asked",
                          card=pending.get("card") or pending.get("write_review", {}).get("card"))
+        if choice := self._review_merged_amount(p):
+            return choice
         if "." in p.intent:
             feature = features.get(p.intent.partition(".")[0])
             if feature is not None:
@@ -688,6 +694,39 @@ class Shop:
     # =====================================================================
     # Answering a question we asked
     # =====================================================================
+    def _review_merged_amount(self, p: Parse) -> Reply | None:
+        if p.intent not in {"record_payment", "credit_amount"} or p.amount is None or p.full:
+            return None
+        transcript = (p.transcript or p.heard).translate(_DEVANAGARI_DIGITS)
+        for match in _MERGED_RUPEES.finditer(transcript):
+            if int(match[0]) != p.amount:
+                continue
+            whole = _positive_paise(p.amount)
+            joined = _positive_paise(int(match[1]) + int(match[2]))
+            if whole is None or joined is None:
+                return None
+            amounts = [whole, joined]
+            text = f"Kaunsi rakam thi, {money(whole)} ya {money(joined)}?"
+            say = f"कौन सी रकम थी, {money_say(whole)} या {money_say(joined)}?"
+            options = [{"label": money(amount), "send": money(amount)} for amount in amounts]
+            action = ({"type": "payment", "pay_mode": p.pay_mode or "cash"}
+                      if p.intent == "record_payment" else {"type": "credit"})
+            self._set_pending({"kind": "amount_choice", "action": action, "amounts": amounts,
+                               "prompt": text, "say": say, "options": options,
+                               "customer": asdict(p.customer) if p.customer else None,
+                               "new_name": asdict(p.new_name) if p.new_name else None})
+            return Reply(text, say, "ask", actions=options, status="asked")
+        return None
+
+    @staticmethod
+    def _selected_amount(p: Parse, pending: dict) -> int | None:
+        amounts = pending["amounts"]
+        if p.ordinal and 1 <= p.ordinal <= len(amounts):
+            return amounts[p.ordinal - 1]
+        rupees = _spoken_price(p.transcript or p.heard)
+        amount = _positive_paise(rupees)
+        return amount if amount in amounts else None
+
     def _answer_pending(self, p: Parse, pending: dict) -> Reply | None:
         kind = pending["kind"]
         if p.intent in ("deny", "cancel", "undo"):
@@ -697,6 +736,15 @@ class Shop:
                 cancel_close(self.ctx, pending["action"])
             self._set_pending(None)
             return Reply("Theek hai, kuch nahi likha.", "ठीक है, कुछ नहीं लिखा।", "ok")
+        if kind == "amount_choice":
+            amount = self._selected_amount(p, pending)
+            if amount is None:
+                return Reply(pending["prompt"], pending["say"], "ask", actions=pending["options"], status="asked")
+            self._set_pending(None)
+            p.intent, p.confidence = "amount_choice", 1.0
+            p.customer = CustomerRef(**pending["customer"]) if pending["customer"] else None
+            p.new_name = CustomerRef(**pending["new_name"]) if pending["new_name"] else None
+            return self._with_customer(p, dict(pending["action"], amount_paise=amount))
         if kind == "feature":
             feature = features.get(pending["feature"])
             self._set_pending(None)
