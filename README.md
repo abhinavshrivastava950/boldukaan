@@ -12,9 +12,9 @@
 
 [![CI](https://github.com/abhinavshrivastava950/boldukaan/actions/workflows/ci.yml/badge.svg)](https://github.com/abhinavshrivastava950/boldukaan/actions/workflows/ci.yml) [![Docker Compose](https://img.shields.io/badge/Docker-Compose%20up-2496ED?logo=docker&logoColor=white)](docker-compose.yml) [![No API key](https://img.shields.io/badge/Core-0%20API%20keys-16875B)](.env.example) [![13 input varieties](https://img.shields.io/badge/Parser-13%20input%20varieties-6C5CE7)](#say-it-like-this) [![MIT License](https://img.shields.io/badge/License-MIT-222222)](LICENSE)
 
-CI runs on pushes to `main` and on pull requests. The core parser and ledger run without API keys. Use browser speech input where available, type a command, or dictate with Wispr Flow. Say “Hey BolDukaan” to arm the wake word; Ears mode keeps large text and spoken replies, and visible controls can be triggered by saying their labels.
+CI runs on every push to `main` and on pull requests. The core parser and ledger run without API keys. Use browser speech input where available, type a command, or dictate with Wispr Flow. Say “Hey BolDukaan” to arm the wake word; Ears mode keeps large text and spoken replies, and visible controls can be triggered by saying their labels.
 
-**Navigate:** [The close](#one-close-one-review-one-save) · [What's different](#what-makes-boldukaan-different) · [Quickstart](#30-second-quickstart) · [Screenshots](#390px-screenshot-tour) · [Say it like this](#say-it-like-this) · [Architecture](#architecture-and-safeguards) · [Evidence](#evidence) · [Limits](#honest-limits)
+**Navigate:** [The close](#one-close-one-review-one-save) · [Why it wins](#why-it-wins) · [Features](#what-makes-boldukaan-different) · [Quickstart](#30-second-quickstart) · [Screenshots](#390px-screenshot-tour) · [Say it like this](#say-it-like-this) · [Architecture](#architecture-and-safeguards) · [Evidence](#evidence) · [Limits](#honest-limits)
 
 ## One close, one review, one save
 
@@ -55,6 +55,21 @@ Each portrait capture is a 390 CSS-pixel viewport at 2x image resolution. The wi
 - **The rest of the counter by voice.** Supplier shortfalls (12 promised, 10 received), returns and exchanges, stock-in, expiry and dead stock, restock lists, change at the counter (*500 diye, bill 340*), *aaya kya?* UPI claim checks, a morning briefing and CSV export for the accountant.
 - **Safeguards before money moves.** Read-back and one *haan*, duplicate warnings, big amounts in words, a check for merged numbers (*₹10,050 or ₹150?*), a unit sanity check, and append-only undo.
 - **No API key, one command.** `docker compose up` runs the whole app; the parser and ledger are local.
+
+## Why it wins
+
+This compares the public README snapshots supplied for review. It is a feature map, not a performance ranking; where a matching README was not available, no claim is made about that project.
+
+| Project | What its public README describes | BolDukaan's verified focus |
+|---|---|---|
+| [BolMunim](https://github.com/omsrajput977/BolMunim) | Voice-first, offline-first shop ledger with read-back; lists Hindi, Hinglish, English, Tamil, Kannada, and Marathi. | One no-bill close ties opening cash, payouts, repayments, drawer count, and UPI classification to a dated record and undo. |
+| VoiceGate | Supplied README describes a Tamil-English voice-entry trust layer that can save, ask, or read an entry back. | Voice operates across the shop ledger: close, khata, stock, suppliers, and UPI. |
+| KarnaSakshi | Supplied README describes private ear-first UPI claims and udhaar, confirmation, and undo history. | BolDukaan reconciles cash and UPI into estimated paid sales at day close. |
+| Vyavahara | No matching public README snapshot was supplied for this comparison. | No comparison claim. |
+| Tula | No matching kirana-product README snapshot was supplied for this comparison. | No comparison claim. |
+| [GallaVoice](https://github.com/U-Gaurav187/GullaVoice) | README describes client-side voice khata, phonetic customer mapping, rate-card checks, and a confirmation gate. | BolDukaan adds a dated close across drawer cash, khata repayments, and classified UPI. |
+| Ledger Whisperers | No matching public README snapshot was supplied for this comparison. | No comparison claim. |
+| Wispr Galla | No matching public README snapshot was supplied for this comparison. | No comparison claim. |
 
 ## Say it like this
 
@@ -145,7 +160,7 @@ Open [http://localhost:8000](http://localhost:8000). On first run, choose a lang
 - Browser speech recognition depends on browser support and its speech service; it may require internet access. Typed commands remain available. The prerecorded audio result above is not a live-shop accuracy estimate.
 - The demo uses synthetic shop activity. Its balances and close estimates do not represent a live business.
 - Estimated paid sales depend on the entered drawer count, cash rows, and receipt classifications. Unclassified UPI stays visible until a person chooses how to classify it.
-- Supplier shortfall wording is phrase-sensitive. On the current parser, the reported `Sharma Traders said 12 piece Lux, bill ₹300, lekin das hi aaye` routes to `checkout_paid`; `Sharma Traders ne 12 piece Lux bole the, ₹300 ka bill, but only 10 came` opens a new bill. Neither produces a supplier review. The Hindi supplier-review baseline is covered by tests; these mixed forms remain a known limitation.
+- The latest parser recognizes the two reported mixed-language supplier-shortfall forms and drafts 12 promised / 10 received / 2 pending with the ₹300 bill for review. Speech phrasing still matters; check the proposed supplier, item, quantities, and bill before confirming.
 - This is an operational assistant, not accounting, tax, or payment-settlement advice. Owners should check the review card before confirming.
 - Optional integrations may need credentials; core command and ledger flows do not.
 
