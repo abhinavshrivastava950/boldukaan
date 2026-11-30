@@ -116,9 +116,12 @@ registerCard('stock.change', data => card('Cash ka hisaab',
     data.short_paise ? ['Aur chahiye', amount(data.short_paise)] : ['Wapas', amount(data.change_paise)],
   ])));
 registerCard('stock.profit', data => card(`${data.period} ka munafa · Andaaza`,
-  data.sale_lines === 0 ? h('p', { class: 'empty' }, 'Abhi bikri nahi likhi gayi.')
-    : h('p', { class: 'inventory-highlight num' }, amount(data.profit_paise)),
-  data.missing_cost_lines ? h('p', {}, 'Kuch saamaan ka khareed daam baaki hai.') : null));
+  data.sale_lines === 0 ? h('p', { class: 'empty' }, 'Abhi bikri nahi likhi gayi.') : null,
+  table(['Munafa', 'Rakam'], [
+    ['Kharid daam ghata kar', amount(data.profit_paise)],
+    ['Kharcha bhi ghata kar', amount(data.net_profit_paise)],
+  ]),
+  data.missing_cost_lines ? h('p', {}, `${data.missing_cost_lines} bikri lines ka kharid daam baaki hai.`) : null));
 
 registerCard('stock.best', data => card(`${data.period} ki bikri`,
   data.items.length ? table(['Saamaan', 'Bika', 'Bikri'], data.items.map(item => [

@@ -351,8 +351,8 @@ def sales_by_product(db, shop_id, start, end):
     )]
 
 
-def estimate_profit(db, shop_id, start, end):
-    """Estimate using current average cost. Count sales lines without a recorded cost."""
+def estimate_profit(db, shop_id, start, end, *, refund_lines=()):
+    """Estimate from current costs, excluding sales lines without usable costs."""
     rows = db.q(
         "SELECT i.qty, i.line_paise, CASE WHEN i.quantity_known THEN p.cost_paise END AS cost_paise"
         " FROM bills b JOIN bill_items i ON i.bill_id = b.id AND i.shop_id = b.shop_id"
@@ -362,7 +362,7 @@ def estimate_profit(db, shop_id, start, end):
     )
     profit = sum((
         row["line_paise"] - row["cost_paise"] * Decimal(str(row["qty"]))
-        for row in rows if row["cost_paise"] is not None
+        for row in [*rows, *refund_lines] if row["cost_paise"] is not None
     ), Decimal(0))
     return {"profit_paise": rounded_paise(profit), "sale_lines": len(rows), "missing_cost_lines": sum(
         row["cost_paise"] is None for row in rows
@@ -417,6 +417,7 @@ RETURN_KEYS = keys("wapas vapas return returned exchange वापस वाप�
 DAMAGE_KEYS = keys("toot toote tooti damaged expired टूट टूटे टूटी")
 SET_KEYS = keys("kar rakho rakh set karo कर रखो रख करो")
 CURRENCY_KEYS = keys("rupaye rupees rupay rs inr रुपए रुपये")
+PER_UNIT_KEYS = keys("per prati प्रति")
 BILL_KEYS = keys("bill बिल")
 FILLER_KEYS = keys("aaj today abhi kal gaye gaya gayi hua hui please आज अभी कल गए गया गयी हुआ हुई")
 RECEIVE_FILLER_KEYS = FILLER_KEYS | keys("we i have ve टुडे वे")
@@ -488,12 +489,14 @@ def parse_receipt(tokens, marker):
         head = head[source + 1:]
     action = split_item(head, FILLER_KEYS)
     tail = [t for t in tail if not t.sep and t.key not in FILLER_KEYS | LINKER_KEYS]
+    if len(tail) > 2 and tail[-2].key in PER_UNIT_KEYS:
+        action["quoted_rate"] = " ".join(t.raw for t in tail if t.key not in BILL_KEYS)
     number = read_number(tail, 0)
     amount = None
     if number and all(t.key in CURRENCY_KEYS | BILL_KEYS for t in tail[number[1]:]):
         amount = purchase_paise(number[0])
     return dict(action, supplier=supplier, supplier_raw=supplier_raw,
-                amount_paise=amount, ask_amount=bool(tail and amount is None))
+                amount_paise=amount, ask_amount=bool(tail and amount is None and "quoted_rate" not in action))
 
 
 def parse_stock_add(tokens):
@@ -735,6 +738,17 @@ class StockFeature(Feature):
             return ctx.shop.ask(self.name, "qty", f"Kitna {row['unit']}?", "कितना सामान?", action)
         if qty is None:
             return ctx.shop.ask(self.name, "sack", "Ek bori kitne kilo ki?", "एक बोरी कितने किलो की?", action)
+        unit_rate = None
+        if action.get("quoted_rate"):
+            from .profit import read_rate
+
+            unit_rate = read_rate(action["quoted_rate"], row["unit"])
+            total = rounded_paise(Decimal(str(qty)) * unit_rate) if unit_rate is not None else None
+            if total is None or total >= 2**63:
+                action.pop("quoted_rate")
+                action["ask_amount"] = True
+            else:
+                action["amount_paise"] = total
         if action.get("ask_amount"):
             return ctx.shop.ask(self.name, "amount", "Bill kitne ka hai?", "बिल कितने का है?", action)
         if op == "damage" and qty > row["stock"]:
@@ -760,6 +774,9 @@ class StockFeature(Feature):
             amount, spoken = money_labels(action["amount_paise"])
             text += f" Bill {amount} ka."
             say += f" बिल {spoken} का।"
+        if unit_rate is not None:
+            text += f" Rate {fmt.money(unit_rate)} per {row['unit']}."
+            say += f" दर {fmt.money_say(unit_rate)} प्रति {fmt.UNIT_SAY.get(row['unit'], row['unit'])}।"
         return ctx.shop.confirm(action, text, say, card={
             "type": "stock.confirm", "op": op, "item": row["name"], "qty": qty, "unit": row["unit"],
             "amount_paise": action.get("amount_paise"), "supplier": action.get("supplier"),
@@ -1006,24 +1023,13 @@ class StockFeature(Feature):
     def report_reply(self, ctx, op, weekly):
         from ..engine import Reply
 
-        today, week, previous, end = report_periods(ctx.now())
-        period, spoken_period, start = ("Is hafte", "इस हफ़्ते", week) if weekly or op != "profit" else (
-            "Aaj", "आज", today
-        )
-        card = {"type": f"stock.{op}", "period": period, "from": iso(start), "until": iso(end)}
         if op == "profit":
-            totals = estimate_profit(ctx.db, ctx.shop_id, start, end)
-            if not totals["sale_lines"]:
-                return Reply(f"{period} abhi bikri nahi likhi gayi. Munafe ka andaaza bikri ke baad dikhega.",
-                             f"{spoken_period} अभी बिक्री नहीं लिखी गई। मुनाफ़े का अंदाज़ा बिक्री के बाद दिखेगा।",
-                             card=dict(card, **totals, estimated=True))
-            amount, say = money_labels(totals["profit_paise"])
-            text = f"{period} ka munafa andaaza {amount}."
-            spoken = f"{spoken_period} का मुनाफ़ा, अंदाज़ा {say}।"
-            if totals["missing_cost_lines"]:
-                text += " Kuch saamaan ka khareed daam baaki hai."
-                spoken += " कुछ सामान का ख़रीद दाम बाक़ी है।"
-            return Reply(text, spoken, card=dict(card, **totals, estimated=True))
+            from .profit import profit_reply
+
+            return profit_reply(ctx, weekly)
+        today, week, previous, end = report_periods(ctx.now())
+        period, spoken_period, start = "Is hafte", "इस हफ़्ते", week
+        card = {"type": f"stock.{op}", "period": period, "from": iso(start), "until": iso(end)}
         items = sales_by_product(ctx.db, ctx.shop_id, start, end)
         if op == "trend":
             prior = sales_by_product(ctx.db, ctx.shop_id, previous, week)
