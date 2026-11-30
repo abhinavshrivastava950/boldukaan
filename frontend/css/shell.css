@@ -219,8 +219,6 @@
   overflow: visible;
   clip: auto;
   margin-block-end: 6px;
-  padding-inline-start: 10px;
-  border-inline-start: 3px solid var(--brand);
   color: var(--ink-2);
   font-size: 1.0625rem;
   font-weight: 600;
@@ -717,13 +715,17 @@ html body .voice-intro {
   margin-block: 10px 2px;
   padding: 14px 16px;
   border: 1.5px solid var(--voice);
-  border-left: 4px solid var(--voice);
   border-radius: var(--radius);
   background: var(--voice-soft);
   color: var(--ink);
   font-size: 1rem;
   line-height: 1.45;
   overflow-wrap: anywhere;
+}
+
+html body .setup-transcript {
+  border: 1.5px solid var(--voice);
+  border-inline-start-width: 1.5px;
 }
 
 html body .voice-intro p {
@@ -812,13 +814,11 @@ html body .reply-sheet {
 }
 
 html body .reply-sheet:has(:is([data-source="voice"], [data-source="flow"])) {
-  border-color: var(--voice);
-  border-left: 4px solid var(--voice);
+  border: 2px solid var(--voice);
 }
 
 html body .reply-sheet:has([data-tone="error"]) {
-  border-color: var(--red);
-  border-left: 4px solid var(--red);
+  border: 2px solid var(--red);
 }
 
 html body .reply-sheet:has([data-tone="ok"]) {
@@ -1106,7 +1106,7 @@ body[data-ears="on"]:has(.ears:not([hidden])) {
 /* Support both direct children of .ears and nested wrapper containers */
 .ears-heard {
   padding: clamp(14px, 3vw, 22px);
-  border-left: 5px solid var(--voice);
+  border: 1.5px solid var(--voice);
   border-radius: var(--radius);
   background: var(--voice-soft);
   color: var(--ink);

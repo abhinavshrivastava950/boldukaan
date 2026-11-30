@@ -728,8 +728,7 @@ kbd {
 
 .console {
   background: var(--card);
-  border: 1.5px solid var(--line-2);
-  border-left: 4px solid var(--voice);
+  border: 1.5px solid var(--voice);
   border-radius: var(--radius-lg);
   padding: 16px 18px;
 }
@@ -761,8 +760,8 @@ body[data-listening] .reply {
   align-items: baseline;
   gap: 6px 10px;
   padding: 8px 12px;
-  border-left: 3px solid var(--voice);
-  border-radius: 6px;
+  border: 1.5px solid var(--voice);
+  border-radius: var(--radius);
   background: var(--voice-soft);
   font-size: 1rem;
   color: var(--ink);

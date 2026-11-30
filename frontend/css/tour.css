@@ -69,7 +69,8 @@
 
 .tour-line {
   padding: 8px 12px;
-  border-inline-start: 3px solid var(--brand);
+  border: 1.5px solid var(--brand);
+  border-radius: var(--radius);
   background: var(--brand-soft);
   white-space: pre-line;
 }
