@@ -19,6 +19,25 @@ paanch sau gram besan	add_items	0.5 kg Besan
 do darjan ande	add_items	24 piece Ande
 250 gram chai patti	add_items	1 packet Chai Patti
 ek litre doodh	add_items	2 packet Doodh
+1 kilo doodh	add_items	2 packet Doodh
+aadha kilo doodh	add_items	1 packet Doodh
+आधा किलो दूध	add_items	1 packet Doodh
+do kilo doodh	add_items	4 packet Doodh
+half kg milk	add_items	1 packet Doodh
+1 kg milk	add_items	2 packet Doodh
+500 मिली दूध	add_items	1 packet Doodh
+250 gram ghee	add_items	0.25 litre Ghee
+२५० ग्राम घी	add_items	0.25 litre Ghee
+dhai sau gram ghee	add_items	0.25 litre Ghee
+ढाई सौ ग्राम घी	add_items	0.25 litre Ghee
+paav kilo ghee	add_items	0.25 litre Ghee
+pauna kilo ghee	add_items	0.75 litre Ghee
+sawa kilo ghee	add_items	1.25 litre Ghee
+dedh kilo doodh	add_items	3 packet Doodh
+dhai kilo doodh	add_items	5 packet Doodh
+1 litre aata	add_items	1 kg Aata
+250 ml doodh	add_items	0.5 packet Doodh
+51 kilo doodh	add_items	102 packet Doodh
 do packet doodh aur ek bread	add_items	2 packet Doodh; 1 packet Bread
 ek kilo daal aur do Maggi	add_items	1 kg Toor Dal; 2 packet Maggi
 do kilo aata daal do	add_items	2 kg Aata
