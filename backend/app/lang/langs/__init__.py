@@ -5,6 +5,7 @@ from collections import Counter, defaultdict
 from unicodedata import decimal, normalize
 
 from ..asr import repair_hindi_asr
+from ..english import rewrite_english
 from ..indic import romanize, script
 from ..lexicon import FUNCTION_KEYS, UNIT_KEYS, tags_for
 from ..navigation import SCREENS
@@ -296,6 +297,7 @@ def rewrite(text: str, language: str | None = None) -> str:
     # Digits are handled independently of the language and of adjacent words.
     text = "".join(str(decimal(ch, ch)) for ch in text)
     text = repair_hindi_asr(text)
+    text = rewrite_english(text)
     if navigation := rewrite_navigation(text, language):
         return navigation
     text = _ASR_CREDIT.sub("उधार", _ASR_DRAWER.sub("galle mein", _RS_PREFIX.sub("₹", text)))

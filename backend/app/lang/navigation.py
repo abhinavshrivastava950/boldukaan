@@ -24,6 +24,9 @@ _ALIASES = {
     if name != "बिल"
 }
 _WITH_VERB = _ALIASES | {
+    tuple(token.key for token in tokenize("katha")): "khata",
+    tuple(token.key for token in tokenize("upi inbox")): "upi",
+    tuple(token.key for token in tokenize("online shop")): "online",
     tuple(token.key for token in tokenize("बिल")): "bills",
     tuple(token.key for token in tokenize("खाते का हिसाब")): "khata",
 }
@@ -50,7 +53,10 @@ def navigation_view(tokens: list[Token]) -> str | None:
     if words in _ALIASES:
         return _ALIASES[words]
     if words[0] in _OPEN:
-        return _WITH_VERB.get(words[1:])
+        rest = words[1:]
+        if tokens[0].roman in {"show", "open"} and rest[:1] == (pkey("the"),):
+            rest = rest[1:]
+        return _WITH_VERB.get(rest)
     if words[-1] in _OPEN:
         if len(words) >= 3 and words[-2] in _DEMO and words[:-2] in _SECOND_PREFIX:
             return "tour"

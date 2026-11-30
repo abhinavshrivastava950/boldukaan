@@ -145,6 +145,11 @@ class ReturnsFeature(Feature):
             exchange_at = next((j for j in range(i + 1, len(words)) if words[j].key in _EXCHANGE), None)
             incoming = _item(before, u.m, u.language)
             outgoing = _item(words[exchange_at + 1:], u.m, u.language) if exchange_at is not None else None
+            if incoming is None and marker == i and i:
+                after = words[i + 1:exchange_at]
+                if after and after[0].key == pkey("to"):
+                    after = tokenize("two") + after[1:]
+                incoming = _item(after, u.m, u.language)
             if incoming and incoming.value is None and marker == i:
                 if qty := _quantity(words[i + 1:]):
                     incoming = replace(incoming, **qty)
@@ -287,8 +292,14 @@ class ReturnsFeature(Feature):
             text = f"{incoming} stock mein wapas jodun aur {money(refund)} cash wapas doon?"
             say = f"{incoming_hi} स्टॉक में वापस जोड़ूँ और {money_say(refund)} नकद वापस दूँ?"
         elif mode == "stock":
-            text = f"Bill nahi mila. Sirf stock mein {incoming} wapas jodun?"
-            say = f"बिल नहीं मिला। सिर्फ़ स्टॉक में {incoming_hi} वापस जोड़ूँ?"
+            cid = action.get("customer_id")
+            if cid:
+                customer = shop.customer(cid)
+                text = f"{customer['name']} ka matching bill nahi mila. Sirf stock mein {incoming} wapas jodun?"
+                say = f"{customer['name_hi']} का बिल नहीं मिला। सिर्फ़ स्टॉक में {incoming_hi} वापस जोड़ूँ?"
+            else:
+                text = f"Bill nahi mila. Sirf stock mein {incoming} wapas jodun?"
+                say = f"बिल नहीं मिला। सिर्फ़ स्टॉक में {incoming_hi} वापस जोड़ूँ?"
         if replacement:
             out = shop.product(replacement["product_id"])
             if out.get("unpriced") and not out["price_paise"]:

@@ -558,6 +558,13 @@ class StockFeature(Feature):
 
     def detect(self, u):
         words = {t.key for t in u.words}
+        if len(u.words) > 4 and tuple(t.key for t in u.words[-4:]) == name_key("is out of stock"):
+            item = " ".join(t.raw for t in u.words[:-4])
+            products = list(u.m.products.values())
+            if name_key(item) == name_key("monkey") and not matching_products(products, item):
+                item = "Maggi"
+            if matching_products(products, item):
+                return Parse("stock.count", 1, u.text, extra={"item": item, "qty": 0, "unit": None, "strong": True})
         if words & stock_change.GAVE and words & stock_change.BILL:
             if change := stock_change.parse(u.words):
                 return Parse("stock.change", 1, u.text, extra=dict(change, strong=True))
@@ -650,6 +657,8 @@ class StockFeature(Feature):
         from ..engine import Reply
 
         op = p.intent.partition(".")[2]
+        if op == "tea_ghee":
+            return self.ask_tea_or_ghee(ctx)
         if op == "change":
             text, say, card = stock_change.read_back(p.extra["received_paise"], p.extra["bill_paise"])
             return Reply(text, say, card=card)
@@ -741,7 +750,22 @@ class StockFeature(Feature):
             "amount_paise": action.get("amount_paise"), "supplier": action.get("supplier"),
         })
 
+    def ask_tea_or_ghee(self, ctx):
+        return ctx.shop.ask(self.name, "tea_ghee", "Quarter kilo tea ya ghee?", "पाव किलो चाय या घी?", {},
+                            options=[{"label": "Tea", "send": "tea"}, {"label": "Ghee", "send": "ghee"}])
+
     def answer(self, ctx, pending, p):
+        if pending["feature_kind"] == "tea_ghee":
+            from ..lang.parse import Matcher
+
+            heard = name_key(p.transcript or p.heard)
+            choices = {name_key("ghee"): "ghee", name_key("tea"): "tea", name_key("chai"): "tea"}
+            if heard not in choices and p.ordinal not in (1, 2):
+                return self.ask_tea_or_ghee(ctx)
+            item = choices.get(heard) or ("tea", "ghee")[p.ordinal - 1]
+            shop = ctx.shop
+            choice = shop.parse_command(f"add a quarter kilo of {item}", Matcher(shop.products(), shop.customers()))
+            return shop._do_add_items(choice)
         action = pending["data"].copy()
         kind = pending["feature_kind"]
         if "." in p.intent:

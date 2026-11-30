@@ -29,6 +29,7 @@ from .lang.langs import rewrite
 from .lang.chatter import split_chatter
 from .lang.clauses import split_clauses
 from .lang.corrections import correct_inline, has_checkout_price_correction
+from .lang.english import ambiguous_tea_utterance
 from .lang.normalize import Token, canonical, tokenize
 from .lang.lexicon import UNIT_KEYS, tags_for
 from .lang.navigation import SCREENS
@@ -600,8 +601,11 @@ class Shop:
                 chain = self._parse_chain(clean, matcher, language) if source != "share" else None
                 batch = (counter_batch.propose(self, clean, matcher, language)
                          if not chain and source != "share" else None)
-                p = chain or (Parse("counter_batch", 1, clean, extra=batch) if batch is not None
-                              else self.parse_command(clean, matcher, language))
+                if source in {"voice", "stt"} and ambiguous_tea_utterance(clean, language):
+                    p = Parse("stock.tea_ghee", 1, clean)
+                else:
+                    p = chain or (Parse("counter_batch", 1, clean, extra=batch) if batch is not None
+                                  else self.parse_command(clean, matcher, language))
                 if batch_pending:
                     p.extra["batch_language"] = language
                 used_ai = False
