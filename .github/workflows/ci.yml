@@ -31,6 +31,25 @@ jobs:
       - name: Regional language phrases
         run: python -m app.eval tests/phrases_multilang.tsv
 
+  frontend:
+    name: Screens load as modules and voice tests pass
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Parse every screen script as an ES module
+        run: |
+          mkdir -p "$RUNNER_TEMP/esm"
+          for f in $(git ls-files 'frontend/*.js'); do
+            copy="$RUNNER_TEMP/esm/$(echo "$f" | tr '/' '_').mjs"
+            cp "$f" "$copy"
+            node --check "$copy"
+          done
+      - name: Voice router and wake word tests
+        run: node --test frontend/tests/*.test.mjs
+
   docker:
     name: Docker image starts with no keys
     runs-on: ubuntu-latest
