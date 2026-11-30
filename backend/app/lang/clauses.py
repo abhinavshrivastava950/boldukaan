@@ -1,0 +1,15 @@
+"""Boundaries between spoken commands, keeping numeric punctuation intact."""
+
+import re
+
+
+_BOUNDARY = re.compile(
+    r"(?<!\d),|,(?!\d)|\.(?!\d)|[;!?।\n]+|\s+(?:aur|and|phir|then|और|फिर)\s+",
+    re.IGNORECASE,
+)
+_LEADING_JOIN = re.compile(r"^(?:aur|and|phir|then|और|फिर)\s+", re.IGNORECASE)
+
+
+def split_clauses(text: str) -> list[str]:
+    return [part for raw in _BOUNDARY.split(text)
+            if (part := _LEADING_JOIN.sub("", raw.strip()).strip())]

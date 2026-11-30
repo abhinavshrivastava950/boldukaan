@@ -14,15 +14,17 @@ from __future__ import annotations
 import json
 import math
 import urllib.parse
-from dataclasses import asdict, dataclass, field
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass, field, replace
 from typing import Literal
 
-from . import ai, features, seed
+from . import ai, counter_batch, features, seed
 from .db import Database, iso, now, parse_iso
 from .fmt import (UNIT_SAY, days_ago_say, days_ago_text, join_en, join_hi, line_amount, money, money_say,
                   qty_label, qty_say, to_paise)
 from .lang.langs import rewrite
 from .lang.chatter import split_chatter
+from .lang.clauses import split_clauses
 from .lang.normalize import Token, canonical, tokenize
 from .lang.lexicon import tags_for
 from .lang.navigation import SCREENS
@@ -49,6 +51,11 @@ class Reply:
     navigate: str | None = None
 
 
+class _AbortBatch(Exception):
+    def __init__(self, reply: Reply):
+        self.reply = reply
+
+
 YES_NO = [{"label": "Haan ✓", "send": "haan"}, {"label": "Nahi", "send": "nahi"}]
 FALLBACK_OPTIONS = {
     "items": ("Saamaan", "saamaan bill mein jodo", "सामान बिल में जोड़ूँ"),
@@ -64,6 +71,7 @@ class Shop:
         self.shop_id = shop_id
         self.khata_unlocked = khata_unlocked
         self._command_events: list[dict] | None = None
+        self._batch_undo: list[dict] | None = None
         if shop_id == 1:
             with db.lock:
                 if db.is_empty():
@@ -278,9 +286,15 @@ class Shop:
     def _pending_public(self, p: dict | None) -> dict | None:
         if not p:
             return None
-        return {"kind": p["kind"], "prompt": p["prompt"], "options": p.get("options", [])}
+        public = {"kind": p["kind"], "prompt": p["prompt"], "options": p.get("options", [])}
+        if "card" in p:
+            public["card"] = p["card"]
+        return public
 
     def push_undo(self, entry: dict) -> None:
+        if self._batch_undo is not None:
+            self._batch_undo.append(entry)
+            return
         stack = self.db.get_kv("undo", [], shop_id=self.shop_id)
         stack.append(entry)
         self.db.set_kv("undo", stack[-10:], shop_id=self.shop_id)
@@ -296,9 +310,11 @@ class Shop:
     def _requires_khata(self, p: Parse) -> bool:
         if p.intent.startswith("nav."):
             return False
+        if p.intent == "command_chain":
+            return any(self._requires_khata(step) for step in p.extra["steps"])
         if "." in p.intent or p.extra.get("reply_feature") or p.intent in {
             "checkout_udhaar", "credit_amount", "record_payment", "balance_query", "all_dues", "send_reminder",
-            "open_customer_bill", "sales_today",
+            "open_customer_bill", "sales_today", "counter_batch",
         }:
             return True
         if p.intent == "checkout_split" and any(part["mode"] == "udhaar" for part in p.extra["payments"]):
@@ -313,6 +329,8 @@ class Shop:
                     return True
         pending = self._pending()
         if pending:
+            if pending.get("action", {}).get("type") == "counter_batch":
+                return True
             return p.intent not in {"deny", "cancel", "undo"} and _protected_pending(pending)
         if p.intent in {"undo", "cancel"}:
             stack = self.db.get_kv("undo", [], shop_id=self.shop_id)
@@ -376,6 +394,20 @@ class Shop:
                 return claim
         return core
 
+    def _parse_chain(self, text: str, matcher: Matcher, language: str | None) -> Parse | None:
+        parts = split_clauses(text)
+        if len(parts) < 2:
+            return None
+        first = self.parse_command(parts[0], matcher, language)
+        if not first.intent.startswith("nav."):
+            return None
+        tail = ", ".join(parts[1:])
+        if batch := counter_batch.propose(self, tail, matcher, language):
+            steps = [first, Parse("counter_batch", 1, tail, extra=batch)]
+        else:
+            steps = [first, *(self.parse_command(part, matcher, language) for part in parts[1:])]
+        return Parse("command_chain", min(step.confidence for step in steps), text, extra={"steps": steps})
+
     def handle(self, text: str, source: str = "text", request_id: str | None = None,
                language: str | None = None, *, pending_id: str | None = None) -> dict:
         with self.db.lock, self.db.transaction():
@@ -408,9 +440,16 @@ class Shop:
                               "सवाल बदल गया। नया सवाल देख लीजिए।", "warn", status="failed")
             else:
                 matcher = Matcher(self.products(), self.customers())
-                p = self.parse_command(clean, matcher, language)
+                batch_pending = (pending or {}).get("action", {}).get("type") == "counter_batch"
+                chain = self._parse_chain(clean, matcher, language) if source != "share" else None
+                batch = (counter_batch.propose(self, clean, matcher, language)
+                         if not chain and (not pending or batch_pending) and source != "share" else None)
+                p = chain or (Parse("counter_batch", 1, clean, extra=batch) if batch is not None
+                              else self.parse_command(clean, matcher, language))
+                if batch_pending:
+                    p.extra["batch_language"] = language
                 used_ai = False
-                if (p.intent == "unknown" and (pending or {}).get("kind") != "price"
+                if (p.intent == "unknown" and (pending or {}).get("kind") != "price" and not batch_pending
                         and self.khata_unlocked and ai.enabled()):
                     rewritten = ai.rewrite(clean, self.products(), self.customers())
                     if rewritten:
@@ -420,7 +459,7 @@ class Shop:
                             p.confidence = round(min(p.confidence, 0.8), 2)
                 protected = self._requires_khata(p)
                 p.transcript = clean
-                reply = (_locked_reply() if protected and not self.khata_unlocked
+                reply = (_locked_reply() if protected and not self.khata_unlocked and chain is None
                          else self._respond_with_events(p, events))
                 if used_ai and reply.status != "failed":
                     reply.text += "  (AI se samjha)"
@@ -453,11 +492,26 @@ class Shop:
         }
 
     def _respond(self, p: Parse) -> Reply:
+        if p.intent == "command_chain":
+            return self._respond_chain(p.extra["steps"])
         if p.intent.startswith("nav."):
             view = p.intent.removeprefix("nav.")
             label, spoken, _ = SCREENS[view]
             return Reply(f"{label} khol diya.", f"{spoken} खोल दिया।", navigate=view)
         pending = self._pending()
+        if p.intent == "counter_batch":
+            return counter_batch.review(self, p.extra)
+        if pending and pending.get("action", {}).get("type") == "counter_batch":
+            correction = counter_batch.edit(self, pending, p.transcript or p.heard, p.extra.get("batch_language"))
+            if correction is not None:
+                p.intent = "counter_batch_edit"
+                return correction
+            if p.intent in {"confirm", "deny", "cancel", "undo"}:
+                answer = self._answer_pending(p, pending)
+                if answer is not None:
+                    return answer
+            return Reply(pending["prompt"], "गल्ले की एंट्रियाँ देखिए।",
+                         "ask", actions=pending["options"], status="asked", card=pending["card"])
         if pending:
             if (pending["kind"] == "confirm" and p.intent == "unknown"
                     and "CONFIRM" in p.tags and "DENY" not in p.tags
@@ -488,6 +542,33 @@ class Shop:
             return self._do_unknown(p)
         return handler(p)
 
+    def _respond_chain(self, steps: list[Parse]) -> Reply:
+        replies = [self._respond(steps[0])]
+        if pending := self._pending():
+            # A chain may change screens while a review is open. Answers are separate turns.
+            if not self.khata_unlocked and _protected_pending(pending):
+                replies.append(_locked_reply())
+            else:
+                replies.append(Reply(pending["prompt"], "पहले खुले सवाल का जवाब दीजिए।",
+                                     "ask", actions=pending["options"], status="asked", card=pending.get("card")))
+        else:
+            customer = None
+            for step in steps[1:]:
+                if not self.khata_unlocked and self._requires_khata(step):
+                    replies.append(_locked_reply())
+                    break
+                if step.intent == "send_reminder" and not step.customer and not step.new_name:
+                    step = replace(step, customer=customer)
+                reply = self._respond(step)
+                replies.append(reply)
+                if reply.status != "done" or reply.link:
+                    break
+                customer = step.customer if step.intent == "balance_query" and reply.highlight else None
+        navigate = next(reply.navigate for reply in reversed(replies) if reply.navigate is not None)
+        return replace(replies[-1], navigate=navigate,
+                       text=" ".join(reply.text for reply in replies),
+                       say=" ".join(reply.say for reply in replies))
+
     # =====================================================================
     # Answering a question we asked
     # =====================================================================
@@ -513,6 +594,8 @@ class Shop:
             return None
         if kind == "confirm":
             if p.intent == "confirm":
+                if pending["action"].get("type") == "counter_batch" and not pending["action"]["ready"]:
+                    return counter_batch.review(self, pending["action"])
                 self._set_pending(None)
                 return self._run_action(pending["action"])
             return None
@@ -790,6 +873,8 @@ class Shop:
                 return self._do_unknown(Parse("unknown", 0, ""))
             return feature.confirmed(self.ctx, self._with_new_customer(action))
         kind = action.get("type")
+        if kind == "counter_batch":
+            return self._apply_counter_batch(action)
         if kind == "add_checked":
             items = [ItemReq(**item) for item in action["items"]]
             if action.get("checkout"):
@@ -836,6 +921,53 @@ class Shop:
         if kind == "reminder":
             return self._reminder(cid)
         return Reply("Ye kaam abhi nahi hota.", "यह काम अभी नहीं होता।", "error", status="failed")
+
+    def _apply_counter_batch(self, action: dict) -> Reply:
+        from .features.galla import day_start
+
+        if action["day"] is not None and action["day"] != day_start(self.ctx.now()).date().isoformat():
+            return Reply("Din badal gaya. Aaj ka hisaab phir boliye.", "दिन बदल गया। आज का हिसाब फिर बोलिए।",
+                         "warn", status="failed")
+        kinds = {row["kind"] for row in action["rows"]}
+        if "count" in kinds and "opening" not in kinds and not counter_batch.opening_exists(self):
+            return counter_batch.review(self, action)
+        rows = sorted(action["rows"], key=lambda row: row["kind"] == "count")
+        entries = []
+        count = None
+        self._batch_undo = entries
+        try:
+            with self._batch_transaction():
+                for row in rows:
+                    reply = self._run_action(counter_batch.entry_action(row))
+                    if reply.status != "done":
+                        raise _AbortBatch(reply)
+                    if row["kind"] == "count":
+                        count = reply
+        except _AbortBatch as aborted:
+            return aborted.reply
+        except (InvalidRecord, MissingRecord):
+            return Reply("Hisaab badal gaya. Entries phir boliye.", "हिसाब बदल गया। एंट्रियाँ फिर बोलिए।",
+                         "warn", status="failed")
+        finally:
+            self._batch_undo = None
+        self.push_undo({"type": "counter_batch", "entries": entries, "label": "Galle aur khaate ki entries",
+                        "has_udhaar": True})
+        text, say = f"{len(rows)} entries likh di.", f"{len(rows)} एंट्रियाँ लिख दीं।"
+        if count:
+            return Reply(f"{text} {count.text}", f"{say} {count.say}", card=count.card)
+        return Reply(text, say)
+
+    @contextmanager
+    def _batch_transaction(self):
+        events = self._command_events
+        start = len(events) if events is not None else 0
+        try:
+            with self.db.transaction(savepoint=True):
+                yield
+        except BaseException:
+            if events is not None:
+                del events[start:]
+            raise
 
     def _with_new_customer(self, action: dict) -> dict:
         if action.get("new_name") and not action.get("customer_id"):
@@ -1513,6 +1645,20 @@ class Shop:
         entry = self._pop_undo()
         if not entry:
             return Reply("Hatane ke liye kuch nahi hai.", "हटाने के लिए कुछ नहीं है।", "warn", status="failed")
+        if entry.get("type") == "counter_batch":
+            try:
+                with self._batch_transaction():
+                    for item in reversed(entry["entries"]):
+                        reply = self._undo_entry(p, item)
+                        if reply.status != "done":
+                            raise _AbortBatch(reply)
+            except _AbortBatch as aborted:
+                self.push_undo(entry)
+                return aborted.reply
+            return Reply("Saari entries radd ki.", "सभी एंट्रियाँ रद्द कर दीं।")
+        return self._undo_entry(p, entry)
+
+    def _undo_entry(self, p: Parse, entry: dict) -> Reply:
         if "feature" in entry:
             feature = features.get(entry["feature"])
             if feature:
@@ -1702,7 +1848,7 @@ def _protected_pending(pending: dict | None) -> bool:
         return pending.get("choices") != ["items"]
     action = pending.get("action", {})
     return bool(pending["kind"] == "feature" or "feature" in action or action.get("type") in {
-        "udhaar_bill", "credit", "payment", "balance", "reminder", "open_customer_bill", "switch_bill",
+        "udhaar_bill", "credit", "payment", "balance", "reminder", "open_customer_bill", "switch_bill", "counter_batch",
     } or (action.get("type") == "split_bill" and action.get("amount_paise"))
         or (action.get("type") == "add_checked" and action.get("checkout")))
 
@@ -1746,12 +1892,15 @@ def _locked_state(state: dict) -> dict:
             return bill
         return dict(bill, customer_id=None, customer_name=None, label=f"Bill {bill['id'][1:]}")
 
+    pending = state["pending"]
+    if pending and (pending.get("card") or {}).get("type") == "galla.batch":
+        pending = None
     return dict(
         state, shop=dict(state["shop"], pin_set=True, locked=True),
         bill=hide_customer(state["bill"]), active_bill=hide_customer(state["active_bill"]),
         open_bills=[hide_customer(bill) for bill in state["open_bills"]],
         bills=dict(state["bills"], list=[hide_customer(bill) for bill in state["bills"]["list"]]),
-        khata={"locked": True, "customers": []}, activity=[], features={},
+        khata={"locked": True, "customers": []}, activity=[], features={}, pending=pending,
         today={key: value for key, value in state["today"].items()
                if key not in {"udhaar_given", "udhaar_given_paise", "collected", "collected_paise"}},
     )

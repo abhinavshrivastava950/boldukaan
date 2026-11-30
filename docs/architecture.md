@@ -250,6 +250,37 @@ Writes through REST follow the same validation as voice and accept an
 
 ### 6.1 Screen-facing contracts (_binding_)
 
+**Multi-entry review** — a single utterance with several drawer or khata entries
+returns an asked reply with `card.type = "galla.batch"`. The review is also
+available at `state.pending.card`. The card has `rows`, `ready`, `problems`,
+and `unresolved` (unrecognized clauses). Each row has a stable, 1-based `id`,
+`kind` (`opening`, `payout`, `repayment`, `credit`, or `count`), `label`,
+`amount_paise`, `note`, `pay_mode`, `customer_id`, `customer_name`, and
+`missing`. Rows that still need a customer may include `customers` with the
+suggested full names. Amounts and customer IDs can be null while a review is
+incomplete. If a count needs an opening float, the engine adds a row for it.
+Use the confirmation action's `pending_id` for taps. Confirmation writes the
+reviewed entries in one transaction, recording the count after its inputs.
+The closing reply uses the usual `galla.count` card. One undo reverses the
+entire batch.
+
+The open review accepts corrections such as `260 nahi 250`,
+`Ramesh nahi Mohan`, and `dusri entry 250 karo`. Screen controls may send
+`entry 2 250` or `entry 3 khata Mohan Lal` through the same command endpoint.
+Each applied correction reads back the draft and issues a new confirmation
+ID. An ambiguous correction keeps the review open and asks for the row number
+or full customer name.
+
+**Chained commands** — submit the transcript after the wake word to
+`POST /api/command`. A chain starts with a screen command, followed by
+clauses separated by pauses represented as punctuation or by words such as
+`phir`. For `khata kholo, Ramesh ka hisaab dikhao, reminder bhejo`, the last
+clause uses the exact account from that balance query. The response has
+`intent = "command_chain"`, the last view in `reply.navigate`, combined spoken
+and display text, and the last step's actions, link, card, and status.
+Execution stops at a question, a failed command, or a link awaiting action.
+An open review needs its own answer, even if the chain includes `haan`.
+
 The screen builds against these shapes; the backend owner implements them.
 Money is always `*_paise` (integers).
 
