@@ -5,6 +5,8 @@ const words = [
   'suno dukaan', 'suno dukan', 'bol dukaan', 'bol dukan',
   'हे बोल दुकान', 'हे बोलदुकान', 'सुनो दुकान', 'बोल दुकान',
   'है बोल दुकान', 'हेय बोल दुकान', 'हे बोलो दुकान', 'है बोलो दुकान', 'हेय बोलो दुकान', 'बोलो दुकान',
+  'ही बोल दुकान', 'के बोल दुकान', 'ही बोल्ड दुकान', 'हे बोल्ड दुकान', 'है बोल्ड दुकान', 'हेय बोल्ड दुकान',
+  'হে বোল দুকান', 'ಹೇ ಬೋಲ್ ದುಕಾನ', 'ஹே போல் துகான்', 'ഹേ ബോൾ ദുകാൻ', 'ਸੁਨੋ ਦੁਕਾਨ',
   'હે બોલ દુકાન', 'સુનો દુકાન', 'બોલ દુકાન', 'બોલ દુકાન',
   'হে বোল দোকান', 'সুনো দোকান', 'বোল দোকান', 'বোল দুকান',
   'ಹೇ ಬೋಲ್ ದುಕಾನ್', 'ಸುನೋ ದುಕಾನ್', 'ಬೋಲ್ ದುಕಾನ್', 'ಬೋಲ್ ದುಕಾನ',
@@ -14,7 +16,7 @@ const words = [
   'ഹേ ബോൽ ദുകാൻ', 'സുനോ ദുകാൻ', 'ബോൽ ദുകാൻ',
   'بول دکان', 'ھی بول دکان', 'سنو دکان',
 ];
-const separator = String.raw`[\s\p{P}]`;
+const separator = String.raw`[\s\p{P}\u200C\u200D]`;
 function pattern(aliases) {
   const prefixes = [...new Set(aliases)].sort((a, b) => b.length - a.length)
     .map((word) => word.replaceAll(' ', String.raw`\s*`));
@@ -22,7 +24,8 @@ function pattern(aliases) {
 }
 const siteWake = pattern(words);
 const bhaiyaWake = pattern([...words, 'bhaiya', 'bhayya', 'भैया', 'भइया']);
-const romanCues = new Set(['a', 'ay', 'hey', 'he', 'hi', 'ok', 'okay', 'suno']);
+const romanCues = new Set(['a', 'ay', 'hey', 'he', 'hi', 'ke', 'ok', 'okay', 'suno']);
+const reportedSpeech = new Set(['said', 'says', 'told', 'bola', 'kaha', 'बोला', 'कहा']);
 const brand = 'boldukan';
 const speechStops = new Set(['ruko', 'रुको', 'bas', 'बस']);
 const replyCommands = new Set([
@@ -58,6 +61,7 @@ export function stripWake(text, wake) {
   const prefix = wake === 'bhaiya' ? bhaiyaWake : siteWake;
   const tokens = [...text.matchAll(/[\p{L}\p{M}\p{N}]+/gu)].slice(0, 7);
   for (const [i, word] of tokens.slice(0, 4).entries()) {
+    if (reportedSpeech.has(word[0].toLowerCase())) return null;
     const exact = text.slice(word.index).match(prefix);
     if (exact) return text.slice(word.index + exact[0].length).trim();
     const end = fuzzyEnd(tokens, i);

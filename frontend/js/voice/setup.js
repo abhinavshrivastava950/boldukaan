@@ -45,7 +45,7 @@ export function mountSetup(dialog, { prefs, voice, pause, create, demo, onComple
         <p>BolDukaan mein Wispr Flow ka text pehle dikhta hai. Chalane ke liye Run command dabaiye ya Enter dabaiye.</p>
       </div>
       <div class="setup-actions">
-        <button type="button" class="btn" data-setup="try-close" data-say="बिना बिल हिसाब बंद करें|aaj ka close shuru karein|try a no-bill close">Try a no-bill close</button>
+        <button type="button" class="btn" data-setup="try-close" data-say="आज का हिसाब बंद करें|aaj ka hisaab band karein|close today">Aaj ka hisaab band karein</button>
         <button type="button" class="btn btn--primary" data-setup="next" data-say="आगे बढ़ें|aage badhein|continue|next">आगे बढ़ें <span lang="en">Continue</span></button>
       </div>
     </section>
