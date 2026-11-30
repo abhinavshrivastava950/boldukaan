@@ -1,16 +1,14 @@
 import { insertDictation, textField, watchDictation } from './dictation.js';
+import { createEars } from './ears.js';
 import { speechLanguages } from './languages.js';
 import { MicMeter } from './meter.js';
 import { browserMicHint, createVoicePanel, flowReviewHint, flowShortcut } from './panel.js';
 import { Speaker, VoiceInput } from './speech.js';
+import { createWakeGate } from './wake.js';
 
 export { Speaker };
 
 const HOLD_MS = 350;
-const wakeWords = {
-  BolDukaan: /^(?:bol\s*dukaan|बोल\s*दुकान)(?=$|[\s,.!?।:])[\s,.!?।:]*/iu,
-  bhaiya: /^(?:bhaiya|bhayya|भैया|भइया)(?=$|[\s,.!?।:])[\s,.!?।:]*/iu,
-};
 const errorMessages = {
   'audio-capture': 'Mic nahi mila. Check your microphone.',
   'not-allowed': 'Allow microphone access in your browser to speak.',
@@ -50,11 +48,16 @@ export function mountVoice(ctx, {
   canUseSpace = () => true,
 } = {}) {
   const controls = createVoicePanel(settingsRoot, bubbleRoot);
+  const gate = createWakeGate();
+  const ears = createEars(bubbleRoot, stop);
   let handsFree = false;
+  let earsActive = false;
+  let pendingReply = false;
+  let reply = '';
   let flowEnabled = readPreference('boldukaan.voice.flow', '0') === '1';
   let autoSend = readPreference('boldukaan.voice.flowAutoSend', '0') === '1';
-  let wake = readPreference('boldukaan.voice.wake', '');
-  if (!Object.hasOwn(wakeWords, wake)) wake = '';
+  let wake = readPreference('boldukaan.voice.wake', 'BolDukaan');
+  if (!['BolDukaan', 'bhaiya', ''].includes(wake)) wake = 'BolDukaan';
   let target = null;
   let previewField = null;
   let sending = false;
@@ -72,13 +75,20 @@ export function mountVoice(ctx, {
       render();
     },
     onTranscript(text) {
+      if (handsFree && wake && !gate.preview(text, wake)) return;
       transcript = text;
       onTranscript(text, 'interim');
       render();
     },
     onFinal(heard) {
-      const phrase = handsFree && wake ? heard.replace(wakeWords[wake], '').trim() : heard;
-      if (handsFree && wake && phrase === heard) return;
+      const { command: phrase, ready } = handsFree && wake ? gate.accept(heard, wake) : { command: heard };
+      if (ready) {
+        transcript = '';
+        reply = '';
+        onTranscript('', 'final');
+        render();
+        return;
+      }
       if (!phrase) return;
       transcript = phrase;
       onTranscript(phrase, 'final');
@@ -89,6 +99,7 @@ export function mountVoice(ctx, {
     onError(code) {
       if (code === 'no-speech' && handsFree) return;
       handsFree = false;
+      gate.reset();
       error = errorMessages[code] ?? 'Mic shuru nahi ho paaya. Try again.';
       onError(code);
       render();
@@ -130,13 +141,15 @@ export function mountVoice(ctx, {
 
   function render() {
     const listening = voice.listening;
+    const prompt = gate.armed ? 'Boliye, sun raha hoon.'
+      : handsFree && wake ? 'Boliye “Hey BolDukaan”.' : 'Sun raha hoon.';
     controls.flow.checked = flowEnabled;
     controls.auto.checked = autoSend;
     controls['auto-label'].hidden = !flowEnabled;
     controls.wake.value = wake;
     controls.status.textContent = error || (flowEnabled
       ? flowShortcut + (autoSend ? ' Commands run after a pause.' : ' Review the text before running it.')
-      : listening ? 'Listening…' : voice.active ? 'Opening microphone…'
+      : listening ? (handsFree ? prompt : 'Listening…') : voice.active ? 'Opening microphone…'
         : handsFree ? 'Hands-free paused' : browserMicHint + ' For Wispr Flow, turn on Wispr Flow mode below.');
     controls.meter.hidden = !listening;
     controls.transcript.hidden = !transcript || Boolean(previewField);
@@ -145,6 +158,8 @@ export function mountVoice(ctx, {
     controls.mic.disabled = flowEnabled;
     controls.hands.disabled = flowEnabled;
     controls.hands.setAttribute('aria-pressed', String(handsFree));
+    controls.ears.disabled = flowEnabled;
+    controls.ears.setAttribute('aria-pressed', String(earsActive));
     controls.review.hidden = !previewField;
     controls.preview.textContent = previewField?.value.trim() ?? '';
     const command = previewField === inlineField() || previewField === controls.draft;
@@ -152,6 +167,9 @@ export function mountVoice(ctx, {
       ? 'Waiting for Run command or Enter.' : 'Check what we heard.';
     controls.use.hidden = !command;
     controls.use.disabled = sending;
+    if (earsActive) {
+      ears.update({ mode: error || (speaker.speaking ? 'Jawab bol raha hai…' : prompt), transcript, reply });
+    }
   }
 
   async function send(text, source, field) {
@@ -200,7 +218,7 @@ export function mountVoice(ctx, {
   });
 
   function start(field = null) {
-    if (voice.active || sending || ctx.busy?.() || document.hidden) return;
+    if (voice.active || sending || ctx.busy?.() || ctx.suspended?.() || document.hidden) return;
     if (!voice.supported || !window.isSecureContext || navigator.onLine === false) {
       handsFree = false;
       error = navigator.onLine === false ? 'Browser speech recognition needs internet. Type a command to save it offline.'
@@ -210,7 +228,7 @@ export function mountVoice(ctx, {
     }
     if (speaker.speaking) return;
     error = '';
-    transcript = '';
+    if (!handsFree) transcript = '';
     target = field;
     onTranscript('', 'interim');
     voice.lang = language;
@@ -226,6 +244,11 @@ export function mountVoice(ctx, {
 
   function stop() {
     handsFree = false;
+    pendingReply = false;
+    gate.reset();
+    earsActive = false;
+    ears.hide();
+    reply = '';
     pause();
     transcript = '';
     onTranscript('', 'interim');
@@ -273,17 +296,26 @@ export function mountVoice(ctx, {
 
   const previousSpeakingChange = speaker.onSpeakingChange;
   speaker.onSpeakingChange = (speaking) => {
+    if (speaking) gate.reset();
     if (speaking && voice.active) {
       voice.abort();
       meter.stop();
     }
-    if (!speaking) scheduleListening();
+    if (!speaking) {
+      if (pendingReply && handsFree) gate.arm(15000);
+      scheduleListening();
+    }
     previousSpeakingChange(speaking);
     render();
   };
 
   document.addEventListener('keydown', (event) => {
     if (ctx.suspended?.()) return;
+    if (event.key === 'Escape' && earsActive) {
+      event.preventDefault();
+      stop();
+      return;
+    }
     if (event.key === 'Escape' && !controls.bubble.hidden && !event.target.closest?.('#reply-sheet')) {
       event.preventDefault();
       stop();
@@ -339,6 +371,20 @@ export function mountVoice(ctx, {
       start();
     }
   });
+  controls.ears.addEventListener('click', () => {
+    if (earsActive) {
+      stop();
+      return;
+    }
+    earsActive = true;
+    handsFree = true;
+    gate.reset();
+    if (!wake) wake = 'BolDukaan';
+    hide();
+    ears.show();
+    start();
+    render();
+  });
   controls.flow.addEventListener('change', () => {
     flowEnabled = controls.flow.checked;
     savePreference('boldukaan.voice.flow', flowEnabled ? '1' : '0');
@@ -356,6 +402,7 @@ export function mountVoice(ctx, {
   });
   controls.wake.addEventListener('change', () => {
     wake = controls.wake.value;
+    gate.reset();
     savePreference('boldukaan.voice.wake', wake);
   });
   controls.language.addEventListener('change', () => setLanguage(controls.language.value));
@@ -385,6 +432,14 @@ export function mountVoice(ctx, {
   return {
     toggle, abort: stop, pause, speaker, setLanguages, setLanguage, dismissIntro,
     onIdle: scheduleListening,
+    presentReply(text, asked) {
+      reply = text;
+      pendingReply = asked;
+      gate.reset();
+      if (asked && handsFree) gate.arm(15000);
+      if (earsActive) ears.show();
+      render();
+    },
     sourceFor: dictation.source,
     clearDraft(field) {
       dictation.forget(field);
@@ -395,6 +450,7 @@ export function mountVoice(ctx, {
     get supported() { return voice.supported; },
     get listening() { return voice.listening; },
     get flowEnabled() { return flowEnabled; },
+    get earsActive() { return earsActive; },
     get idleHint() { return flowEnabled ? (autoSend ? 'Wispr Flow mode. Commands run after a pause.' : flowReviewHint)
       : browserMicHint + ' For Wispr Flow, open Voice options.'; },
   };

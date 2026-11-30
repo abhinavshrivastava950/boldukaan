@@ -230,10 +230,13 @@ function showCommandResult(result, source, language = voice.language) {
   if (result.ok && result.reply?.navigate) screen.navigate(result.reply.navigate);
   if (result.ok && result.status === 'done') applyMemoEvents(result.events);
   paintResult(result, source);
-  if (result.status === 'asked') replySheet.open({ focus: true });
   const reply = result.reply;
+  const asked = result.status === 'asked' && Boolean(result.state?.pending);
+  const choices = voice.earsActive && asked ? (reply?.actions ?? result.actions ?? []).map(({ label }) => label) : [];
+  voice.presentReply([reply?.text, ...choices].filter(Boolean).join(' · '), asked);
+  if (result.status === 'asked' && !voice.earsActive) replySheet.open({ focus: true });
   const english = speaker.voice?.lang.startsWith('en') || (!speaker.voice && language.startsWith('en'));
-  speaker.speak(english ? reply?.text : (reply?.say || reply?.text));
+  speaker.speak([english ? reply?.text : (reply?.say || reply?.text), ...choices].filter(Boolean).join('. '));
 }
 
 async function readBack(path, body) {
