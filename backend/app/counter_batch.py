@@ -150,7 +150,7 @@ def review(shop: Shop, action: dict) -> Reply:
                           or (row["kind"] not in {"opening", "count"} and amount <= 0))
         missing_customer = row["kind"] == "cash_repayment" and row["customer_id"] is None
         public = {key: row[key] for key in ROW_FIELDS}
-        meta = {"label": label, "missing": []}
+        meta = {"label": label, "missing": [], "corrected": bool(row.get("corrected"))}
         if missing_amount:
             meta["missing"].append("amount_paise")
             problems.append(f"Entry {row['id']} ki rakam boliye.")
@@ -181,7 +181,7 @@ def review(shop: Shop, action: dict) -> Reply:
         text.append(f"{label} {money(amount) if amount is not None else '?'}{suffix}")
         say.append(f"{label_hi} {money_say(amount) if amount is not None else 'कितना?'}{suffix}")
     confirmation_id = uuid4().hex
-    card = {"type": "galla.close_review", "rows": public_rows, "row_meta": row_meta, "ready": not problems,
+    draft = {"rows": public_rows, "row_meta": row_meta, "ready": not problems,
             "problems": problems, "unresolved": unresolved, "pending_id": confirmation_id}
     action = dict(action, rows=rows, unresolved=unresolved, ready=not problems,
                   confirmation_id=confirmation_id, opening=current_opening)
@@ -189,7 +189,7 @@ def review(shop: Shop, action: dict) -> Reply:
         record = galla.save_close_review(shop.ctx, action)
         action["draft_id"] = record["id"]
         evidence = galla.close_evidence(shop.ctx, action["day"], shop.ctx.now(), rows, action.get("cash_checked", ()))
-        card.update(business_date=action["day"], estimate=galla.close_estimate(evidence))
+        draft.update(business_date=action["day"], estimate=evidence)
         action.update(reviewed_receipts=evidence["receipts"], reviewed_statement_only=evidence["statement_only"])
         if not problems:
             summary, speech = galla.close_message(evidence)
@@ -198,6 +198,7 @@ def review(shop: Shop, action: dict) -> Reply:
             if any("Rakam batayein" in question for question in evidence["questions"]):
                 text.append("Maalik ne nakad rakhe ya supplier se nakad wapas mile? Rakam ho to batayein")
                 say.append("मालिक ने नकद रखे या सप्लायर से नकद वापस मिले? रकम हो तो बताइए")
+    card = galla.build_close_review(shop.ctx, draft)
     if not problems:
         reply = shop.confirm(action, ". ".join(text) + ". Sab likhun?", "। ".join(say) + "। सब लिखूँ?", card)
         shop._set_pending(dict(shop._pending(), card=card))
@@ -268,7 +269,7 @@ def edit(shop: Shop, pending: dict, text: str, language: str | None = None) -> R
             selected = [row for row in selected if row["amount_paise"] == old_amount]
         if len(selected) != 1 or amount > MAX_PAISE or (amount == 0 and selected[0]["kind"] not in {"opening", "count"}):
             return retry()
-        updated = dict(selected[0], amount_paise=amount)
+        updated = dict(selected[0], amount_paise=amount, corrected=True)
     else:
         if edit_kind == "amount":
             return retry()
@@ -284,7 +285,8 @@ def edit(shop: Shop, pending: dict, text: str, language: str | None = None) -> R
                         [word.key for word in tokenize(row["customer_name"] or "")] == old_keys]
         if len(selected) != 1:
             return retry()
-        updated = dict(selected[0], customer_id=ids[0], customer_name=names.customers[ids[0]]["name"], candidates=[])
+        updated = dict(selected[0], customer_id=ids[0], customer_name=names.customers[ids[0]]["name"],
+                       candidates=[], corrected=True)
     return review(shop, dict(action, rows=[updated if row["id"] == updated["id"] else row for row in rows]))
 
 
