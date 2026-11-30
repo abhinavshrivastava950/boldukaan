@@ -27,7 +27,8 @@ CLOSE_WORDS = {
 CLOSE_JOINERS = "અને|ane|પછી|pachhi"
 
 WORDS = {
-    "1.5": "દોઢ|dodh",
+    "1.5": "દોઢ|dodh", "2.5": "અઢી|addhi", "0.75": "પોણો|પોણું|pono|ponu",
+    "paune": "પોણા|pona", "sawa": "સવા|sava",
     "please": "કૃપા કરીને|krupa karine|જોઈએ|joie|joiye|લઈ લો|lai lo|આપશો|aapsho",
     "daam": "ભાવ|bhaav|કિંમત|kimat",
     "sau": "એકસો|ekso", "hazaar": "હજાર|hajaar|hajar", "0.5": "અડધું|અડધો|અડધી|adadhu|adadho|adadhi",
@@ -35,7 +36,8 @@ WORDS = {
     "5 sau": "પાંચસો|panchso", "6 sau": "છસો|chhaso", "7 sau": "સાતસો|saatso",
     "8 sau": "આઠસો|aathso", "9 sau": "નવસો|navso",
     "0.25": "પા|paa", "rupaye": "રૂપિયા|રૂપિયો|રૂપિયાનું|rupiya|rupiyo",
-    "kg": "કિલો", "gram": "ગ્રામ|graam", "litre": "લિટર|લીટર", "packet": "પેકેટ|પૅકેટ|peket", "dozen": "ડઝન|dazan",
+    "kg": "કિલો|કિલોગ્રામ|કેજી|keji", "gram": "ગ્રામ|graam", "litre": "લિટર|લીટર|litar",
+    "ml": "એમએલ|એમ એલ|મિલિલિટર|મિલીલીટર|મિલી લિટર|mililitar", "packet": "પેકેટ|પૅકેટ|peket", "dozen": "ડઝન|dazan",
     "de do": "આપો|આપી દો|aapo|aapi do", "khata mein likho": "ખાતામાં લખો|ખાતામાં નાખો|khatama lakho|khatama nakho|ઉધારમાં લખો",
     "chuka diya": "ચૂકવ્યા|ભર્યા|chukavya|bharya", "paid": "પૈસા આપ્યા|paisa aapya",
     "aaye": "આવ્યા|aavyaa|aavya", "aaya": "આવ્યો|આવી|આવ્યું|aavyo|aavyun",

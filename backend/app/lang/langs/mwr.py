@@ -30,11 +30,13 @@ CLOSE_WORDS = {
 CLOSE_JOINERS = "अर|ar|पाछै|paachai"
 
 WORDS = {
-    "kg": "किलो|किलोग्राम", "gram": "ग्राम|गराम|garaam", "litre": "लीटर|लिटर|litar",
+    "kg": "किलो|केजी|किलोग्राम", "gram": "ग्राम|गराम|garaam", "litre": "लीटर|लिटर|litar",
+    "ml": "एमएल|एम एल|मिलीलीटर|मिली लिटर|mililitar",
     "packet": "पैकिट|paikit", "dozen": "दरजन|darjan",
     "rupaye": "रुपिया|रुपया|रुप्या|rupiya|rupya",
     "hazaar": "हजार|hajaar",
     "0.5": "आधो|आधी|आधा|aadho|aadha|aadhi", "0.25": "पाव|paav",
+    "0.75": "पौणो|pauno", "sawa": "सवा|sava", "1.5": "डेढ़|डेढ|dedh", "2.5": "ढाई|dhai",
     "de do": "द्यौ|द्यो|देओ|deo|dyo|dyau|दे द्यो|de dyo",
     "please": "चाइजै|chaijai|लीज्यो|leejyo|लेवो|levo",
     "khata mein likho": "खातै में लिखो|khatai mein likho|खाते में लिख द्यो|khate mein likh dyo",

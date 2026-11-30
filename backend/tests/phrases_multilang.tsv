@@ -626,3 +626,32 @@ counter kholo sa	nav.counter					mwr
 चावळ खूट गयो	stock.count					mwr
 10 kilo ಅಕ್ಕಿ ಬಂತು	stock.receive					kn
 ಅಕ್ಕಿ ಮುಗಿದಿದೆ	stock.count					kn
+250 ಮಿಲಿ ಲೀಟರ್ ಸಾಸಿವೆ ಎಣ್ಣೆ	add_items	0.25 litre Sarson Tel				kn
+ಎರಡೂವರೆ ಕೆಜಿ ಅಕ್ಕಿ	add_items	2.5 kg Chawal				kn
+250 மில்லிலிட்டர் கடுகு எண்ணெய்	add_items	0.25 litre Sarson Tel				ta
+ஒன்றரை கிலோ அரிசி	add_items	1.5 kg Chawal				ta
+250 మిల్లీ లీటరు ఆవ నూనె	add_items	0.25 litre Sarson Tel				te
+రెండున్నర కేజీ బియ్యం	add_items	2.5 kg Chawal				te
+250 मिली लिटर मोहरीचे तेल	add_items	0.25 litre Sarson Tel				mr
+अडीच किलो तांदूळ	add_items	2.5 kg Chawal				mr
+250 মিলি লিটার সরিষার তেল	add_items	0.25 litre Sarson Tel				bn
+আড়াই কেজি চাল	add_items	2.5 kg Chawal				bn
+250 મિલી લિટર રાઈનું તેલ	add_items	0.25 litre Sarson Tel				gu
+અઢી કેજી ચોખા	add_items	2.5 kg Chawal				gu
+250 ਮਿਲੀ ਲੀਟਰ ਸਰ੍ਹੋਂ ਦਾ ਤੇਲ	add_items	0.25 litre Sarson Tel				pa
+ਢਾਈ ਕੇਜੀ ਚੌਲ	add_items	2.5 kg Chawal				pa
+250 മില്ലി ലിറ്റർ കടുകെണ്ണ	add_items	0.25 litre Sarson Tel				ml
+ഒന്നര കെജി അരി	add_items	1.5 kg Chawal				ml
+500 मिली लीटर खीरु	add_items	1 packet Doodh				sd
+अढाई केजी चांवर	add_items	2.5 kg Chawal				sd
+250 मिली लिटर tel	add_items	0.25 litre Sarson Tel				mwr
+पौणो केजी चावळ	add_items	0.75 kg Chawal				mwr
+aadha litre tel	add_items	0.5 litre Sarson Tel				mixed
+paav kilo chai patti	add_items	1 packet Chai Patti				mixed
+sawa કેજી Chawal	add_items	1.25 kg Chawal				mixed
+150 graamu బియ్యం	add_items	0.15 kg Chawal				mixed
+dedh सौ கிராம் அரிசி	add_items	0.15 kg Chawal				mixed
+adhai keji chaanwar	add_items	2.5 kg Chawal				mixed
+aadhe keji chaanwar	add_items	0.5 kg Chawal				mixed
+dhai sau ગ્રામ ચોખા	add_items	0.25 kg Chawal				mixed
+pauna litre ಎಣ್ಣೆ	add_items	0.75 litre Sarson Tel				mixed
