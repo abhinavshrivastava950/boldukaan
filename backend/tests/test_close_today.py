@@ -153,3 +153,19 @@ def test_opening_draft_resumes_after_upi_and_undo_includes_cash_adjustments(shop
     assert not close_today.cash_additions(shop.db, shop.shop_id, galla.day_start(NOW), NOW)
     assert shop.state()["features"]["galla"]["close_today"]["record"] is None
     assert galla.drawer_report(shop.db, shop.shop_id, NOW)["latest_count"] is None
+
+
+def test_bare_close_today_asks_in_plain_words_and_bare_amounts_fill_in_order(shop, monkeypatch):
+    monkeypatch.setattr(features, "now", lambda: NOW)
+    review = shop.handle("close today")
+    text = review["reply"]["text"]
+    assert "Entry 1" not in text
+    assert "Galle ki shuru ki rakam boliye" in text and "Galle mein abhi kitne rupaye hain?" in text
+    assert "ek line mein boliye: 'subah 500 the" in text
+    opening = shop.handle("500")
+    assert [row["amount_paise"] for row in opening["card"]["rows"]] == [50000, None]
+    assert opening["reply"]["text"].startswith("Galle mein abhi kitne rupaye hain?")
+    counted = shop.handle("4200")
+    assert counted["card"]["ready"]
+    assert [row["amount_paise"] for row in counted["card"]["rows"]] == [50000, 420000]
+    assert shop.handle("haan")["status"] == "done"

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
@@ -27,6 +28,16 @@ LABELS = {
     "owner_cash": ("Apne paise galle mein", "अपने पैसे गल्ले में"),
     "supplier_refund": ("Supplier se cash wapas", "सप्लायर से नकद वापस"),
 }
+# What to ask, in plain words, when a row is missing its amount or khata.
+ASK_AMOUNT = {
+    "opening": ("Galle ki shuru ki rakam boliye: subah kitne the?", "गल्ले की शुरुआती रकम बताइए: सुबह कितने थे?"),
+    "count": ("Galle mein abhi kitne rupaye hain?", "गल्ले में अभी कितने रुपये हैं?"),
+    "payout": ("Galle se kitne diye?", "गल्ले से कितने दिए?"),
+    "cash_repayment": ("Purane udhaar mein kitna cash mila?", "पुराने उधार में कितना नकद मिला?"),
+    "owner_cash": ("Apne kitne paise galle mein rakhe?", "अपने कितने पैसे गल्ले में रखे?"),
+    "supplier_refund": ("Supplier se kitna cash wapas mila?", "सप्लायर से कितना नकद वापस मिला?"),
+}
+ASK_CUSTOMER = ("Kiska purana udhaar jama hua? Naam boliye ya neeche chuniye.", "किसका पुराना उधार जमा हुआ? नाम बताइए।")
 DRAWER_KINDS = {"opening", "payout", "count", "owner_cash", "supplier_refund"}
 ROW_FIELDS = ("id", "kind", "amount_paise", "note", "customer_id", "customer_name")
 _OPENING = {"subah", "morning", "shuru"}
@@ -97,6 +108,11 @@ def _row(shop: Shop, p: Parse, fragment: str, matcher: Matcher, drawer: bool) ->
     return None
 
 
+def _missing_amount(row: dict) -> bool:
+    amount = row["amount_paise"]
+    return amount is None or amount > MAX_PAISE or (row["kind"] not in {"opening", "count"} and amount <= 0)
+
+
 def propose(shop: Shop, text: str, matcher: Matcher, language: str | None) -> dict | None:
     fragments = split_clauses(text)
     if len(fragments) < 2:
@@ -136,27 +152,35 @@ def review(shop: Shop, action: dict) -> Reply:
     if counts and current_opening is None and not opening:
         rows = [*rows, {"id": max(row["id"] for row in rows) + 1, "kind": "opening", "amount_paise": None, "note": "",
                         "customer_id": None, "customer_name": None, "candidates": []}]
-    problems = []
+    asks = []  # (opening first?, Roman question, Hindi question)
     if opening > 1 or counts > 1:
-        problems.append("Shuru ki rakam aur ginti ek-ek baar boliye.")
+        asks.append((1, "Shuru ki rakam aur ginti ek-ek baar boliye.", "शुरू की रकम और गिनती एक-एक बार बोलिए।"))
     if unresolved:
-        problems.append("Yeh hissa samajh nahi aaya. Poora hisaab dobara boliye.")
+        asks.append((1, "Yeh hissa samajh nahi aaya. Poora hisaab dobara boliye.",
+                     "यह हिस्सा समझ नहीं आया। पूरा हिसाब दोबारा बोलिए।"))
+    repeated = Counter(row["kind"] for row in rows if _missing_amount(row))
+    unnamed = sum(row["kind"] == "cash_repayment" and row["customer_id"] is None for row in rows)
     public_rows, row_meta, text, say = [], {}, [], []
     options = []
     for row in rows:
         label, label_hi = LABELS[row["kind"]]
         amount = row["amount_paise"]
-        missing_amount = (amount is None or amount > MAX_PAISE
-                          or (row["kind"] not in {"opening", "count"} and amount <= 0))
+        missing_amount = _missing_amount(row)
         missing_customer = row["kind"] == "cash_repayment" and row["customer_id"] is None
         public = {key: row[key] for key in ROW_FIELDS}
         meta = {"label": label, "missing": [], "corrected": bool(row.get("corrected"))}
         if missing_amount:
             meta["missing"].append("amount_paise")
-            problems.append(f"Entry {row['id']} ki rakam boliye.")
+            question, question_hi = ASK_AMOUNT[row["kind"]]
+            if repeated[row["kind"]] > 1:
+                question, question_hi = f"Entry {row['id']}: {question}", f"एंट्री {row['id']}: {question_hi}"
+            asks.append((0 if row["kind"] == "opening" else 2, question, question_hi))
         if missing_customer:
             meta["missing"].append("customer_id")
-            problems.append(f"Entry {row['id']} ka khata chuniye.")
+            question, question_hi = ASK_CUSTOMER
+            if unnamed > 1:
+                question, question_hi = f"Entry {row['id']}: {question}", f"एंट्री {row['id']}: {question_hi}"
+            asks.append((2, question, question_hi))
             meta["customers"] = [shop.customer(cid)["name"] for cid in row["candidates"]]
             options.extend({"label": name, "send": f"entry {row['id']} khata {name}"}
                            for name in meta["customers"])
@@ -180,6 +204,8 @@ def review(shop: Shop, action: dict) -> Reply:
         suffix = f" · {detail}" if detail else ""
         text.append(f"{label} {money(amount) if amount is not None else '?'}{suffix}")
         say.append(f"{label_hi} {money_say(amount) if amount is not None else 'कितना?'}{suffix}")
+    asks.sort(key=lambda ask: ask[0])
+    problems = [question for _, question, _ in asks]
     confirmation_id = uuid4().hex
     draft = {"rows": public_rows, "row_meta": row_meta, "ready": not problems,
             "problems": problems, "unresolved": unresolved, "pending_id": confirmation_id}
@@ -204,10 +230,13 @@ def review(shop: Shop, action: dict) -> Reply:
         shop._set_pending(dict(shop._pending(), card=card))
         return reply
     prompt = " ".join(problems)
-    spoken = "कुछ जानकारी बाकी है। नीचे दिखी एंट्री की रकम या खाता बताइए।"
-    if any(row["kind"] == "opening" and row_meta[str(row["id"])]["missing"] for row in rows):
-        prompt = "Galle ki shuru ki rakam boliye. " + prompt
-        spoken = "गल्ले की शुरुआती रकम बताइए।"
+    spoken = " ".join(question_hi for _, _, question_hi in asks)
+    if action.get("close") and not unresolved and all(_missing_amount(row) for row in rows):
+        # A bare "close today": show the one sentence that closes the day.
+        example = ("doodh wale ko 260 diye, ab galle mein 4200 hain" if current_opening is not None
+                   else "subah 500 the, doodh wale ko 260 diye, ab galle mein 4200 hain")
+        prompt += f" Ya poora hisaab ek line mein boliye: '{example}'."
+        spoken += " या पूरा हिसाब एक लाइन में बोलिए।"
     options = [dict(option, pending_id=action["confirmation_id"]) for option in options]
     shop._set_pending({"kind": "confirm", "action": action, "prompt": prompt, "options": options,
                        "card": card})
@@ -219,8 +248,8 @@ def edit(shop: Shop, pending: dict, text: str, language: str | None = None) -> R
     from .engine import Reply
 
     def retry() -> Reply:
-        return Reply("Kaunsi entry? Entry ka number aur nayi rakam ya poora naam boliye.",
-                     "कौन सी एंट्री? नंबर और नई रक़म या पूरा नाम बोलिए।",
+        return Reply("Kaunsi entry? Aise boliye: 'dusri entry 250 karo' ya poora naam.",
+                     "कौन सी एंट्री? ऐसे बोलिए: 'दूसरी एंट्री 250 करो' या पूरा नाम।",
                      "ask", actions=pending["options"], status="asked", card=pending["card"])
 
     action = pending["action"]
@@ -254,6 +283,8 @@ def edit(shop: Shop, pending: dict, text: str, language: str | None = None) -> R
         selected = [row for row in rows if pending["card"]["row_meta"][str(row["id"])]["missing"] == ["amount_paise"]]
         if not selected:
             return None
+        # A bare amount answers the first open question; the opening float is always asked first.
+        selected = sorted(selected, key=lambda row: (row["kind"] != "opening", row["id"]))[:1]
         edit_kind = "amount"
     else:
         return None
