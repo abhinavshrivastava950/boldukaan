@@ -46,6 +46,9 @@ export function mountTour(root, { send, reset, state, reply, dismissReply }) {
   let closingDate = null;
   let sitaBefore = null;
   let sitaProof = null;
+  // A negative khata balance is money the customer paid in advance, not a minus amount.
+  const khataBalance = (paise) => paise > 0 ? `${formatMoney(paise / 100)} due`
+    : paise < 0 ? `${formatMoney(-paise / 100)} advance` : `${formatMoney(0)} (settled)`;
   let sitaChoice = null;
   let tourPhase = null;
   let busy = false;
@@ -274,7 +277,7 @@ export function mountTour(root, { send, reset, state, reply, dismissReply }) {
         : caption),
       tourPhase === 'sita-choice' ? h('p', { class: 'tour-message', role: 'status' }, 'Choose Sita Devi’s khata for ₹150. The repeated ₹350 receipt was counted once.') : null,
       tourPhase === 'sita-proof' && sitaProof ? h('p', { class: 'tour-message', role: 'status' },
-        `Sita’s khata changed from ${formatMoney(sitaProof.before / 100)} to ${formatMoney(sitaProof.after / 100)} after her ₹150 UPI receipt.`) : null,
+        `Sita’s khata changed from ${khataBalance(sitaProof.before)} to ${khataBalance(sitaProof.after)} after her ₹150 UPI receipt.`) : null,
       message ? h('p', { class: 'tour-message', role: 'status' }, message) : null,
       h('div', { class: 'tour-actions' }, controls),
       step ? h('p', { class: 'tour-line', lang: pending ? 'hi-Latn' : (step.language ?? 'hi-Latn') },
