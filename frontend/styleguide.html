@@ -612,9 +612,18 @@
       </div>
 
       <div class="sg-row" style="margin-bottom: 16px;">
-        <button type="button" class="wake-indicator" data-state="off">Wake: Off</button>
-        <button type="button" class="wake-indicator" data-state="sleeping">Hey BolDukaan: Ready</button>
-        <button type="button" class="wake-indicator" data-state="listening">Listening…</button>
+        <div class="wake-control">
+          <button type="button" class="wake-toggle" aria-pressed="false">Hey BolDukaan</button>
+          <span class="wake-indicator" data-state="off">Wake word off</span>
+        </div>
+        <div class="wake-control">
+          <button type="button" class="wake-toggle" aria-pressed="true">Hey BolDukaan</button>
+          <span class="wake-indicator" data-state="sleeping">Ready</span>
+        </div>
+        <div class="wake-control">
+          <button type="button" class="wake-toggle" aria-pressed="true">Hey BolDukaan</button>
+          <span class="wake-indicator" data-state="listening">Listening…</span>
+        </div>
       </div>
 
       <div class="sg-ears-preview">
