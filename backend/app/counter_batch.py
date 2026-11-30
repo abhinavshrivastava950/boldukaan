@@ -61,6 +61,16 @@ _ENGLISH_NUMBER_AND = re.compile(
     r"thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|"
     r"sixty|seventy|eighty|ninety)\b)", re.IGNORECASE,
 )
+_CLOCK_OPENING = re.compile(
+    r"^(?P<opening>subah|सुबह)\s+\d{1,2}:[0-5०-५]\d"
+    r"(?:\s+(?:baje|बजे))?(?:\s+(?:hai|hain|tha|the|है|हैं|था|थे))?(?=\s|$)",
+    re.IGNORECASE,
+)
+_PAYOUT_BEFORE_REPAYMENT = re.compile(
+    r"(?P<payout>.+?\s+(?:diye|diya|दिए|दिये|दिया))\s+"
+    r"(?P<repayment>[^\d]+?\s+(?:ne|ने)\s+(?:₹\s*)?\d.*)$", re.IGNORECASE,
+)
+_COUNT_IN_DRAWER = re.compile(r"(?:gall?e mein|गल्ले में|गले में)\s+(?:₹\s*)?\d", re.IGNORECASE)
 _ORDINALS = {
     "pehli": 1, "pehla": 1, "first": 1, "dusri": 2, "doosri": 2, "dusra": 2, "second": 2,
     "tisri": 3, "teesri": 3, "tisra": 3, "third": 3, "chauthi": 4, "chautha": 4, "fourth": 4,
@@ -204,8 +214,24 @@ def _missing_amount(row: dict) -> bool:
     return amount is None or amount > MAX_PAISE or (row["kind"] not in {"opening", "count"} and amount <= 0)
 
 
-def propose(shop: Shop, text: str, matcher: Matcher, language: str | None) -> dict | None:
+def _close_fragments(text: str, language: str | None) -> list[str]:
     fragments = split_clauses(_ENGLISH_NUMBER_AND.sub(" ", text), language)
+    if not fragments or not _COUNT_IN_DRAWER.search(text):
+        return fragments
+    opening = _CLOCK_OPENING.match(fragments[0])
+    if opening is None:
+        return fragments
+    rest = fragments[0][opening.end():].strip()
+    if not rest:
+        return [opening["opening"], *fragments[1:]]
+    # The recognizer can drop both boundaries between opening, payout and repayment.
+    if continuing := _PAYOUT_BEFORE_REPAYMENT.fullmatch(rest):
+        return [opening["opening"], continuing["payout"], continuing["repayment"], *fragments[1:]]
+    return [opening["opening"], rest, *fragments[1:]]
+
+
+def propose(shop: Shop, text: str, matcher: Matcher, language: str | None) -> dict | None:
+    fragments = _close_fragments(text, language)
     if len(fragments) < 2:
         return None
     parses = [shop.parse_command(fragment, matcher, language) for fragment in fragments]
