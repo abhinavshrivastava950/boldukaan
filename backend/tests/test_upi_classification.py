@@ -149,6 +149,20 @@ def test_legacy_udhaar_allocation_without_ledger_payment_needs_customer(set_app_
     assert shop.handle(f"UPI {rid} ₹120 purana udhaar, ₹30 aaj ki sale")["state"]["pending"]["kind"] == "feature"
 
 
+def test_classification_reuses_payment_duplicate_readback():
+    shop = Shop(Database(":memory:"))
+    customer = next(row for row in shop.customers() if row["name"] == "Ramesh Kumar")
+    shop.record_confirmed_payment(customer["id"], 15000, "upi", "Recent separate payment")
+    balance = shop.balance(customer["id"])
+    rid = _receipt(shop)
+    shop.handle(f"UPI classify {rid} old_udhaar")
+    reviewed = shop.handle("Ramesh Kumar")
+    assert "Phir se likhun?" in reviewed["reply"]["text"]
+    assert shop.balance(customer["id"]) == balance
+    shop.handle("nahi")
+    assert shop.balance(customer["id"]) == balance
+
+
 def test_classification_is_shop_scoped_and_booked_receipt_cannot_be_reallocated():
     db = Database(":memory:")
     demo = Shop(db)
