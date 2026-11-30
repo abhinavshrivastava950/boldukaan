@@ -40,6 +40,11 @@
       </div>
 
       <div class="tools">
+        <div class="wake-control">
+          <button type="button" class="wake-toggle" id="voice-wake-toggle" aria-pressed="false"
+            aria-label="Hey BolDukaan" title="Hey BolDukaan" data-say="Hey BolDukaan|Hey Bol Dukaan|Suno BolDukaan|wake word on|wake word off">Hey BolDukaan</button>
+          <span class="wake-indicator" id="voice-wake-status" role="status" aria-live="polite" data-state="off">Wake word off</span>
+        </div>
         <button type="button" class="icon-btn" id="mute-btn" aria-pressed="false" aria-label="Mute spoken replies" title="Mute spoken replies" data-say="आवाज़ बंद करें|awaaz band karein|mute spoken replies">
           <svg class="icon icon-sound-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z"/><path d="M15.5 9.2a4 4 0 0 1 0 5.6M18.2 6.6a7.6 7.6 0 0 1 0 10.8"/></svg>
           <svg class="icon icon-sound-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></svg>
@@ -53,7 +58,11 @@
   </header>
 
   <aside class="demo-shop-banner" id="demo-shop-banner" hidden aria-label="Demo shop">
-    <button type="button" class="btn btn--primary" id="create-shop-btn" data-say="अपनी दुकान बनाएँ|apni dukaan banayein|create a shop">Apni dukaan banayein</button>
+    <p class="demo-freshness" id="demo-freshness" hidden>
+      Aaj demo mein hisaab nahi hai.
+      <button type="button" class="btn demo-refresh" id="demo-refresh-btn" data-say="Demo phir se shuru|demo phir se shuru karein|refresh demo data">Demo phir se shuru</button>
+    </p>
+    <button type="button" class="btn btn--primary create-shop-compact" id="create-shop-btn" data-say="अपनी दुकान बनाएँ|apni dukaan banayein|create a shop">Apni dukaan banayein</button>
   </aside>
 
   <!-- Settings and info: what is switched on, plus Reset demo -->
@@ -120,7 +129,7 @@
           <div class="home-hisaab-metric"><dt><span lang="hi">यूपीआई</span> <small>UPI</small></dt><dd class="num" id="today-upi">—</dd></div>
           <div class="home-hisaab-metric"><dt><span lang="hi">उधार</span> <small>Credit</small></dt><dd class="num" id="today-udhaar">—</dd></div>
         </dl>
-        <button type="button" class="btn btn-no-bill-close" id="home-close-today" data-say="बिना बिल हिसाब बंद करें|aaj ka close shuru karein|try a no-bill close|open close from home">Try a no-bill close</button>
+        <button type="button" class="btn btn-no-bill-close" id="home-close-today" data-say="aaj ka hisaab band karein|आज का हिसाब बंद करें|close today|open close">Aaj ka hisaab band karein</button>
       </section>
 
       <section class="card khata home-dues" id="khata" aria-labelledby="khata-title">

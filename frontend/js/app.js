@@ -67,7 +67,10 @@ let deepLinkHandled = false;
 const els = {
   shopName: $('#shop-name'),
   shopMode: $('#shop-mode'),
+  shopPicker: $('#shop-picker'),
   demoShopBanner: $('#demo-shop-banner'),
+  demoFreshness: $('#demo-freshness'),
+  demoRefreshBtn: $('#demo-refresh-btn'),
   createShopBtn: $('#create-shop-btn'),
   muteBtn: $('#mute-btn'),
   infoBtn: $('#info-btn'),
@@ -124,6 +127,7 @@ const judgeTour = mountTour($('#judge-tour'), {
   dismissReply: () => replySheet.close(false),
 });
 const shopControls = createShopControls(changeShop, toast);
+new MutationObserver(syncShopMode).observe(els.shopPicker, { attributes: true, attributeFilter: ['hidden'] });
 const setupDialog = $('#first-run-assistant');
 const voice = mountVoice({ ...ctx, busy: () => ui.busy, route: (...args) => routeVoice(...args),
   commandField: () => els.input, suspended: () => setupDialog.open }, {
@@ -683,8 +687,9 @@ function applyState(state, highlight = null) {
     paintWelcome();
   }
   if (shopChanged) els.input.value = '';
-  renderShop(state.shop);
+  renderShop(state.shop, state);
   shopControls.sync(state.shop);
+  syncShopMode();
   renderOpenBills(state.bills, selectBill, createBill);
   renderCounter(state, highlight, firstPaint);
   renderKhata(state.khata, highlight?.type === 'customer' ? highlight.id : null, ctx, firstPaint);
@@ -693,15 +698,36 @@ function applyState(state, highlight = null) {
   updateVoiceStatus();
 }
 
-function renderShop(shop) {
+function renderShop(shop, state) {
   if (!shop?.name) return;
   const isDemo = Boolean(shop.is_demo);
   els.shopName.textContent = shop.name;
   els.shopMode.textContent = isDemo ? 'Demo dukaan (namoona data)' : 'Apni dukaan';
-  els.shopMode.hidden = !isDemo;
   els.demoShopBanner.hidden = !isDemo;
+  const hasTodayActivity = demoHasTodayActivity(state);
+  els.demoFreshness.hidden = !isDemo || hasTodayActivity;
+  els.demoRefreshBtn.hidden = !isDemo || hasTodayActivity;
   document.title = `BolDukaan · ${shop.name}`;
   for (const reset of document.querySelectorAll('[data-demo-reset]')) reset.hidden = !canResetDemo(shop);
+}
+
+function syncShopMode() {
+  els.shopMode.hidden = !ui.state?.shop?.is_demo || !els.shopPicker.hidden;
+}
+
+function demoHasTodayActivity(state) {
+  const today = state?.today ?? {};
+  const galla = state?.features?.galla?.today ?? {};
+  const upi = state?.features?.upi?.today ?? {};
+  const amounts = [
+    today.sales_total_paise, today.cash_total_paise, today.bills_count,
+    today.udhaar_given_paise, today.collected_paise,
+    galla.sales_paise, galla.cash_sales_paise, galla.upi_sales_paise,
+    galla.udhaar_given_paise, galla.collected_paise, galla.expenses_paise,
+    galla.counted_cash_paise, galla.expected_cash_paise, upi.received_paise, upi.khata_paise,
+  ];
+  return amounts.some((value) => Number(value) > 0)
+    || Boolean(state?.features?.galla?.close_today?.draft || state?.features?.galla?.close_today?.record);
 }
 
 function canResetDemo(shop) {
@@ -771,6 +797,7 @@ function toast(text, tone = 'ok') {
 /* ------------------------------------------------------------------ */
 
 function wire() {
+  els.demoRefreshBtn.addEventListener('click', () => void resetDemo());
   $('#home-close-today').addEventListener('click', () => {
     screen.navigate('galla');
     void sendCommand('close today', { source: 'button' });
