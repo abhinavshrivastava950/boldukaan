@@ -84,3 +84,49 @@ def test_locked_navigation_and_replay_hide_the_private_question(shop):
         assert result["state"]["pending"] is None
     result = shop.handle("counter kholo")
     assert "Ramesh Kumar" in result["state"]["pending"]["prompt"]
+
+
+@pytest.mark.parametrize(("phrase", "kind", "amount"), [
+    ("ACC8500 apna paisa hai", "owner_paise", 50000),
+    ("500 wala UPI apna paisa hai", "owner_paise", 50000),
+    ("Sita wala UPI bikri nahi", "owner_paise", 50000),
+    ("yeh 500 wala purana udhaar hai", "old_udhaar_paise", 50000),
+    ("ACC8500 aaj ki sale", "sale_paise", 50000),
+    ("ACC8500 ₹150 aaj ki bikri aur ₹350 purana udhaar", "old_udhaar_paise", 35000),
+])
+def test_confirming_a_receipt_classification_discards_its_match_question(shop, phrase, kind, amount):
+    original = shop.handle("You received ₹500 from Sita. UPI Ref ACC8500")
+    second = shop.handle("You received ₹150. UPI Ref: DEMO0401")
+    assert second["status"] == "asked"
+    assert "Aur pehle wala sawaal" in second["reply"]["text"]
+    assert second["state"]["pending"] == original["state"]["pending"]
+
+    review = shop.handle(phrase, "voice")
+    assert review["card"]["type"] == "upi.classification"
+    assert review["card"][kind] == amount
+    confirmed = shop.handle("haan")
+    if kind == "old_udhaar_paise":
+        assert "Kiska khata" in confirmed["reply"]["text"]
+        shop.handle("Sita Devi")
+        confirmed = shop.handle("haan")
+    assert confirmed["status"] == "done"
+    assert confirmed["state"]["pending"] is None
+    assert "Aur pehle wala sawaal" not in confirmed["reply"]["text"]
+
+
+def test_classifying_another_receipt_keeps_the_unassigned_match_question(shop):
+    original = shop.handle("You received ₹500 from Sita. UPI Ref ACC8500")
+    shop.handle("You received ₹150. UPI Ref: DEMO0401")
+    shop.handle("DEMO0401 apna paisa hai")
+    saved = shop.handle("haan")
+    assert any(event["type"] == "upi_classified" for event in saved["events"])
+    assert saved["state"]["pending"] == original["state"]["pending"]
+    assert "Aur pehle wala sawaal" in saved["reply"]["text"]
+
+
+def test_declining_a_classification_preserves_the_match_question(shop):
+    original = shop.handle("You received ₹500 from Sita. UPI Ref ACC8500")
+    shop.handle("ACC8500 apna paisa hai")
+    cancelled = shop.handle("nahi")
+    assert cancelled["state"]["pending"] == original["state"]["pending"]
+    assert "Aur pehle wala sawaal" in cancelled["reply"]["text"]
