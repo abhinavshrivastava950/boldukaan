@@ -146,6 +146,7 @@ Evidence is reported with the environment and scope so parser coverage is not co
 | Real voice in Chrome | Native Chrome, Hindi speech language, zero clicks and fresh profiles: **4/4** commands—show khata, add two kg sugar, Kannada mix and Sindhi mix. Earlier runs also covered Hindi khata and the 60-second demo. |
 | Wake word | **25/25** recorded “Hey BolDukaan” variants detected, including how Google writes them (*ही बोल दुकान*, *he bol dukaan*); both non-wake sentences ignored. |
 | Page sync | **84/84** Chrome checks on the clean demo: Home, Galla and spoken summary update from ₹4,160 to ₹4,190 after classifying ₹30 as sale and ₹120 as old udhaar; Ramesh moves ₹300 → ₹180 and the original ₹4,160 close remains. |
+| Phone end-to-end | `tests/e2e/phase5-hisaab.mjs`, run in CI: a fresh empty shop in headless Chrome at 390×844. The close asks for Ramesh’s old balance; *450 baaki tha* reads back “₹150 jama, ₹300 abhi baaki”, the saved close shows ₹3,810 and Khata shows Ramesh ₹300; *abhi pata nahi* lands in the next-morning card. |
 | Edge | Edge has not been retested with recorded audio. |
 | Owner-day simulation | Three scripted owner days (UP/Bihar Hinglish, Surat Gujarati-Marwari, Bengaluru Kannada-English): **183/183 turns**, and every cash, khata, stock and UPI checkpoint matches. This is a simulation, not a pilot. |
 
