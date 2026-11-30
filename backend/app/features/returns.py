@@ -18,8 +18,8 @@ from .stock import stock_check
 
 
 _RETURN = {pkey(word) for word in ("wapas", "vapas", "return", "returned")}
-_RETURN_VERB = {pkey(word) for word in ("aayi", "aaya", "aaye", "ayi", "kar", "karke", "kiya", "liya", "diya",
-                                       "de", "returned", "return")}
+_RETURN_VERB = {pkey(word) for word in ("aayi", "aaya", "aaye", "ayi", "kar", "karke", "kiya", "kiye",
+                                       "kie", "ki", "liya", "diya", "de", "returned", "return")}
 _EXCHANGE = {pkey(word) for word in ("badle", "karke", "exchange")}
 _THAT_ITEM = {pkey(word) for word in ("voh", "woh", "wo", "vo", "vah", "yeh", "that")}
 

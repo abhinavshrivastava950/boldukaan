@@ -366,3 +366,31 @@ def test_demo_seed_reset_and_headline_shortfall(db):
     shop.reset()
     assert len(shop.state()["features"]["supplier"]["issues"]) == 2
     assert not db.q("PRAGMA foreign_key_check")
+
+
+@pytest.mark.parametrize("phrase", [
+    "Sharma wale ne 10 Surf diye, 12 bole the",
+    "Sharma wale ne 10 packet Surf diye, 12 packet bole the",
+    "शर्मा वाले ने दस सर्फ दिए, बारह बोले थे",
+])
+def test_delivery_then_promise_reviews_supplier_shortfall_without_adding_bill_items(db, phrase):
+    shop = Shop(db)
+    before = len(supplier.list_issues(shop.ctx))
+    proposal = shop.handle(phrase, source="voice")
+    assert proposal["intent"] == "supplier.report"
+    assert proposal["status"] == "asked"
+    assert proposal["card"]["type"] == "supplier.review"
+    assert proposal["card"]["supplier_name"] == "Sharma Traders"
+    assert proposal["card"]["item"] == "Surf"
+    assert (proposal["card"]["received_qty"], proposal["card"]["promised_qty"],
+            proposal["card"]["pending_qty"]) == (10, 12, 2)
+    assert proposal["card"]["unit"] == "packet"
+    assert proposal["card"]["total_paise"] is None
+    assert "2 packet baaki" in proposal["reply"]["text"]
+    assert not proposal["state"]["bill"]["items"]
+    assert len(supplier.list_issues(shop.ctx)) == before
+
+    saved = shop.handle("haan", source="voice")
+    assert saved["card"]["type"] == "supplier.saved"
+    assert saved["card"]["issue"]["pending_qty"] == 2
+    assert not saved["state"]["bill"]["items"]
