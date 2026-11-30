@@ -1,49 +1,38 @@
-# BolDukaan demo video
+# BolDukaan demo video script
 
-Target cut **2:45**. Keep the same empty-bill shop for the entire clip. Label
-the amounts and SMS **Demo data**. Show real Wispr Flow dictation for the
-closing line, with the transcript, read-back and resulting hisaab on screen.
+Target cut: **2:45**. Use the synthetic demo shop and keep the amounts labelled
+**Demo data**. The central moment is one spoken close sentence, one editable
+four-row review, one confirmation and one dated record. Do not present the
+estimate as a bank total or audited sales figure.
 
-## Set up the demo shop
+## Rehearse
 
-Start the app with `docker compose up` and no keys. Rehearse
-through the bulk UPI review and verify the closing estimate before recording.
-Create a fresh shop with no itemised bills. Say each setup line and confirm
-the read-back separately. The first two lines prepare balances for the
-repayment demo.
-
-1. “Ramesh ko 200 udhaar likho.”
-2. “Sita ko 200 udhaar likho.”
-3. “Galle mein 500 se shuru.”
-4. “Galle se 200 doodh wale ko diye.”
-
-Prepare this synthetic UPI notification batch to paste or share. The second
-copy of the ₹350 receipt tests reference deduplication.
-
-```text
-You received ₹350.00. UPI Ref: DEMO3501
-You received ₹150.00 from Sita. UPI Ref: DEMO1502
-You received ₹350.00. UPI Ref: DEMO3501
-```
-
-Use the UPI review to make sure the ₹150 receipt is assigned to Sita's khata
-and the ₹350 receipt stays a retail receipt. The two unique credits should
-total ₹500. Open **Voice options**, enable **Wispr Flow**, and test the real
-Flow shortcut on the device before recording. Reset to the prepared state
-after rehearsal.
+Run `docker compose up` without an `.env` file or API keys. Select **Demo
+dukaan dekhiye**, then choose **Start fresh demo** on the tour card. Mute
+spoken replies if recording narration separately. Use the UPI notification
+fixture in [README.md](../README.md); confirm the unique receipts, choose
+**Sita Devi ka khata**, then confirm the second review. The tour reads Sita's
+balance before and after. Restart before recording.
 
 ## Record in this order
 
-| Time | Say or do | What the screen shows |
-| --- | --- | --- |
-| **0:00–0:13** | “Kiranas don't bill. BolDukaan doesn't need them to. Here’s how a shop that already takes UPI can close without an itemised bill.” | The shop's home, with the zero-bill demo label. |
-| **0:13–0:34** | “Ramesh ne 150 nakad diye.” Wait for the repayment read-back, then “haan.” Narrate “This is money from an old khata entry.” | The ₹150 cash collection updates Ramesh's balance. |
-| **0:34–1:05** | Open **UPI**, paste the three notifications into **UPI SMS ya app notifications**, and select **UPI messages dekhein**. Narrate “Sita’s payment goes against her khata. The repeated receipt counts once.” Confirm the review with “haan.” | Two unique payments worth ₹500. ₹150 is linked to Sita as a UPI khata repayment. |
-| **1:05–1:39** | Focus the command field. With the installed **Wispr Flow** app, dictate “Aaj galle mein chaar hazaar do sau hai.” Review the transcript, select **Run command**, listen, then say “haan.” | The Flow overlay, transcript preview and cash count of ₹4,200. Keep the spoken read-back and confirmation in the cut. |
-| **1:39–2:04** | “Aaj ki bikri kitni hui?” Narrate “The estimate is ₹4,100. It takes out the opening cash and old khata payments, and adds back the payout.” | The daily estimate and its breakdown. Hold on ₹4,200 − ₹500 + ₹200 − ₹150 + ₹500 − ₹150 = ₹4,100. |
-| **2:04–2:33** | “Sharma Traders ne Surf ke das ke saath do free bole the. Nau sau saath rupaye ka bill hai, lekin das hi aaye.” Confirm the proposed supplier first if asked, then confirm the deal read-back. Say “Sharma ko message bhejo.” | The shortfall card shows 12 promised, 10 received and two pending. Show the WhatsApp draft without sending. |
-| **2:33–2:45** | “One sentence at closing plus the UPI receipts gives the day’s hisaab. The prototype runs without API keys.” | The day card and the closing caption **Estimated sales · Zero itemised bills · Field pilot planned**. |
+| Time | Say or do | Show |
+|---|---|---|
+| **0:00-0:15** | Narrate: "Some kiranas close from a drawer count and UPI receipts. BolDukaan can make that close without itemised bills." | Demo home and **Try a no-bill close**. Keep the demo label visible. |
+| **0:15-0:40** | Choose **Start fresh demo**. In the tour, review Sharma's Surf deal and confirm. | Supplier card: 12 promised, 10 received, 2 pending; Rs 80 quoted and Rs 96 received per packet. |
+| **0:40-0:55** | Run the supplier follow-up step. | A WhatsApp draft for owner review. Do not send it. |
+| **0:55-1:27** | Paste the three UPI messages from the README. Press **Haan**, choose **Sita Devi ka khata**, and press **Haan** again. | Two unique receipts, Rs 500 total; duplicate reference counted once. Sita changes from Rs 120 owing to Rs 30 credit. |
+| **1:27-2:00** | Run the close sentence: `Subah 500 the, doodh wale ko 260 diye, Ramesh ne 150 purana udhaar cash diya, aur ab galle mein 4200 hain.` | Four editable rows: opening Rs 500, payout Rs 260, Ramesh cash repayment Rs 150, drawer count Rs 4,200. The card also shows Rs 350 UPI still to classify. |
+| **2:00-2:22** | Read the review aloud, then press **Haan** once. | Dated close saved; zero itemised bills; Rs 4,070 estimated paid sales; Rs 350 remains unclassified. Hold on the cash calculation and UPI receipt evidence. |
+| **2:22-2:45** | Narrate: "The owner can see what went into the estimate and what still needs classifying. BolDukaan's core runs without API keys." | Close record and tour completion. Keep **Estimated paid sales** and **UPI still to classify** in frame. |
 
-Trim the pauses around preparation and navigation first. Keep the UPI review
-and full closing read-back in the final cut. The daily result is an estimate
-for this staged scenario.
+## Recording notes
+
+The current tour seed includes a Rs 200 payout and Rs 60 cash expense. The
+spoken close adds another Rs 260 payout, a Rs 150 cash repayment and a Rs 4,200
+count against Rs 500 opening cash. Those values produce Rs 4,070 estimated
+paid sales. The matched Rs 150 UPI receipt is old khata; the other Rs 350 is
+unclassified and stays out of that estimate. If seed data or code changes,
+rehearse and use the app's displayed figures. Phrase transcripts and staged
+receipts are synthetic; the microphone and Wispr Flow service are not part of
+the backend phrase evaluation.

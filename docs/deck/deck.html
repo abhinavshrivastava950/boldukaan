@@ -84,7 +84,7 @@
 <body>
 <main>
   <section class="slide cover" aria-labelledby="title">
-    <p class="kicker">India Runs on Voice · Round 2</p>
+    <p class="kicker">India Runs on Voice · Wave 5</p>
     <h1 id="title">BolDukaan</h1>
     <p class="subtitle">Kiranas don't bill. BolDukaan doesn't need them to.</p>
     <p class="statement">“Aaj galle mein 4,200 hai.”</p>
@@ -104,27 +104,25 @@
   </section>
 
   <section class="slide" aria-labelledby="close">
-    <p class="kicker">A zero-bill example</p>
-    <h2 id="close">From cash counted and UPI received to estimated sales</h2>
+    <p class="kicker">Close today · demo tour</p>
+    <h2 id="close">One sentence, four rows and a dated record</h2>
     <div class="cols">
       <table class="math" aria-label="Closing estimate inputs">
         <tbody>
           <tr><td>Cash counted at close</td><td>₹4,200</td></tr>
           <tr><td>Opening float</td><td>− ₹500</td></tr>
-          <tr><td>Cash payouts and expenses</td><td>+ ₹200</td></tr>
+          <tr><td>Cash payouts and expenses</td><td>+ ₹520</td></tr>
           <tr><td>Cash khata collections</td><td>− ₹150</td></tr>
-          <tr><td>UPI receipts recorded</td><td>+ ₹500</td></tr>
-          <tr><td>UPI khata collections</td><td>− ₹150</td></tr>
         </tbody>
       </table>
       <div class="result">
-        <strong class="stat">₹4,100</strong>
-        <h3>Estimated sales</h3>
-        <p>Opening float and old dues are removed. Cash that left the drawer in a payout is added back.</p>
-        <p class="dues">Amounts still owed stay in the khata.</p>
+        <strong class="stat">₹4,070</strong>
+        <h3>Estimated paid sales</h3>
+        <p>₹4,200 − ₹500 + ₹520 − ₹150 = ₹4,070. This is the cash estimate from the saved rows.</p>
+        <p class="dues">UPI received: ₹500 · ₹150 old khata · ₹350 unclassified, excluded for now. Zero itemised bills.</p>
       </div>
     </div>
-    <p class="note">Illustrative values. Completeness depends on the float, payouts, receipts and khata entries the owner records. Udhaar given is shown separately.</p>
+    <p class="note">The demo reset retains sample cash history, including a ₹200 payout and ₹60 expense. The close adds a ₹260 payout. The UPI receipt remains visible for later classification.</p>
   </section>
 
   <section class="slide" aria-labelledby="supplier">
@@ -151,7 +149,7 @@
         <tr><td><a href="https://github.com/U-Gaurav187/GullaVoice/blob/master/README.md">GallaVoice</a></td><td colspan="2">Voice counter capture, catalogue checks and customer khata.</td></tr>
         <tr><td><a href="https://github.com/Ankittian/Dukan_Dost">Dukaan Dost</a></td><td colspan="2">Voice khata and stock, distributor reorders, WhatsApp orders and daily summary.</td></tr>
         <tr><td><a href="https://business.paytm.com/support/how-does-the-soundbox-work">Soundboxes</a></td><td colspan="2">Audible confirmation of successful QR payments. Paytm example.</td></tr>
-        <tr><td>BolDukaan</td><td colspan="2">Voice-first and UPI-first close without bills, supplier follow-up, 11 input varieties including Hinglish, MIT source and no-key core.</td></tr>
+        <tr><td>BolDukaan</td><td colspan="2">Voice-first and UPI-first close without bills, supplier follow-up, 13 input varieties including Hinglish, Sindhi and Marwari, MIT source and no-key core.</td></tr>
       </tbody>
     </table>
     <p class="note">The linked product pages describe the workflows compared here. Feature coverage overlaps across products.</p>
@@ -184,10 +182,10 @@
   <section class="slide" aria-labelledby="language">
     <p class="kicker">Language support and measured results</p>
     <h2 id="language">Owners can mix local words, English brands and numerals.</h2>
-    <p class="lead">11 input varieties include Kannada, Tamil, Telugu, Marathi, Bengali, Gujarati, Punjabi, Malayalam, Hindi, Hinglish and English. The speech picker offers ten locales, with Hinglish handled as mixed input.</p>
+    <p class="lead">13 input varieties include Hindi, Hinglish, English, Kannada, Tamil, Telugu, Marathi, Bengali, Gujarati, Punjabi, Malayalam, Sindhi and Marwari. Transcript parsing runs locally; browser microphone recognition still needs internet.</p>
     <div class="cols">
-      <div class="block"><strong class="stat">296 / 296</strong><p>Regional examples passed, with 37 per language and automatic detection.</p></div>
-      <div class="block"><strong class="stat">116 / 116</strong><p>Shared Hindi, Hinglish and English examples passed.</p></div>
+      <div class="block"><strong class="stat">594 / 594</strong><p>Regional and mixed transcript examples passed across ten regional packs.</p></div>
+      <div class="block"><strong class="stat">166 / 166 + 51 / 51</strong><p>Core and feature phrase examples passed.</p></div>
     </div>
     <p class="note">These are written-transcript tests of intent and expected fields. Microphone recognition and accent coverage require field measurement.</p>
   </section>
@@ -242,7 +240,7 @@
       <p><strong>Parser benchmarks from <code>backend/</code></strong><br><code>python -m app.eval</code><br><code>python -m app.eval tests/phrases_multilang.tsv</code></p>
       <p><strong>Repository materials</strong><br><code>README.md</code> · startup and walkthrough<br><code>docs/research.md</code> · detail and caveats</p>
     </div>
-    <p class="note">BolDukaan · India Runs on Voice · Round 2</p>
+    <p class="note">BolDukaan · India Runs on Voice · Wave 5</p>
   </section>
 </main>
 </body>

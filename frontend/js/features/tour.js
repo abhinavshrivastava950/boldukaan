@@ -27,24 +27,10 @@ const steps = [
     review: true,
   },
   {
-    title: 'Write one line of udhaar',
-    caption: 'Record ₹200 in Ramesh’s khata without opening a bill.',
-    text: 'Ramesh ko 200 udhaar likho',
-    intent: 'credit_amount',
-    review: true,
-  },
-  {
-    title: 'Record a cash collection',
-    caption: 'Record Ramesh’s ₹150 cash repayment. The day close separates it from sales.',
-    text: 'Ramesh ne 150 nakad diye',
-    intent: 'record_payment',
-    review: true,
-  },
-  {
-    title: 'Close the day without bills',
-    caption: 'Count ₹4,200 in the drawer and review the day’s sales estimate.',
-    text: 'Aaj galle mein chaar hazaar do sau hai.',
-    intent: 'galla.count',
+    title: 'Close today without bills',
+    caption: 'One sentence creates four editable entries: \u20b9500 opening cash, \u20b9260 dairy payout, Ramesh\u2019s \u20b9150 cash repayment, and a \u20b94,200 drawer count. Confirm once to save the close.',
+    text: 'Subah 500 the, doodh wale ko 260 diye, Ramesh ne 150 purana udhaar cash diya, aur ab galle mein 4200 hain.',
+    intent: 'counter_batch',
     review: true,
   },
 ];
@@ -56,6 +42,12 @@ export function mountTour(root, { send, reset, state, reply, dismissReply }) {
   let pending = null;
   let requestId = null;
   let closingEstimate = null;
+  let closingUnclassified = 0;
+  let closingDate = null;
+  let sitaBefore = null;
+  let sitaProof = null;
+  let sitaChoice = null;
+  let tourPhase = null;
   let busy = false;
   let message = '';
   const home = document.createComment('Judge tour position');
@@ -84,6 +76,12 @@ export function mountTour(root, { send, reset, state, reply, dismissReply }) {
     pending = null;
     requestId = null;
     closingEstimate = null;
+    closingUnclassified = 0;
+    closingDate = null;
+    sitaBefore = null;
+    sitaProof = null;
+    sitaChoice = null;
+    tourPhase = null;
     message = '';
     draw();
   }
@@ -104,6 +102,12 @@ export function mountTour(root, { send, reset, state, reply, dismissReply }) {
     pending = null;
     requestId = null;
     closingEstimate = null;
+    closingUnclassified = 0;
+    closingDate = null;
+    sitaBefore = (startingState.khata?.customers ?? []).find((customer) => /sita/i.test(customer.name))?.balance_paise ?? null;
+    sitaProof = null;
+    sitaChoice = null;
+    tourPhase = null;
     show('step');
   }
 
@@ -117,6 +121,32 @@ export function mountTour(root, { send, reset, state, reply, dismissReply }) {
       return;
     }
     const step = steps[index];
+    if (tourPhase === 'sita-choice' && sitaChoice) {
+      busy = true;
+      draw();
+      const result = await send(`UPI bulk choose ${sitaChoice.batch_id} ${sitaChoice.row_id} ${sitaChoice.customer_id}`, {
+        source: 'button', language: 'en-IN', id: newRequestId(), liveResult: true,
+      });
+      busy = false;
+      const action = result?.actions?.find(({ send }) => send === 'haan');
+      if (result?.ok && result.state.pending?.kind === 'confirm' && action) {
+        pending = { ...action, prompt: result.state.pending.prompt };
+        tourPhase = 'sita-confirm';
+        draw(true);
+        return;
+      }
+      message = 'Sita’s account choice could not be reviewed. Restart the tour to try again.';
+      draw(true);
+      return;
+    }
+    if (tourPhase === 'sita-proof') {
+      pending = null;
+      tourPhase = null;
+      sitaProof = null;
+      index += 1;
+      show(index === steps.length ? 'done' : 'step');
+      return;
+    }
     busy = true;
     message = '';
     draw();
@@ -139,6 +169,30 @@ export function mountTour(root, { send, reset, state, reply, dismissReply }) {
     }
     requestId = null;
     const expectedIntent = pending ? 'confirm' : step.intent;
+    if (step.bulkUpi && pending && result.ok && result.intent === 'confirm'
+        && tourPhase !== 'sita-confirm') {
+      const row = result.card?.type === 'upi.bulk' && result.card.rows?.find((entry) => entry.needs_choice
+        && entry.choices?.some((choice) => /sita/i.test(choice.label)));
+      const choice = row?.choices?.find((entry) => /sita/i.test(entry.label));
+      if (row && choice) {
+        pending = null;
+        sitaChoice = { batch_id: result.card.batch_id, row_id: row.row_id, customer_id: choice.id };
+        tourPhase = 'sita-choice';
+        draw(true);
+        return;
+      }
+    }
+    if (step.bulkUpi && pending && tourPhase === 'sita-confirm' && result.ok
+        && result.intent === 'confirm' && result.status === 'done') {
+      const sitaAfter = (result.state.khata?.customers ?? []).find((customer) => /sita/i.test(customer.name))?.balance_paise;
+      if (Number.isInteger(sitaBefore) && Number.isInteger(sitaAfter)) {
+        sitaProof = { before: sitaBefore, after: sitaAfter };
+        pending = null;
+        tourPhase = 'sita-proof';
+        draw(true);
+        return;
+      }
+    }
     if (result.ok && result.intent === expectedIntent) {
       if (step.review && !pending && result.state.pending?.kind === 'confirm') {
         const action = result.actions.find(({ send }) => send === 'haan');
@@ -149,8 +203,12 @@ export function mountTour(root, { send, reset, state, reply, dismissReply }) {
         }
       } else if ((!step.review || pending) && result.status === 'done') {
         if (index === steps.length - 1) {
-          closingEstimate = result.card?.sales_estimate?.total_paise;
-          if (result.state.today.bills_count !== 0 || !result.card?.show_estimate || !Number.isInteger(closingEstimate)) {
+          const savedClose = result.card?.type === 'galla.close_saved' && result.card.kind === 'close';
+          closingEstimate = result.card?.estimate?.estimated_paid_sales_paise;
+          closingUnclassified = result.card?.estimate?.unclassified_paise;
+          closingDate = result.card?.business_date;
+          if (result.state.today.bills_count !== 0 || !savedClose || !Number.isInteger(closingEstimate)
+              || !Number.isInteger(closingUnclassified) || !closingDate) {
             message = 'The counter did not return a no-bill sales estimate. Restart the tour to try again.';
             draw(true);
             return;
@@ -166,8 +224,9 @@ export function mountTour(root, { send, reset, state, reply, dismissReply }) {
     draw(true);
   }
 
-  function button(label, onclick, primary = false) {
-    return h('button', { class: primary ? 'btn btn--primary' : 'btn', type: 'button', onclick, disabled: busy }, label);
+  function button(label, onclick, primary = false, aliases = label) {
+    return h('button', { class: primary ? 'btn btn--primary' : 'btn', type: 'button', onclick, disabled: busy,
+      'data-say': aliases }, label);
   }
 
   function draw(moveFocus = false) {
@@ -178,7 +237,7 @@ export function mountTour(root, { send, reset, state, reply, dismissReply }) {
       const launch = button([
         h('span', { lang: 'hi' }, 'देखिए कैसे चलता है'),
         h('span', { class: 'tour-english', lang: 'en' }, 'Try a no-bill close'),
-      ], () => { ctx.navigate('galla'); void send('close today', { source: 'button' }); });
+      ], () => show('intro'));
       launch.classList.add('tour-launch', 'btn-no-bill-close');
       launch.dataset.say = 'Aaj ka close shuru karein|Try a no-bill close';
       root.replaceChildren(launch);
@@ -193,17 +252,29 @@ export function mountTour(root, { send, reset, state, reply, dismissReply }) {
       ? 'Closed with zero itemised bills. The counter reply shows the full breakdown.'
       : 'This resets the demo shop. Each button sends a line to the counter, so you can follow along without a mic.');
     const controls = view === 'intro'
-      ? [button('Start fresh demo', begin, true), button('Cancel', () => show('welcome'))]
+      ? [button('Start fresh demo', begin, true, 'Naya demo shuru|Start fresh demo'),
+        button('Cancel', () => show('welcome'), false, 'Radd karein|Cancel')]
       : view === 'done'
-        ? [button('Restart tour', () => show('intro'), true), button('Done', () => show('welcome'))]
-        : [button(pending ? 'Confirm · Haan' : 'Run this line', run, true),
-          button(message ? 'Restart tour' : 'Exit tour', () => show(message ? 'intro' : 'welcome'))];
+        ? [button('Restart tour', () => show('intro'), true, 'Tour phir shuru|Restart tour'),
+          button('Done', () => show('welcome'), false, 'Ho gaya|Done')]
+        : [tourPhase === 'sita-choice' ? button('Sita Devi ka khata', run, true, 'Sita ka khata chunein|Choose Sita Devi account')
+          : button(tourPhase === 'sita-proof' ? 'Continue' : pending ? 'Confirm · Haan' : 'Run this line', run, true,
+            tourPhase === 'sita-proof' ? 'Aage chalein|Continue'
+              : pending ? 'Haan, pakka karein|Confirm'
+                : 'Yeh line chalayein|Run this line'),
+          button(message ? 'Restart tour' : 'Exit tour', () => show(message ? 'intro' : 'welcome'), false,
+            message ? 'Tour phir shuru|Restart tour' : 'Tour band karein|Exit tour')];
     root.replaceChildren(h('section', { class: 'tour-card', 'aria-labelledby': 'judge-tour-title', 'aria-busy': busy },
       h('header', { class: 'tour-head' }, title,
         step ? h('p', { class: 'tour-progress' }, `Step ${index + 1} of ${steps.length}`) : null),
       view === 'done' ? h('dl', { class: 'tour-estimate' },
-        h('dt', {}, 'Estimated sales'), h('dd', { class: 'num' }, formatMoney(closingEstimate / 100))) : null,
-      h('p', { class: 'tour-caption' }, caption),
+        h('dt', {}, 'Estimated paid sales'), h('dd', { class: 'num' }, formatMoney(closingEstimate / 100))) : null,
+      h('p', { class: 'tour-caption' }, view === 'done'
+        ? `Close saved for ${closingDate}. ${formatMoney(closingUnclassified / 100)} UPI remains to classify.`
+        : caption),
+      tourPhase === 'sita-choice' ? h('p', { class: 'tour-message', role: 'status' }, 'Choose Sita Devi’s khata for ₹150. The repeated ₹350 receipt was counted once.') : null,
+      tourPhase === 'sita-proof' && sitaProof ? h('p', { class: 'tour-message', role: 'status' },
+        `Sita’s khata changed from ${formatMoney(sitaProof.before / 100)} to ${formatMoney(sitaProof.after / 100)} after her ₹150 UPI receipt.`) : null,
       message ? h('p', { class: 'tour-message', role: 'status' }, message) : null,
       h('div', { class: 'tour-actions' }, controls),
       step ? h('p', { class: 'tour-line', lang: pending ? 'hi-Latn' : (step.language ?? 'hi-Latn') },
