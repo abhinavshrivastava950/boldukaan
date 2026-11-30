@@ -502,6 +502,17 @@ class Shop:
         if p.intent == "counter_batch":
             return counter_batch.review(self, p.extra)
         if pending and pending.get("action", {}).get("type") == "counter_batch":
+            action = pending["action"]
+            if action.get("close") and p.intent in {"galla.opening", "galla.count"}:
+                row = next((row for row in action["rows"] if row["kind"] == p.extra["kind"]), None)
+                if row and p.extra["amount_paise"] is not None:
+                    return counter_batch.review(self, dict(action, rows=[
+                        dict(entry, amount_paise=p.extra["amount_paise"]) if entry is row else entry
+                        for entry in action["rows"]
+                    ]))
+            if action.get("close") and (p.intent.startswith("upi.") or
+                                        p.intent in {"galla.close", "galla.cash_addition", "galla.reconcile"}):
+                return features.get(p.intent.partition(".")[0]).handle(self.ctx, p)
             correction = counter_batch.edit(self, pending, p.transcript or p.heard, p.extra.get("batch_language"))
             if correction is not None:
                 p.intent = "counter_batch_edit"
@@ -575,6 +586,10 @@ class Shop:
     def _answer_pending(self, p: Parse, pending: dict) -> Reply | None:
         kind = pending["kind"]
         if p.intent in ("deny", "cancel", "undo"):
+            if pending.get("action", {}).get("close"):
+                from .features.galla import cancel_close
+
+                cancel_close(self.ctx, pending["action"])
             self._set_pending(None)
             return Reply("Theek hai, kuch nahi likha.", "ठीक है, कुछ नहीं लिखा।", "ok")
         if kind == "feature":
@@ -923,7 +938,7 @@ class Shop:
         return Reply("Ye kaam abhi nahi hota.", "यह काम अभी नहीं होता।", "error", status="failed")
 
     def _apply_counter_batch(self, action: dict) -> Reply:
-        from .features.galla import day_start
+        from .features.galla import close_evidence, close_message, day_start, save_confirmed_close
 
         if action["day"] is not None and action["day"] != day_start(self.ctx.now()).date().isoformat():
             return Reply("Din badal gaya. Aaj ka hisaab phir boliye.", "दिन बदल गया। आज का हिसाब फिर बोलिए।",
@@ -931,9 +946,16 @@ class Shop:
         kinds = {row["kind"] for row in action["rows"]}
         if "count" in kinds and "opening" not in kinds and not counter_batch.opening_exists(self):
             return counter_batch.review(self, action)
+        if action.get("close"):
+            evidence = close_evidence(self.ctx, action["day"], self.ctx.now(), action["rows"],
+                                      action.get("cash_checked", ()))
+            if (evidence["receipts"] != action.get("reviewed_receipts") or
+                    evidence["statement_only"] != action.get("reviewed_statement_only")):
+                return counter_batch.review(self, action)
         rows = sorted(action["rows"], key=lambda row: row["kind"] == "count")
         entries = []
         count = None
+        closed = None
         self._batch_undo = entries
         try:
             with self._batch_transaction():
@@ -943,9 +965,11 @@ class Shop:
                         raise _AbortBatch(reply)
                     if row["kind"] == "count":
                         count = reply
+                if action.get("close"):
+                    closed = save_confirmed_close(self.ctx, action)
         except _AbortBatch as aborted:
             return aborted.reply
-        except (InvalidRecord, MissingRecord):
+        except (InvalidRecord, MissingRecord, ValueError):
             return Reply("Hisaab badal gaya. Entries phir boliye.", "हिसाब बदल गया। एंट्रियाँ फिर बोलिए।",
                          "warn", status="failed")
         finally:
@@ -953,6 +977,9 @@ class Shop:
         self.push_undo({"type": "counter_batch", "entries": entries, "label": "Galle aur khaate ki entries",
                         "has_udhaar": True})
         text, say = f"{len(rows)} entries likh di.", f"{len(rows)} एंट्रियाँ लिख दीं।"
+        if closed:
+            estimate, spoken = close_message(closed["evidence"])
+            return Reply(f"{text} {estimate}", f"{say} {spoken}", card={**count.card, "close_today": closed})
         if count:
             return Reply(f"{text} {count.text}", f"{say} {count.say}", card=count.card)
         return Reply(text, say)

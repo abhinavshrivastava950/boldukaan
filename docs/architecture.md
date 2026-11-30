@@ -369,6 +369,21 @@ float support a cash plus UPI sales estimate. Otherwise `basis: "bills"` and
 there are no bills or no opening record for a drawer comparison. `collected_paise`
 includes cash and UPI khata repayments. `updated_at` is the IST reporting cutoff.
 
+**Close today** uses `state.features.galla.close_today` for the active shop.
+`day` is the IST business date. `draft` exposes a saved review ID and
+projected evidence. `record` is the saved close for that date and
+`updated_evidence` shows newer UPI details pending reconciliation.
+`yesterday` provides the preceding day's saved record. A `galla.batch`
+card gives numbered editable rows and one confirmation. On confirmation the
+drawer, khata and close entries post together and share one undo.
+
+Close evidence includes signed cash lines with source entries, sale and
+old-udhaar parts of each UPI receipt, unclassified UPI, new udhaar and open
+questions. Only classified sales UPI enters the paid-sales estimate.
+`galla.close_saved` carries the dated record and its original version when
+showing a statement correction. A statement-only entry remains a question
+until it is recorded and classified. Confirmed corrections append a revision.
+
 `state.features.upi.today` supplies the corresponding UPI receipt detail as
 `{received_paise, khata_paise, unassigned_paise}`. Range traces come from
 `upi.received_entries(ctx, start, end)` and range totals from

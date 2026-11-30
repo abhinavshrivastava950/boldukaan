@@ -1,8 +1,17 @@
 """Append-only evidence for a shop's daily close."""
 
 import json
+from datetime import date, datetime, timedelta
 
-from ..db import iso
+from ..db import IST, iso
+
+
+CASH_ADDITIONS = {
+    "owner_cash": "Maalik ne nakad rakhe",
+    "supplier_refund": "Supplier se nakad wapas",
+}
+CASH_FACTORS = {"counted": 1, "opening": -1, "payouts": 1, "cash_repayments": -1,
+                "owner_cash": -1, "supplier_refund": -1}
 
 
 SCHEMA = """
@@ -101,3 +110,65 @@ def append_close(db, shop_id, at, business_date, kind, evidence, *, previous=Non
         return db.run("""INSERT INTO galla_close_records
             (shop_id, business_date, kind, root_id, evidence, created_at) VALUES (?, ?, ?, ?, ?, ?)
         """, (shop_id, business_date, kind, root_id, json.dumps(evidence, ensure_ascii=False), iso(at)))
+
+
+def day_receipts(ctx, day, now):
+    from .upi import received_entries
+
+    start = datetime.combine(date.fromisoformat(day), datetime.min.time(), IST)
+    end = min(start + timedelta(days=1, seconds=-1), now)
+    return received_entries(ctx, start, end, classified_at=now)
+
+
+def statement_evidence(ctx, day, now):
+    from .upi import StatementEntry, parse_statement_csv, received_entries, reconcile_statement
+
+    snapshot = ctx.db.one("""SELECT id, csv FROM upi_statements WHERE shop_id = ? AND created_at <= ?
+        ORDER BY id DESC LIMIT 1""", (ctx.shop_id, iso(now)))
+    if not snapshot:
+        return {}, []
+    start = datetime.combine(date.fromisoformat(day), datetime.min.time(), IST)
+    receipts = received_entries(ctx, start - timedelta(days=1), min(start + timedelta(days=2), now),
+                                classified_at=now)
+    books = [StatementEntry(row["receipt_id"], row["amount_paise"], datetime.fromisoformat(row["created_at"]),
+                            row["reference"]) for row in receipts]
+    result = reconcile_statement(parse_statement_csv(snapshot["csv"]), books)
+
+    def as_evidence(entry):
+        return {"statement_id": snapshot["id"], "reference": entry.reference, "amount_paise": entry.amount_paise,
+                "created_at": iso(entry.timestamp)}
+
+    return ({book.id: as_evidence(entry) for entry, book in result.matched},
+            [as_evidence(entry) for entry in result.statement_only if entry.timestamp.astimezone(IST).date().isoformat() == day])
+
+
+def evidence(ctx, day, now, cash_lines, udhaar_given_paise, cash_checked):
+    from .upi import close_upi_summary
+
+    receipts = day_receipts(ctx, day, now)
+    amounts = close_upi_summary(receipts)
+    cash = None
+    if cash_lines["counted"]["entries"] and cash_lines["opening"]["entries"]:
+        cash = sum(factor * cash_lines[key]["amount_paise"] for key, factor in CASH_FACTORS.items())
+    questions = []
+    if not cash_lines["opening"]["entries"]:
+        questions.append("Galle ki shuru ki rakam boliye.")
+    if not cash_lines["counted"]["entries"]:
+        questions.append("Galle ki aakhiri ginti boliye.")
+    for key, label in CASH_ADDITIONS.items():
+        if key not in cash_checked and not cash_lines[key]["entries"]:
+            questions.append(f"{label}? Rakam batayein, ya nahi boliye.")
+    if amounts["unclassified_paise"]:
+        questions.append("UPI ko bikri ya purane udhaar mein rakhein.")
+    matched, statement_only = statement_evidence(ctx, day, now)
+    if statement_only:
+        questions.append("Statement ki bina-mili UPI entries check karein.")
+    fields = ("receipt_id", "source", "id", "reference", "created_at", "amount_paise", "sale_paise",
+              "old_udhaar_paise", "unclassified_paise", "matched", "classification_id")
+    return {"cash_lines": cash_lines, "receipts": [{**{key: row[key] for key in fields},
+                                                      "statement_match": matched.get(row["receipt_id"])}
+                                                     for row in receipts],
+            "statement_only": statement_only,
+            "cash_paise": cash, "estimated_paid_sales_paise": None if cash is None else cash + amounts["sale_paise"],
+            "udhaar_given_paise": udhaar_given_paise, "cash_checked": sorted(cash_checked),
+            "questions": questions, **amounts}

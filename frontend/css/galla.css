@@ -91,3 +91,29 @@
   text-align: end;
   white-space: nowrap;
 }
+
+.galla-close-totals .tile {
+  display: grid;
+  gap: 4px;
+}
+
+.galla-close-rows,
+.galla-close-edit {
+  display: grid;
+  gap: 8px;
+}
+
+.galla-close-edit {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+}
+
+.galla-close-edit label {
+  display: grid;
+}
+
+.galla-close-edit input {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+}
