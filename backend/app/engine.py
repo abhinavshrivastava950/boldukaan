@@ -98,21 +98,30 @@ class Shop:
         return features.Ctx(self, self.db, self.shop_id)
 
     def reset(self, *, mode: ResetMode = "default") -> None:
-        if self.shop_id != 1:
-            raise ValueError("Only the demo shop can be reset")
         db = self.db
         with db.lock, db.transaction():
+            visitor_demo = self.shop_id != 1
+            if visitor_demo and not db.one(
+                "SELECT 1 FROM shops WHERE id = ? AND is_demo = 1 AND visitor_session IS NOT NULL", (self.shop_id,)
+            ):
+                raise ValueError("Only the demo shop can be reset")
             db.wipe(self.shop_id)
             t0 = now()
-            db.run("INSERT INTO shops (id, name, owner, slug, is_demo, created_at)"
-                   " VALUES (?, ?, ?, 'demo', 1, ?) ON CONFLICT(id) DO UPDATE SET"
-                   " name = excluded.name, owner = excluded.owner, slug = excluded.slug,"
-                   " upi_id = NULL, upi_name = NULL, pin_hash = NULL, language = 'hi-IN', is_demo = 1",
-                   (self.shop_id, seed.SHOP["name"], seed.SHOP["owner"], iso(t0)))
+            if visitor_demo:
+                db.run("UPDATE shops SET upi_id = NULL, upi_name = NULL, pin_hash = NULL, language = 'hi-IN' WHERE id = ?",
+                       (self.shop_id,))
+            else:
+                db.run("INSERT INTO shops (id, name, owner, slug, is_demo, created_at)"
+                       " VALUES (?, ?, ?, 'demo', 1, ?) ON CONFLICT(id) DO UPDATE SET"
+                       " name = excluded.name, owner = excluded.owner, slug = excluded.slug,"
+                       " upi_id = NULL, upi_name = NULL, pin_hash = NULL, language = 'hi-IN', is_demo = 1",
+                       (self.shop_id, seed.SHOP["name"], seed.SHOP["owner"], iso(t0)))
             for name, name_hi, unit, price, stock, reorder, pack, pack_unit, aliases in seed.PRODUCTS:
                 inventory.add_product(self.ctx, name=name, name_hi=name_hi, unit=unit, price_paise=to_paise(price),
                                       opening_stock=stock, reorder_level=reorder, pack_size=pack, pack_unit=pack_unit,
                                       aliases=aliases)
+            if visitor_demo and mode == "default":
+                return
             cust_ids = [credit.add_customer(self.ctx, name, name_hi, phone, t0 - _days(60))
                         for name, name_hi, phone in seed.CUSTOMERS]
             by_name = {product["name"]: product for product in self.products()}

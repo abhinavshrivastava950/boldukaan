@@ -7,6 +7,7 @@ With Docker:   docker compose up   (then open http://localhost:8000)
 from __future__ import annotations
 
 import os
+import time
 from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
@@ -16,6 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from . import visitor_demos
 from .api import router
 from .api_context import AppShop, bind_feature_shop, get_shop
 from .db import Database
@@ -50,6 +52,10 @@ shop = Shop(Database())
 shop.refresh_demo_day()
 app.state.db = shop.db
 app.state.shop = AppShop(shop)
+app.state.visitor_demos = os.environ.get("BOLDUKAAN_VISITOR_DEMOS") == "1"
+if app.state.visitor_demos:
+    with shop.db.lock, shop.db.transaction():
+        visitor_demos.expire(shop.db, int(time.time()))
 SelectedShop = Annotated[Shop, Depends(get_shop)]
 
 
@@ -64,6 +70,9 @@ class Command(BaseModel):
 @app.get("/api/health")
 def health() -> dict:
     return {"ok": True}
+
+
+app.post("/api/visitor", status_code=204)(visitor_demos.start)
 
 
 @app.get("/api/config")
