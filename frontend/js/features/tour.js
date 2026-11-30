@@ -238,11 +238,11 @@ export function mountTour(root, { send, reset, state, reply, dismissReply }) {
     if (!visible) return;
     if (view === 'welcome') {
       const launch = button([
-        h('span', { lang: 'hi' }, 'देखिए कैसे चलता है'),
-        h('span', { class: 'tour-english', lang: 'en' }, 'Try a no-bill close'),
+        h('span', { lang: 'hi' }, '60 second demo dekhein'),
+        h('span', { class: 'tour-english', lang: 'en' }, 'See the 60-second demo'),
       ], () => show('intro'));
-      launch.classList.add('tour-launch', 'btn-no-bill-close');
-      launch.dataset.say = 'Aaj ka close shuru karein|Try a no-bill close';
+      launch.classList.add('tour-launch', 'btn-demo-tour');
+      launch.dataset.say = '60 second demo|saath second demo dekhein|demo dekhao|show the 60-second demo';
       root.replaceChildren(launch);
       if (moveFocus) launch.focus();
       return;
