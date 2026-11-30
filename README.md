@@ -62,6 +62,7 @@ Phone captures are 390 CSS px at 2x, taken from the running app with synthetic d
 - **One sentence closes a no-bill day.** Opening cash, payouts, cash repayments and the drawer count become editable rows; one *haan* saves a dated close and one undo reverses it. UPI receipts are classified as today's sale, old udhaar, *apna paisa* or a split, and a later correction keeps the original record.
 - **"Hey BolDukaan", zero clicks.** The wake word is on by default after the mic test; one black voice capsule sits at the centre of the Counter and docks at the bottom of every other screen. Replies are spoken in Hindi; *haan*, *nahi*, *galat ho gaya* and *ruko* work without the wake word while a reply is open.
 - **Say anything, in any order.** If BolDukaan is asking something and you give a new command, it does the new thing and then asks again.
+- **Hindi speech as the browser writes it.** Chrome and Edge return Hindi in Devanagari (*खाते का हिसाब दिखाएं*, *रमेश को 200 उधार लिखो*); BolDukaan understands it, including common mishearings like *स्टॉप* for stock or *गली* for galla.
 - **13 input varieties, mixed in one sentence.** Hindi, Hinglish, English and 10 regional packs including Sindhi and Marwari, with Gujarati, Marwari and Sindhi words mixed into Hinglish.
 - **Kirana units as people say them.** *1 kilo doodh* is 1 litre (2 packets of 500 ml); *paav, aadha, dedh, dhai*; *250 gram ghee* is a quarter litre; *₹20 ka dhaniya* adds a ₹20 line; *ek kilo aloo 30 rupaye* sets the price as it adds the item.
 - **The rest of the counter by voice.** Supplier shortfalls (12 promised, 10 received), returns and exchanges, stock-in, expiry and dead stock, restock lists, change at the counter (*500 diye, bill 340*), *aaya kya?* UPI claim checks, a morning briefing and CSV export for the accountant.
@@ -130,8 +131,8 @@ Evidence is reported with the environment and scope so parser coverage is not co
 
 | Evidence | Result |
 |---|---|
-| Full test gate | Backend **938 passed**, 2 skipped, 1 expected failure; frontend **55 passed**. CI runs the same gate, plus the no-key Docker start, on every push. |
-| Phrase evaluations | **188/188 core, 53/53 feature and 640/640 regional + mixed** (all 100%). The regional set covers 10 regional packs plus mixed-language sentences. |
+| Full test gate | Backend **981 passed**, 2 skipped; frontend **56 passed**. CI runs the same gate, plus the no-key Docker start, on every push. |
+| Phrase evaluations | **206/206 core, 53/53 feature, 306/306 Devanagari and 640/640 regional + mixed** (all 100%). The Devanagari set is written the way Chrome and Edge Hindi speech recognition returns it, including real misheard words. |
 | Independent acceptance | **23/23** checks: the 14 issues from an outside review, real-recognizer transcripts and the money safeguards. |
 | Real-use owner sentences | **44/44** everyday sentences (units, amount lines, payments, returns, supplier, summaries, English) behave as an owner expects. |
 | Page sync | **92/92** cross-page checks: Home, Galla, Khata, UPI and the spoken summary show the same numbers. |

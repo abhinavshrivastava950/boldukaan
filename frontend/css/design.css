@@ -1664,3 +1664,48 @@ body:has(#voice-bar:not([data-placement="hero"])) #view-root {
     margin: 0;
   }
 }
+
+/* Desktop reply: dim the page behind the sheet, keep one copy of the reply
+   text, no focus box on the sheet heading, and centre the docked capsule on
+   the content column (the navigation rail is 192px wide). */
+@media (min-width: 1024px) {
+  #reply-sheet::backdrop {
+    background: rgb(17 19 21 / 24%);
+  }
+
+  body:has(#reply-sheet:popover-open) #voice-bar .voice-bar-text {
+    visibility: hidden !important;
+  }
+
+  #reply-sheet [tabindex="-1"]:focus,
+  #reply-sheet [tabindex="-1"]:focus-visible {
+    outline: none !important;
+    box-shadow: none !important;
+  }
+
+  #voice-bar.voice-bar:not([data-placement="hero"]) {
+    left: calc(50% + 96px);
+  }
+}
+
+/* Where anchor positioning exists, open the reply right under the hero capsule. */
+@supports (anchor-name: --voice-capsule) {
+  @media (min-width: 1024px) {
+    #voice-bar.voice-bar {
+      anchor-name: --voice-capsule;
+    }
+
+    body:has(#voice-bar[data-placement="hero"]) #reply-sheet:popover-open {
+      position: fixed;
+      position-anchor: --voice-capsule;
+      inset: auto;
+      top: anchor(bottom);
+      left: anchor(center);
+      translate: -50% 12px;
+      margin: 0;
+      width: min(680px, calc(100vw - 48px));
+      max-height: calc(100dvh - 340px);
+      overflow: auto;
+    }
+  }
+}
