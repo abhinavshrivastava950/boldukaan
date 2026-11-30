@@ -145,17 +145,17 @@ Evidence is reported with the environment and scope so parser coverage is not co
 
 | Evidence | Result |
 |---|---|
-| Full test gate | Backend **938 passed**, 2 skipped, 1 expected failure; frontend **55 passed**. CI runs the same gate, plus the no-key Docker start, on every push to `main`. |
-| Phrase evaluations | **188/188 core, 53/53 feature and 640/640 regional + mixed** (all 100%). The regional set covers 10 regional packs plus mixed-language sentences. |
+| Full test gate | Backend **921 passed**, 2 skipped, 1 known expected gap. CI runs the test gate and a no-key Docker start on pushes to `main` and pull requests. |
+| Phrase evaluations | **185/185 core, 51/51 feature and 640/640 regional + mixed** (all 100%). The regional set covers 10 regional packs plus mixed-language sentences. |
 | Independent acceptance | **23/23** checks: the 14 issues from an outside review, real-recognizer transcripts and the money safeguards. |
-| Owner-style parser sweep | **44/44** scripted text cases (units, amounts, payments, returns, suppliers, summaries, English) met their expected outcome; this was not an audio test. |
+| Real-use owner sentences | **41/44** everyday text commands currently meet the expected outcome; this is a parser check, not an audio test. Final count is pending. |
 | Page sync | **92/92** cross-page checks: Home, Galla, Khata, UPI and the spoken summary show the same numbers. |
-| Real voice in Chrome | Maintainer-run zero-click flow: Khata → ₹200 review → “haan” → save → Undo; spoken replies used Google Hindi (`hi-IN`). This is one recorded run, not a reliability rate. |
+| Real voice in Chrome | One fresh-profile, zero-click run in native Chrome: “Hey BolDukaan, khata kholo” → Khata → ₹200 udhaar review → “haan” → saved → Undo shown. Replies used Google Hindi (`hi-IN`). This is one run, not a reliability rate. |
 | Real voice in Edge | Edge listened, but did not route the WAV command. It did not complete the same flow. |
 | Prerecorded recognizer replay | On an earlier build, **25/25 wake phrases** were detected and both negative sentences were ignored. Full intent-plus-amount outcomes were **28/37**; this replay is not a live-shop accuracy estimate. |
-| Owner-day simulation | Three scripted owner days (UP/Bihar Hinglish, Surat Gujarati-Marwari, Bengaluru Kannada-English): **183/183 turns**, and every cash, khata, stock and UPI checkpoint matches. This is a simulation, not a pilot. |
+| Owner-day simulation | **162/183 scheduled turns (88.5%)** across three scripted owner days: UP/Bihar 56/61, Surat 53/61 and Bengaluru 53/61. Two turns were withheld in UP/Bihar and four each in Surat and Bengaluru; each persona passed 2/4 final checks. This is a simulation, not a pilot. |
 
-Parser phrase sets are regression examples, not recognition accuracy in a noisy shop. The recognizer replay uses recorded audio and the owner-day run is scripted simulation; neither is a shopkeeper pilot. The Chrome and Edge results are single-browser runs, not comparative accuracy measurements.
+Parser phrase sets are regression examples, not recognition accuracy in a noisy shop. The recognizer replay uses recorded audio and the owner-day run is scripted simulation; neither is a shopkeeper pilot. The Chrome and Edge results are single-browser runs, not comparative accuracy measurements. The 41/44 real-use sentence count is provisional pending a final rerun.
 
 ## 30-second quickstart
 
