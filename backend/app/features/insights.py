@@ -131,7 +131,9 @@ def day_summary(db, shop_id, at):
     for payment in sale_payments(db, shop_id, start, at):
         sales[payment["mode"]] += payment["amount_paise"]
 
-    lines = db.q("""SELECT p.id, p.name, p.name_hi, p.unit, p.cost_paise, i.qty, i.line_paise
+    lines = db.q("""SELECT p.id, p.name, p.name_hi, p.unit,
+        CASE WHEN i.quantity_known THEN p.cost_paise END AS cost_paise,
+        CASE WHEN i.quantity_known THEN i.qty ELSE 0 END AS qty, i.line_paise
         FROM bills b JOIN bill_items i ON i.bill_id = b.id AND i.shop_id = b.shop_id
         JOIN products p ON p.id = i.product_id AND p.shop_id = b.shop_id
         WHERE b.shop_id = ? AND b.created_at BETWEEN ? AND ?

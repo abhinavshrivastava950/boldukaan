@@ -113,6 +113,9 @@ Sita ka khata dikhao	balance_query		Sita Devi
 ₹50 का तेल	add_items	0.303 litre Sarson Tel
 Rs.50 ka tel	add_items	0.303 litre Sarson Tel
 pachaas ka tel	add_items	0.303 litre Sarson Tel
+20 rupaye ka dhaniya	add_items	20 ? Dhaniya		20
+50 ka paneer	add_items	50 ? Paneer		50
+ek kilo aloo 30 rupaye	set_price	1 ? Aloo		30
 do sau ka tel	add_items	1.2121 litre Sarson Tel
 सौ रुपये की चीनी	add_items	2.2727 kg Cheeni
 fifty rupees of oil	add_items	0.303 litre Sarson Tel

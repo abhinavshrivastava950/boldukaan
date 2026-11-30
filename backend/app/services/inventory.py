@@ -42,7 +42,8 @@ def low_stock(ctx: Ctx) -> list[dict]:
 
 def add_product(ctx: Ctx, *, name: str, name_hi: str, unit: str, price_paise: int,
                 aliases: list[str] | None = None, cost_paise: int | None = None, reorder_level: float = 0,
-                pack_size: float | None = None, pack_unit: str | None = None, opening_stock: float = 0) -> int:
+                pack_size: float | None = None, pack_unit: str | None = None, opening_stock: float = 0,
+                unpriced: bool = False) -> int:
     name, name_hi = name.strip(), name_hi.strip()
     if not name or not name_hi or len(name) > 100 or len(name_hi) > 100 or unit not in UNITS:
         raise InvalidRecord("product needs a name, display name and valid unit")
@@ -67,9 +68,9 @@ def add_product(ctx: Ctx, *, name: str, name_hi: str, unit: str, price_paise: in
         raise InvalidRecord("a product with that name already exists")
     return ctx.db.run(
         "INSERT INTO products (shop_id, name, name_hi, aliases, unit, price_paise, cost_paise, stock,"
-        " reorder_level, pack_size, pack_unit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " reorder_level, pack_size, pack_unit, unpriced) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (ctx.shop_id, name, name_hi, json.dumps(aliases, ensure_ascii=False), unit, price_paise,
-         cost_paise, opening_stock, reorder_level, pack_size, pack_unit),
+         cost_paise, opening_stock, reorder_level, pack_size, pack_unit, unpriced),
     )
 
 

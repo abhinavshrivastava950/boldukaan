@@ -198,15 +198,23 @@ class Shop:
     def bill_lines(self, bill: dict | None = None) -> list[dict]:
         out = []
         for line in (bill if bill is not None else self._bill())["lines"]:
-            product = self.product(line["product_id"])
+            product, qty = self._priced_bill_line(line)
             price = product["price_paise"]
-            total = line_amount(line["qty"], price)
+            total = sales.charge_for(product, qty)
+            known = product.get("quantity_known", True)
             out.append({"id": line["id"], "product_id": product["id"], "name": product["name"],
-                        "name_hi": product["name_hi"], "qty": line["qty"], "unit": product["unit"],
-                        "qty_label": qty_label(line["qty"], product["unit"]),
+                        "name_hi": product["name_hi"], "qty": qty, "unit": product["unit"],
+                        "qty_label": qty_label(qty, product["unit"]) if known else money(total),
+                        **({"quantity_known": False} if not known else {}),
                         "unit_price_paise": price, "line_paise": total,
                         "unit_price": price / 100, "line_total": total / 100})
         return out
+
+    def _priced_bill_line(self, line: dict) -> tuple[dict, float]:
+        product = self.product(line["product_id"])
+        if "amount_paise" in line:
+            product = dict(product, bill_line_paise=line["amount_paise"], quantity_known=line["quantity_known"])
+        return product, line["qty"]
 
     def today(self) -> dict:
         totals = analytics.today(self.ctx)
@@ -890,7 +898,7 @@ class Shop:
                 return Reply(pending["prompt"], f"{draft['name_hi']} का दाम रुपये में बोलिए।",
                              "ask", status="asked")
             price, unit, factor = quote
-            item = ItemReq(None, draft["name"], draft["name_hi"],
+            item = ItemReq(draft.get("product_id"), draft["name"], draft["name_hi"],
                            unit=unit or draft.get("price_unit") or draft.get("unit"), factor=factor,
                            catalog=draft.get("catalog"))
             return self._confirm_price(item, price, draft=draft)
@@ -1383,13 +1391,26 @@ class Shop:
         bill = self._bill()
         added, undo_lines = [], []
         for item in items:
-            if item.product_id is None:
+            amount = _positive_paise(item.value) if item.unit == "rs" else item.line_paise
+            if item.unit == "rs" and amount is None:
                 continue
-            prod = self.product(item.product_id)
+            if item.product_id is None:
+                if amount is None or not 0 < len(item.name) <= 100 or len(item.name_raw) > 100:
+                    continue
+                prod = self._amount_product(item)
+            else:
+                prod = self.product(item.product_id)
             q = self._qty_for(item, prod)
+            quantity_known = (item.unit != "rs" or q > 0 and prod["price_paise"] > 0
+                              and (prod["unit"] in MEASURE_UNITS or line_amount(q, prod["price_paise"]) == amount))
+            if not quantity_known:
+                q = 1.0  # One amount-priced line, with no physical quantity inferred.
             if not 0 < q <= MAX_QTY or self._needs_pack_quantity(item, prod, q):
                 continue
-            line = next((l for l in bill["lines"] if l["product_id"] == prod["id"]), None)
+            if amount is None and prod.get("unpriced") and not prod["price_paise"]:
+                continue
+            line = next((l for l in bill["lines"] if l["product_id"] == prod["id"] and "amount_paise" not in l),
+                        None) if amount is None else None
             if line:
                 if line["qty"] + q > MAX_QTY:
                     continue
@@ -1398,10 +1419,25 @@ class Shop:
                 line = {"id": bill["next_id"], "product_id": prod["id"], "qty": q}
                 bill["next_id"] += 1
                 bill["lines"].append(line)
+            if amount is not None:
+                line.update(amount_paise=amount, quantity_known=quantity_known)
+                prod = dict(prod, bill_line_paise=amount, quantity_known=quantity_known)
             added.append((prod, q))
-            undo_lines.append({"product_id": prod["id"], "qty": q})
+            undo_lines.append({"product_id": prod["id"], "qty": q, "id": line["id"]})
         self._save_bill(bill)
         return added, undo_lines
+
+    def _amount_product(self, item: ItemReq) -> dict:
+        catalog = item.catalog or {}
+        name = item.name.casefold()
+        if match := next((row for row in self.products() if row["name"].casefold() == name), None):
+            return match
+        unit = catalog.get("unit")
+        pid = inventory.add_product(self.ctx, name=item.name, name_hi=item.name_raw or item.name,
+                                    unit=unit if unit in inventory.UNITS else "piece", price_paise=0,
+                                    aliases=catalog.get("aliases", [])[:30], pack_size=catalog.get("pack_size"),
+                                    pack_unit=catalog.get("pack_unit"), unpriced=True)
+        return self.product(pid)
 
     def _bill_total(self) -> int:
         return sum(line["line_paise"] for line in self.bill_lines())
@@ -1416,6 +1452,11 @@ class Shop:
             if item.product_id is not None:
                 product = self.product(item.product_id)
                 qty = self._qty_for(item, product)
+                if item.unit == "rs" and (not product["price_paise"] or (
+                    product["unit"] not in MEASURE_UNITS
+                    and line_amount(qty, product["price_paise"]) != _positive_paise(item.value)
+                )):
+                    continue
                 if self._needs_pack_quantity(item, product, qty):
                     return self._ask_pack_quantity(item, product, qty, action, index)
                 if qty > 0:
@@ -1425,7 +1466,11 @@ class Shop:
 
     def _check_lines(self, quantities: dict[int, float], action: dict) -> Reply | None:
         warnings = []
-        on_bill = {line["product_id"]: line["qty"] for line in self._bill()["lines"]}
+        on_bill: dict[int, float] = {}
+        for line in self._bill()["lines"]:
+            if line.get("quantity_known", True):
+                pid = line["product_id"]
+                on_bill[pid] = on_bill.get(pid, 0) + line["qty"]
         for pid, qty in quantities.items():
             product = self.product(pid)
             line_qty = round(qty + (0 if action["type"] == "edit_checked" else on_bill.get(pid, 0)), 4)
@@ -1448,13 +1493,18 @@ class Shop:
 
     def _add_to_bill(self, items: list[ItemReq]) -> Reply:
         added, undo_lines = self._add_lines(items)
-        unknown = next((item for item in items if item.product_id is None), None)
+        unknown = next((item for item in items if self._needs_unit_price(item)), None)
         merged: dict[int, tuple[dict, float]] = {}
+        amount_labels = []
         for pr, q in added:  # "ek Maggi ... aur ek Maggi" is said once in the reply
+            if "bill_line_paise" in pr:
+                amount = pr["bill_line_paise"]
+                amount_labels.append((f"{money(amount)} ka {pr['name']}", f"{money_say(amount)} का {pr['name_hi']}"))
+                continue
             prev = merged.get(pr["id"])
             merged[pr["id"]] = (pr, round((prev[1] if prev else 0) + q, 4))
         measured = {item.product_id for item in items if item.unit in MEASURE_UNITS}
-        labels = [_item_quantity_labels(pr, q, measured=pr["id"] in measured) for pr, q in merged.values()]
+        labels = [_item_quantity_labels(pr, q, measured=pr["id"] in measured) for pr, q in merged.values()] + amount_labels
         parts_en = [text for text, _ in labels]
         parts_hi = [say for _, say in labels]
         if added:
@@ -1473,7 +1523,12 @@ class Shop:
             unit_en, unit_hi = _price_unit_labels(price_unit)
             display = f"{unknown.name} ({spoken})" if has_devanagari(spoken) else unknown.name
             prompt = f"{display}, {unit_en} ka daam kya hai?"
+            if unknown.product_id is not None:
+                price_unit = self.product(unknown.product_id)["unit"]
+                unit_en, unit_hi = _price_unit_labels(price_unit)
+                prompt = f"{display}, {unit_en} ka daam kya hai?"
             self._set_pending({"kind": "price", "item": {"name": unknown.name, "name_hi": spoken,
+                                                          "product_id": unknown.product_id,
                                                           "value": unknown.value, "unit": unknown.unit,
                                                           "factor": unknown.factor, "price_unit": price_unit,
                                                           "catalog": unknown.catalog},
@@ -1485,8 +1540,39 @@ class Shop:
             return Reply("Kitna saamaan jodun?", "कितना सामान जोड़ूँ?", "ask", status="asked")
         return Reply(text, say, highlight={"type": "bill"})
 
+    def _needs_unit_price(self, item: ItemReq) -> bool:
+        if item.unit == "rs":
+            return False
+        if item.product_id is None:
+            return True
+        product = self.product(item.product_id)
+        return bool(product.get("unpriced") and not product["price_paise"])
+
     def _do_set_price(self, p: Parse) -> Reply:
-        return self._confirm_price(p.items[0], p.amount)
+        item = p.items[0]
+        if quote := p.extra.get("inline_price"):
+            return self._confirm_inline_price(item, p.amount, quote)
+        return self._confirm_price(item, p.amount)
+
+    def _confirm_inline_price(self, item: ItemReq, rupees: float, quote: dict) -> Reply:
+        product = self.product(item.product_id) if item.product_id is not None else None
+        catalog = item.catalog or {}
+        unit = product["unit"] if product else catalog.get("unit", item.unit)
+        if unit not in inventory.UNITS:
+            unit = item.unit
+        basis = {"pack_size": None, "pack_unit": None, **(product or catalog), "unit": unit}
+        qty = self._qty_for(item, basis)
+        if not 0 < qty <= MAX_QTY or self._needs_pack_quantity(item, basis, qty):
+            return Reply("Pehle sahi matra boliye.", "पहले सही मात्रा बोलिए।", "ask", status="asked")
+        price_unit = quote["unit"]
+        if price_unit and not (price_unit == unit or price_unit in MEASURE_UNITS and unit in MEASURE_UNITS):
+            expected, expected_hi = _price_unit_labels(unit)
+            return Reply(f"Daam ek {expected} ka boliye.", f"दाम एक {expected_hi} का बोलिए।", "ask", status="asked")
+        amount = _positive_paise(rupees) if price_unit is None else None
+        price = rupees / (quote["factor"] if price_unit else qty)
+        draft = {"name": item.name, "name_hi": item.name_raw, "value": item.value, "unit": item.unit,
+                 "factor": item.factor, "price_unit": unit, "catalog": item.catalog, "line_paise": amount}
+        return self._confirm_price(replace(item, unit=unit, factor=1), price, draft=draft)
 
     def _confirm_price(self, item: ItemReq, rupees: float | None, *, draft: dict | None = None) -> Reply:
         product = self.product(item.product_id) if item.product_id is not None else None
@@ -1532,7 +1618,7 @@ class Shop:
                 return self.confirm(action, text, say)
             if not 0 < qty <= MAX_QTY:
                 return Reply("Bill mein kitna saamaan jodun?", "बिल में कितना सामान जोड़ूँ?", "ask", status="asked")
-            total = line_amount(qty, price)
+            total = draft.get("line_paise") or line_amount(qty, price)
             text = f"{item.name} {money(price)} ek {unit_en}, {qty_label(qty, unit)} = {money(total)} bill mein jodun?"
             say = (f"{action['name_hi']} {money_say(price)} एक {unit_hi}। {qty_say(qty, unit)}, "
                    f"{money_say(total)} बिल में जोड़ूँ?")
@@ -1566,7 +1652,7 @@ class Shop:
         say = f"{action['name_hi']} का दाम {money_say(price)} एक {unit_hi} रख दिया।"
         if draft:
             req = ItemReq(pid, draft["name"], draft["name_hi"], draft.get("value"),
-                          draft.get("unit"), draft.get("factor") or 1.0)
+                          draft.get("unit"), draft.get("factor") or 1.0, line_paise=draft.get("line_paise"))
             warning = self._check_items([req], {"type": "add_checked", "items": [asdict(req)]})
             if warning is not None:
                 self.push_undo(undo)
@@ -1678,8 +1764,12 @@ class Shop:
     def _do_edit_line(self, p: Parse) -> Reply:
         item = p.items[0]
         product = self.product(item.product_id)
-        line = next((line for line in self._bill()["lines"] if line["product_id"] == item.product_id), None)
+        candidates = [line for line in self._bill()["lines"] if line["product_id"] == item.product_id]
+        line = next((line for line in candidates if "amount_paise" not in line), None)
         if line is None:
+            if candidates:
+                return Reply("Yeh rakam ki entry hai. Ise hata kar nayi rakam boliye.",
+                             "यह रकम की एंट्री है। इसे हटाकर नई रकम बोलिए।", "warn", status="failed")
             return Reply(f"{product['name']} bill mein nahi hai.", f"{product['name_hi']} बिल में नहीं है।",
                          "warn", status="failed")
         old_item = p.extra["old_item"]
@@ -1702,7 +1792,7 @@ class Shop:
 
     def _set_line_qty(self, pid: int, qty: float, *, measured: bool = False) -> Reply:
         bill = self._bill()
-        line = next((line for line in bill["lines"] if line["product_id"] == pid), None)
+        line = next((line for line in bill["lines"] if line["product_id"] == pid and "amount_paise" not in line), None)
         if line is None:
             return self._changed_bill_reply()
         self.push_undo({"type": "replace", "open_bill_id": bill["id"], "lines": [dict(line)]})
@@ -1736,7 +1826,7 @@ class Shop:
         return warning or self._start_udhaar_checkout(p, spoken_amount_paise)
 
     def _start_udhaar_checkout(self, p: Parse, spoken_amount_paise: int | None) -> Reply:
-        if any(item.product_id is None for item in p.items):
+        if any(self._needs_unit_price(item) for item in p.items):
             return self._add_to_bill(p.items)
         added = []
         if p.items:
@@ -1778,7 +1868,7 @@ class Shop:
             if bid not in session["bills"]:
                 raise MissingRecord("open bill not found")
             bill = session["bills"][bid]
-            lines = [(self.product(line["product_id"]), line["qty"]) for line in bill["lines"]]
+            lines = [self._priced_bill_line(line) for line in bill["lines"]]
             return self._close_open_bill(session, bill, lines, bill["customer_id"], payments)
 
     def close_confirmed_paid_bill(self, mode: str, bill_id: str, total_paise: int,
@@ -1893,7 +1983,7 @@ class Shop:
         bill = session["bills"][session["active"]]
         if not bill["lines"]:
             return self._empty_bill_reply()
-        lines = [(self.product(line["product_id"]), line["qty"]) for line in bill["lines"]]
+        lines = [self._priced_bill_line(line) for line in bill["lines"]]
         payments = _checkout_payments(action)
         total = sales.total_for(lines)
         if bill["id"] != action.get("open_bill_id", bill["id"]) or total != sum(part["amount_paise"] for part in payments):
@@ -2099,8 +2189,10 @@ class Shop:
             if kind == "add":
                 _subtract_lines(bill, entry["lines"])
             else:
-                saved_products = {line["product_id"] for line in entry["lines"]}
-                bill["lines"] = [line for line in bill["lines"] if line["product_id"] not in saved_products]
+                legacy_products = {line["product_id"] for line in entry["lines"] if "id" not in line}
+                saved_ids = {line["id"] for line in entry["lines"] if "id" in line}
+                bill["lines"] = [line for line in bill["lines"]
+                                 if line["id"] not in saved_ids and line["product_id"] not in legacy_products]
                 for saved in entry["lines"]:
                     line = dict(saved)
                     if "id" not in line:
@@ -2235,9 +2327,11 @@ def bill_closed_card(bill_id: int, payments: list[dict]) -> dict:
 
 
 def _subtract_lines(bill: dict, changes: list[dict]) -> None:
-    lines = {line["product_id"]: line for line in bill["lines"]}
+    by_id = {line["id"]: line for line in bill["lines"]}
+    measured = {line["product_id"]: line for line in bill["lines"] if "amount_paise" not in line}
     for change in changes:
-        if line := lines.get(change["product_id"]):
+        line = by_id.get(change["id"]) if "id" in change else measured.get(change["product_id"])
+        if line:
             line["qty"] = round(line["qty"] - change["qty"], 4)
     bill["lines"] = [line for line in bill["lines"] if line["qty"] > 0]
 

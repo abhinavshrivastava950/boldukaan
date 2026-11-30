@@ -75,7 +75,8 @@ export function renderBill(bill, shop, highlight, firstPaint, asking) {
         { class: 'bill-name' },
         h('span', { class: 'bill-name-en' }, item.name),
         item.name_hi && item.name_hi !== item.name ? h('span', { class: 'bill-name-hi', lang: 'hi' }, item.name_hi) : null,
-        h('span', { class: 'bill-rate num' }, `${formatMoney(rupees(item.unit_price_paise, item.unit_price))} / ${item.unit}`),
+        item.quantity_known === false ? null
+          : h('span', { class: 'bill-rate num' }, `${formatMoney(rupees(item.unit_price_paise, item.unit_price))} / ${item.unit}`),
       ),
       h('span', { class: 'bill-amount num' }, formatMoney(rupees(item.line_paise, item.line_total))),
     );

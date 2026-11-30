@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS products (
     pack_size REAL,
     pack_unit TEXT,
     archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1)),
+    unpriced INTEGER NOT NULL DEFAULT 0 CHECK (unpriced IN (0, 1)),
     UNIQUE (shop_id, id)
 );
 CREATE TABLE IF NOT EXISTS product_price_history (
@@ -94,6 +95,7 @@ CREATE TABLE IF NOT EXISTS bill_items (
     qty REAL NOT NULL CHECK (qty > 0),
     unit_price_paise INTEGER NOT NULL CHECK (typeof(unit_price_paise) = 'integer' AND unit_price_paise >= 0),
     line_paise INTEGER NOT NULL CHECK (typeof(line_paise) = 'integer' AND line_paise >= 0),
+    quantity_known INTEGER NOT NULL DEFAULT 1 CHECK (quantity_known IN (0, 1)),
     FOREIGN KEY (shop_id, bill_id) REFERENCES bills(shop_id, id),
     FOREIGN KEY (shop_id, product_id) REFERENCES products(shop_id, id)
 );
@@ -260,6 +262,11 @@ class Database:
                 self.run("ALTER TABLE products ADD COLUMN archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1))")
             if not any(column["name"] == "ref" for column in self.q("PRAGMA table_info(ledger)")):
                 self.run("ALTER TABLE ledger ADD COLUMN ref TEXT")
+            if not any(column["name"] == "unpriced" for column in self.q("PRAGMA table_info(products)")):
+                self.run("ALTER TABLE products ADD COLUMN unpriced INTEGER NOT NULL DEFAULT 0 CHECK (unpriced IN (0, 1))")
+            if not any(column["name"] == "quantity_known" for column in self.q("PRAGMA table_info(bill_items)")):
+                self.run("ALTER TABLE bill_items ADD COLUMN quantity_known INTEGER NOT NULL DEFAULT 1"
+                         " CHECK (quantity_known IN (0, 1))")
             for schema in feature_schemas:
                 self._apply_schema(schema)
             self.run("INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?)", (SCHEMA_VERSION,))

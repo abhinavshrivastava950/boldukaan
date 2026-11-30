@@ -254,7 +254,8 @@ def test_daily_summary_and_void_bill_trace(db):
     db.run("INSERT INTO bills VALUES (2,2,2,'closed',50000,NULL,?,NULL)", (iso(EARLIER),))
     db.run("""INSERT INTO bill_payments (shop_id,bill_id,mode,amount_paise)
         VALUES (1,1,'cash',20000),(1,1,'upi',15000),(1,1,'udhaar',15000),(2,2,'cash',50000)""")
-    db.run("INSERT INTO bill_items VALUES (1,1,1,1,2,25000,50000)")
+    db.run("INSERT INTO bill_items (id, shop_id, bill_id, product_id, qty, unit_price_paise, line_paise)"
+           " VALUES (1,1,1,1,2,25000,50000)")
     db.run("INSERT INTO ledger (id,shop_id,customer_id,type,amount_paise,delta_paise,pay_mode,bill_id,created_at)"
            " VALUES (1,1,1,'credit',15000,15000,'udhaar',1,?)", (iso(EARLIER),))
     db.run("INSERT INTO ledger (id,shop_id,customer_id,type,amount_paise,delta_paise,pay_mode,created_at)"
