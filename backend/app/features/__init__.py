@@ -107,6 +107,7 @@ def get(name: str) -> Feature | None:
 # backend/app/features/<name>.py and exposes FEATURE = <its Feature instance>.
 BUILTIN: tuple[str, ...] = (
     "supplier",
+    "supplier_rates",
     "upi",
     "online",
     "score",

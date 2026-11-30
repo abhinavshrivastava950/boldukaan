@@ -300,8 +300,8 @@ def whatsapp_draft(message, phone=None):
     return f"https://wa.me/{digits}?{urlencode({'text': message})}"
 
 
-def reorder_groups(db, shop_id, at, resolve_supplier=None):
-    """Group low-stock items by last active named purchase, or the default supplier."""
+def reorder_groups(db, shop_id, at, resolve_supplier=None, supplier_rates=None):
+    """Group low-stock items by cheapest known supplier, falling back to purchase history."""
     rows = db.q(
         "SELECT p.id, p.name, p.name_hi, p.unit, p.stock, p.reorder_level,"
         " COALESCE(SUM(CASE WHEN b.id IS NOT NULL THEN i.qty END), 0) AS sold,"
@@ -321,6 +321,11 @@ def reorder_groups(db, shop_id, at, resolve_supplier=None):
     for row in rows:
         item = dict(row)
         heard = item.pop("supplier")
+        rates = supplier_rates(item["id"]) if supplier_rates else []
+        if rates:
+            cheapest = rates[0]
+            heard = cheapest["supplier"]
+            item["supplier_rate_paise"] = cheapest["rate_paise"]
         supplier = resolve_supplier(heard) if heard and resolve_supplier else None
         name = supplier["name"] if supplier else "Default supplier"
         group = groups.setdefault(name, {"supplier": name, "items": []})
@@ -944,11 +949,12 @@ class StockFeature(Feature):
         if get("supplier") is None:
             return reorder_groups(ctx.db, ctx.shop_id, ctx.now())
         from .supplier import find_supplier
+        from .supplier_rates import ranked_rates
 
         def resolve(name):
             matches = find_supplier(ctx, name)
             return matches[0] if len(matches) == 1 else {"name": name}
-        return reorder_groups(ctx.db, ctx.shop_id, ctx.now(), resolve)
+        return reorder_groups(ctx.db, ctx.shop_id, ctx.now(), resolve, lambda pid: ranked_rates(ctx, pid))
 
     def reorder_reply(self, ctx):
         from ..engine import Reply

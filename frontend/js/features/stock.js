@@ -7,7 +7,7 @@ const quantity = (qty, unit) => `${qty.toLocaleString('en-IN', { maximumFraction
 
 function card(title, ...body) {
   return h('section', { class: 'card inventory-card' },
-    h('header', { class: 'card-head' }, h('h2', { class: 'card-title' }, title)), body);
+    h('header', { class: 'card-head' }, h('h2', { class: 'card-title' }, title)), ...body);
 }
 
 function table(headers, rows) {
@@ -31,9 +31,10 @@ function reorder(groups, hasProducts = true) {
   if (!groups.length) return h('p', { class: 'empty' }, 'Abhi mangwane ki zarurat nahi hai.');
   return groups.map(group => h('section', { class: 'inventory-group' },
     h('header', { class: 'inventory-group-head' }, h('h3', {}, group.supplier), orderLink(group.draft, group.supplier)),
-    table(['Saamaan', 'Bacha', 'Limit', 'Mangwana'], group.items.map(item => [
+    table(['Saamaan', 'Bacha', 'Limit', 'Mangwana', 'Khareed rate'], group.items.map(item => [
       item.name, quantity(item.stock, item.unit), quantity(item.reorder_level, item.unit),
       quantity(item.suggested_qty, item.unit),
+      item.supplier_rate_paise == null ? '—' : `${amount(item.supplier_rate_paise)}/${item.unit}`,
     ]))));
 }
 
@@ -104,6 +105,11 @@ registerCard('stock.confirm', data => card(descriptions[data.op],
   data.amount_paise == null ? null : h('p', {}, 'Bill ', h('strong', { class: 'num' }, amount(data.amount_paise)))));
 
 registerCard('stock.reorder', data => card('Mangwane ki list', reorder(data.groups)));
+registerCard('supplier_rates.compare', data => card(`${data.item} ke supplier rate`,
+  data.rows.length ? table(['Supplier', 'Khareed rate', 'Aakhri khareed'], data.rows.map(row => [
+    row.supplier, `${amount(row.rate_paise)}/${data.unit}`,
+    row.last_purchase_date ? h('time', { datetime: row.last_purchase_date }, row.last_purchase_date) : 'Darj nahi',
+  ])) : h('p', { class: 'empty' }, 'Abhi koi supplier rate darj nahi hai.')));
 registerCard('stock.expiry_confirm', data => card('Expiry likhna',
   h('p', { class: 'inventory-highlight' }, data.name, ' · ',
     h('time', { datetime: data.expires_on }, data.expires_on))));
