@@ -80,7 +80,7 @@ function daysChip(days) {
   return h('span', { class: 'days', dataset: { age }, title }, label);
 }
 
-async function openCustomer(id, ctx) {
+export async function openCustomer(id, ctx) {
   if (ctx.state()?.shop?.locked) return;
   drawerCustomerId = id;
   const known = ctx.state()?.khata?.customers?.find((customer) => customer.id === id);

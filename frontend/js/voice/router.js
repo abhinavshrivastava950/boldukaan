@@ -2,7 +2,7 @@ const controlsSelector = 'button, a[href], summary, input:is([type="button"], [t
 const replySelector = '#reply-sheet';
 const reviewSelector = '#reply-card, [data-voice-review]';
 const press = /^(?:press|click|tap|select|दबाओ|दबाइए)\s+/iu;
-const navigation = /(?:\b(?:khata|stock|galla|supplier|suppliers|upi|counter|home|settings|requests|bills|activity|dukaan online)\b.*\b(?:kholo|dikhao|open|show)\s*$|^(?:open|show)\s+|(?:दिखाओ|खोलो|दिखाइए|खोलिए)$)/iu;
+const navigation = /(?:\b(?:khata|stock|galla|supplier|suppliers|upi|counter|home|settings|requests|bills|activity|dukaan online)\b.*\b(?:kholo|dikhao|open|show)\s*$|^(?:open|show)\s+|(?:दिखाओ|खोलो|दिखाइए|खोलिए|दिखाएं|दिखाएँ)$)/iu;
 const reminder = /^(?:reminder bhejo|send reminder|रिमाइंडर भेजो|रिमाइंडर भेजिए)$/iu;
 const closeWords = /^(?:band karo|band kijiye|close|dismiss|बंद करो|बंद करें)$/iu;
 const backWords = /^(?:wapas|vapas|back|go back|वापस)$/iu;
@@ -16,6 +16,46 @@ const reviewIntents = new Set(['credit_amount', 'record_payment']);
 
 export function speechLabel(text = '') {
   return text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim();
+}
+
+const devanagari = /\p{Script=Devanagari}/u;
+const romanConsonants = 'k kh g gh n ch chh j jh n t th d dh n t th d dh n p ph b bh m y r l v sh sh s h l'.split(' ');
+const consonants = Object.fromEntries(Array.from('कखगघङचछजझञटठडढणतथदधनपफबभमयरलवशषसहळ',
+  (letter, index) => [letter, romanConsonants[index]]));
+const vowels = { अ:'a', आ:'aa', इ:'i', ई:'ee', उ:'u', ऊ:'oo', ऋ:'ri', ए:'e', ऐ:'ai', ओ:'o', औ:'au', ऑ:'o' };
+const vowelMarks = { 'ा':'aa', 'ि':'i', 'ी':'ee', 'ु':'u', 'ू':'oo', 'ृ':'ri', 'े':'e', 'ै':'ai', 'ो':'o', 'ौ':'au', 'ॉ':'o', '्':'' };
+const nasalMarks = { 'ं':'n', 'ँ':'n', 'ः':'h' };
+const nukta = { क:'q', ज:'z', फ:'f', ड:'r', ढ:'rh' };
+
+function romanLabel(text) {
+  const words = text.normalize('NFD').replace(/[\u200c\u200d]/gu, '').replace(/\p{Script=Devanagari}+/gu, (word) => {
+    const units = [];
+    for (let i = 0; i < word.length; i++) {
+      const char = word[i];
+      if (consonants[char]) {
+        let base = consonants[char];
+        if (word[i + 1] === '़') {
+          base = nukta[char] ?? base;
+          i++;
+        }
+        const vowel = vowelMarks[word[i + 1]];
+        if (vowel !== undefined) i++;
+        units.push({ base, vowel: vowel ?? 'a', inherent: vowel === undefined });
+      } else if (nasalMarks[char] && units.length) {
+        units.at(-1).vowel += nasalMarks[char];
+      } else {
+        const digit = '०१२३४५६७८९'.indexOf(char);
+        units.push({ base: vowels[char] ?? (digit < 0 ? char : String(digit)), vowel: '' });
+      }
+    }
+    // Spoken Hindi drops the final inherent vowel and often drops a medial one.
+    if (units.length > 1 && units.at(-1).inherent && units.at(-1).vowel === 'a') units.at(-1).vowel = '';
+    for (let i = units.length - 2; i > 0; i--) {
+      if (units[i].inherent && units[i].vowel === 'a' && units[i - 1].vowel && units[i + 1].vowel) units[i].vowel = '';
+    }
+    return units.map(({base, vowel}) => base + vowel).join('');
+  });
+  return speechLabel(words).replace(/aa|ee|oo/gu, (vowel) => ({ aa:'a', ee:'i', oo:'u' })[vowel]);
 }
 
 export function splitChain(text, isControl = () => false) {
@@ -53,9 +93,15 @@ function activeModal(root) {
 function matchControl(root, text, pending) {
   const key = speechLabel(text.replace(press, ''));
   const modal = activeModal(root);
-  const candidates = [...(modal ?? root).querySelectorAll(controlsSelector)].filter((element) => {
-    return !element.matches(':disabled, [aria-disabled="true"]') && visible(element) && labels(element).has(key);
-  });
+  const controls = [...(modal ?? root).querySelectorAll(controlsSelector)]
+    .filter((element) => !element.matches(':disabled, [aria-disabled="true"]') && visible(element))
+    .map((element) => ({ element, names: labels(element) }));
+  const exact = controls.filter(({ names }) => names.has(key));
+  const roman = romanLabel(key);
+  const hindi = devanagari.test(key);
+  const matches = exact.length ? exact : controls.filter(({ names }) => [...names].some((label) =>
+    hindi !== devanagari.test(label) && romanLabel(label) === roman));
+  const candidates = matches.map(({ element }) => element);
   const replyActions = candidates.filter((element) => element.closest(replySelector));
   if (replyActions.length) return replyActions;
   return pending && !press.test(text) ? [] : candidates;

@@ -296,3 +296,18 @@
 नहीं	deny					hi
 गलत हो गया	undo					hi
 रुको	deny					hi
+# Exact Google hi-IN captures from Khazanchi's 5302ec3 sweep in clip order.
+1 किलो दूध और तो ब्रेड	add_items	2 packet Doodh; 2 packet Bread				hi
+# Clips 09 and 10 independently produced the same transcript.
+ढाई सौ ग्राम भी	add_items	0.25 litre Ghee				hi
+ढाई सौ ग्राम भी	add_items	0.25 litre Ghee				hi
+लक्ष्मी ने 100 यूपीआई से भेजें	record_payment					hi	voice	Lakshmi Rao se ₹100	Bill khaali
+चावल कितना बजा है	stock_query					hi	voice	Chawal:	jod diya
+स्टॉप में 5 किलो दाल डालो	stock.receive					hi	voice	5 kg Toor Dal stock mein jodun?	jod diya
+रमेश नीतू मैगी वापस किया	returns.return					hi	voice	2 packet Maggi	jod diya
+गली में 4200 है	galla.count					hi	voice	₹4,200
+दूध वाले को 260 दिए	galla.payout					hi	voice	₹260 doodh wale
+एड टू केजी शुगर	add_items	2 kg Cheeni				hi
+हाउ मच दोएस सीता तो	balance_query					hi	voice	Sita Devi ka ₹120
+शो कथा	nav.khata					hi
+आज 10 किलोग्राम राइज इन थे स्टॉक	stock.receive					hi	voice	10 kg Chawal stock mein jodun?	jod diya

@@ -4,6 +4,7 @@ import re
 from collections import Counter, defaultdict
 from unicodedata import decimal, normalize
 
+from ..asr import repair_hindi_asr
 from ..indic import romanize, script
 from ..lexicon import FUNCTION_KEYS, UNIT_KEYS, tags_for
 from ..navigation import SCREENS
@@ -291,11 +292,12 @@ def _detect(text, matches, keys, hint):
 
 def rewrite(text: str, language: str | None = None) -> str:
     """Translate counter vocabulary into the core parser's shared tokens."""
-    if navigation := rewrite_navigation(text, language):
-        return navigation
     text = normalize("NFC", text)
     # Digits are handled independently of the language and of adjacent words.
     text = "".join(str(decimal(ch, ch)) for ch in text)
+    text = repair_hindi_asr(text)
+    if navigation := rewrite_navigation(text, language):
+        return navigation
     text = _ASR_CREDIT.sub("उधार", _ASR_DRAWER.sub("galle mein", _RS_PREFIX.sub("₹", text)))
     hint = (language or "").replace("_", "-").split("-")[0].lower()
     if (hint == "mr" or _MARATHI_CONTEXT.search(text)) and re.search(r"\d|उधार|उधारी|खात|बाकी|शिल्लक", text):
