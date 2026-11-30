@@ -60,7 +60,7 @@ ITEM_NAMES = {
 }
 
 NAVIGATION = {
-    "show": "दिखावो|dikhaavo|dikhavo", "open": "खोलो|kholo",
+    "show": "दिखावो|dikhaavo|dikhavo", "open": "खोलो|kholo|खोलो सा|kholo sa",
     "counter": "पाछो जावो|paacho jaavo|पाछै जाओ|paachai jao",
     "khata": "खातो|खातै|khaato|khatai",
 }
