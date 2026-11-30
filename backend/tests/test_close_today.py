@@ -91,7 +91,8 @@ def test_no_bill_close_keeps_unassigned_upi_out_and_preserves_a_statement_correc
     assert "₹150 UPI ka hisaab baaki" in proposal["reply"]["text"]
     assert "Maalik ne nakad rakhe" in proposal["reply"]["text"]
     assert shop.balance(ramesh) == 55000
-    saved = approve(shop, proposal)["card"]["close_today"]
+    saved = approve(shop, proposal)["card"]
+    assert saved["type"] == "galla.close_saved"
     evidence = saved["evidence"]
     assert evidence["cash_paise"] == 381000
     assert evidence["estimated_paid_sales_paise"] == 416000
@@ -119,7 +120,7 @@ def test_no_bill_close_keeps_unassigned_upi_out_and_preserves_a_statement_correc
                 (shop.shop_id, "demo", statement, iso(tomorrow)))
     corrected = approve(shop, shop.handle("kal ka close milao"))["card"]
     assert corrected["business_date"] == NOW.date().isoformat()
-    assert corrected["original"] == {key: val for key, val in saved.items() if key not in {"type", "original"}}
+    assert corrected["original"] == {key: val for key, val in saved.items() if key not in {"type", "original", "estimate"}}
     assert corrected["evidence"]["estimated_paid_sales_paise"] == 419000
     assert corrected["evidence"]["unclassified_paise"] == 0
     assert corrected["evidence"]["old_udhaar_paise"] == 12000
@@ -135,7 +136,7 @@ def test_opening_draft_resumes_after_upi_and_undo_includes_cash_adjustments(shop
     assert review["card"]["rows"][0]["kind"] == "opening"
     review = shop.handle("aaj galle mein 1850 hai")
     assert "Galle ki shuru ki rakam boliye" in review["reply"]["text"]
-    assert [row["missing"] for row in review["card"]["rows"]] == [["amount_paise"], []]
+    assert [row["missing"] for row in review["card"]["row_meta"].values()] == [["amount_paise"], []]
     receipt = receive(shop, 150, "DEMO1590")
     approve(shop, shop.handle(f"UPI classify {receipt} old_udhaar"))
     resumed = shop.handle("close today")
@@ -144,7 +145,7 @@ def test_opening_draft_resumes_after_upi_and_undo_includes_cash_adjustments(shop
     assert shop.handle("maalik ne nakad rakhe 300")["card"]["rows"][-1]["kind"] == "owner_cash"
     refund = shop.handle("supplier se nakad wapas 50")
     assert refund["card"]["rows"][-1]["kind"] == "supplier_refund"
-    saved = approve(shop, refund)["card"]["close_today"]
+    saved = approve(shop, refund)["card"]
     assert saved["evidence"]["estimated_paid_sales_paise"] == 100000
     assert saved["evidence"]["questions"] == []
     assert shop.handle("galat ho gaya")["status"] == "done"
