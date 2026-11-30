@@ -7,7 +7,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from math import isfinite
 from urllib.parse import urlencode
 
-from . import Feature, stock_alerts
+from . import Feature, stock_alerts, stock_change
 from ..db import iso
 from .. import fmt
 from ..fmt import qty_label, qty_say
@@ -546,6 +546,9 @@ class StockFeature(Feature):
 
     def detect(self, u):
         words = {t.key for t in u.words}
+        if words & stock_change.GAVE and words & stock_change.BILL:
+            if change := stock_change.parse(u.words):
+                return Parse("stock.change", 1, u.text, extra=dict(change, strong=True))
         op = None
         data = {}
         heard_add = heard_stock_add(u.tokens)
@@ -634,6 +637,9 @@ class StockFeature(Feature):
         from ..engine import Reply
 
         op = p.intent.partition(".")[2]
+        if op == "change":
+            text, say, card = stock_change.read_back(p.extra["received_paise"], p.extra["bill_paise"])
+            return Reply(text, say, card=card)
         if op in ("unchanged", "clarify_receipt"):
             if op == "unchanged":
                 return Reply("Stock mein koi badlav nahi kiya.", "स्टॉक में कोई बदलाव नहीं किया।")

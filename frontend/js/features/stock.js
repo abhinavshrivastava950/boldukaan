@@ -109,6 +109,12 @@ registerCard('stock.expiry_confirm', data => card('Expiry likhna',
     h('time', { datetime: data.expires_on }, data.expires_on))));
 registerCard('stock.expiry_list', data => card('Expiry', expiryList(data.items)));
 registerCard('stock.dead_stock', data => card(`${data.days} din se bina bikri`, deadStockList(data.items)));
+registerCard('stock.change', data => card('Cash ka hisaab',
+  table(['Rakam', 'Kitna'], [
+    ['Diye', amount(data.received_paise)],
+    ['Bill', amount(data.bill_paise)],
+    data.short_paise ? ['Aur chahiye', amount(data.short_paise)] : ['Wapas', amount(data.change_paise)],
+  ])));
 registerCard('stock.profit', data => card(`${data.period} ka munafa · Andaaza`,
   data.sale_lines === 0 ? h('p', { class: 'empty' }, 'Abhi bikri nahi likhi gayi.')
     : h('p', { class: 'inventory-highlight num' }, amount(data.profit_paise)),

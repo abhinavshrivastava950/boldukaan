@@ -428,3 +428,26 @@ def test_customer_return_movements_do_not_mark_uncounted_inventory(counter):
             inventory.move(counter.ctx, pid, "reversal", -entry["qty"],
                            ref_type="customer_return_undo", ref_id=1)
     assert shelf(counter, "Maggi")["stock"] == before["stock"]
+
+
+@pytest.mark.parametrize(("phrase", "received", "bill", "change", "short", "readback"), [
+    ("500 diye, bill 340", 50000, 34000, 16000, 0, "₹160 wapas dijiye"),
+    ("पाँच सौ रुपये दिए, बिल तीन सौ चालीस", 50000, 34000, 16000, 0, "₹160 wapas dijiye"),
+    ("gave ₹500, bill is ₹340.50", 50000, 34050, 15950, 0, "₹159.50 wapas dijiye"),
+    ("320 diye bill 340", 32000, 34000, 0, 2000, "₹20 aur chahiye"),
+    ("340 diye bill 340", 34000, 34000, 0, 0, "Poore paise mil gaye"),
+])
+def test_change_readback_is_read_only(counter, phrase, received, bill, change, short, readback):
+    counter.handle("1 bread", source="voice")
+    counts = {table: len(counter.db.q(f"SELECT id FROM {table}"))
+              for table in ("bills", "bill_payments", "ledger", "stock_movements")}
+    result = counter.handle(phrase, source="voice")
+    assert result["status"] == "done"
+    assert result["intent"] == "stock.change"
+    assert result["card"] == {"type": "stock.change", "received_paise": received, "bill_paise": bill,
+                              "change_paise": change, "short_paise": short}
+    assert readback in result["reply"]["text"]
+    assert "दिए, बिल" in result["reply"]["say"]
+    assert result["state"]["bill"]["total_paise"] == 4500
+    assert not result["events"]
+    assert all(len(counter.db.q(f"SELECT id FROM {table}")) == count for table, count in counts.items())
