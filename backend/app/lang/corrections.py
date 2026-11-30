@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from .lexicon import FUNCTION_KEYS, UNIT_KEYS, tags_for
+from .lexicon import FILLER_KEYS, FUNCTION_KEYS, UNIT_KEYS, tags_for
 from .normalize import Token, pkey, tokenize
 from .numbers import read_number
 
@@ -17,6 +17,8 @@ _MARKERS = tuple(tuple(map(pkey, marker.split())) for marker in (
     "nahi", "nahin", "matlab", "sorry",
 ))
 _CASE = {"KA", "KO", "NE", "SE"}
+_WAIT_MARKERS = {(pkey(callout), pkey("ruko")) for callout in ("are", "arre")}
+_COPULA = {pkey(w) for w in ("hai", "he", "hain")}
 
 
 def _marker(words: list[Token], start: int) -> int:
@@ -25,7 +27,8 @@ def _marker(words: list[Token], start: int) -> int:
 
 
 def starts_correction(text: str) -> bool:
-    return bool(_marker(tokenize(text), 0))
+    words = tokenize(text)
+    return bool(_marker(words, 0) or tuple(word.key for word in words[:2]) in _WAIT_MARKERS)
 
 
 def _value(words: list[Token], start: int) -> tuple[int, str | None] | None:
@@ -41,6 +44,37 @@ def _value(words: list[Token], start: int) -> tuple[int, str | None] | None:
     if "MONEY" in tags_for(token.key):
         return end + 1, "money"
     return end, None
+
+
+def _checkout_price(words: list[Token]) -> list[Token] | None:
+    """A trailing “arre ruko 140 ka hai” revises an explicit udhaar quote."""
+    if (len(words) < 7 or words[-1].key not in _COPULA
+            or "KA" not in tags_for(words[-2].key)):
+        return None
+    for marker in range(1, len(words) - 4):
+        if tuple(word.key for word in words[marker:marker + 2]) not in _WAIT_MARKERS:
+            continue
+        replacement = _value(words, marker + 2)
+        if replacement not in {(len(words) - 2, None), (len(words) - 2, "money")}:
+            continue
+        for start in range(marker):
+            original = _value(words, start)
+            if original is None or original[1] != "money" or original[0] >= marker:
+                continue
+            end = original[0]
+            tail = words[end:marker - int(words[marker - 1].raw == ",")]
+            tagged = [tags_for(word.key) for word in tail]
+            if ({"UDHAAR", "WRITE"} <= set().union(*tagged)
+                    and all(word.key in FILLER_KEYS or word.roman == "do"
+                            or tags & {"UDHAAR", "KHATA", "WRITE", "MEIN"}
+                            for word, tags in zip(tail, tagged))):
+                currency = [] if replacement[1] else [words[end - 1]]
+                return [*words[:start], *words[marker + 2:-2], *currency, *tail]
+    return None
+
+
+def has_checkout_price_correction(text: str) -> bool:
+    return _checkout_price(tokenize(text)) is not None
 
 
 def _numeric(words: list[Token], left: int, right: int) -> tuple[int, int, list[Token]] | None:
@@ -88,7 +122,10 @@ def _name(words: list[Token], left: int, right: int, matcher: Matcher) -> tuple[
 def correct_inline(text: str, matcher: Matcher) -> str:
     """Keep the transcript as-is unless a complete correction can be made."""
     words = tokenize(text)
-    changed = False
+    checkout = _checkout_price(words)
+    changed = checkout is not None
+    if checkout is not None:
+        words = checkout
     i = 1
     while i < len(words):
         size = _marker(words, i)

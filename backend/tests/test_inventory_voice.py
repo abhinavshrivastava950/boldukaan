@@ -226,6 +226,32 @@ def test_price_sanity_warns_on_itemized_udhaar_before_writing(shop):
     assert shop.balance(ramesh["id"]) == before + 16500
 
 
+def test_corrected_rupees_worth_stays_amount_based_in_udhaar_bill(shop):
+    ramesh = next(c for c in shop.customers() if c["name"] == "Ramesh Kumar")
+    before = shop.balance(ramesh["id"])
+    review = shop.handle("tel 1500 nahi 140 ka udhaar Ramesh ko")
+    assert review["status"] == "asked"
+    assert "₹140 Ramesh Kumar ke khaate mein likhun?" in review["reply"]["text"]
+    assert "₹23,100" not in review["reply"]["text"]
+    assert review["state"]["bill"]["total_paise"] == 14000
+    assert shop.balance(ramesh["id"]) == before
+    assert shop.handle("haan")["status"] == "done"
+    assert shop.balance(ramesh["id"]) == before + 14000
+
+
+def test_trailing_price_correction_keeps_the_packet_and_reads_back_the_corrected_quote(shop):
+    phrase = "Pintu auto ko 1 packet tel 1500 rupaye udhaar likh do are ruko 140 ka hai"
+    review = shop.handle(phrase)
+    assert review["status"] == "asked"
+    assert review["filtered"] == []
+    assert "₹165 Pintu Auto ke khaate mein likhun?" in review["reply"]["text"]
+    assert "Sarson Tel ka daam ₹165 hai, aapne ₹140 bola." in review["reply"]["text"]
+    assert "₹1,500" not in review["reply"]["text"]
+    item, = review["state"]["bill"]["items"]
+    assert (item["name"], item["qty"]) == ("Sarson Tel", 1)
+    assert all(c["name"] != "Pintu Auto" for c in shop.customers())
+
+
 def test_price_sanity_survives_the_counted_stock_question(shop):
     shop.handle("aata ka stock 1 kilo kar do")
     shop.handle("haan")
