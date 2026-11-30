@@ -247,7 +247,7 @@ class ScoreFeature(Feature):
         return Reply("Score ki pichhli entry palat di.", "स्कोर की पिछली एंट्री पलट दी।")
 
     def on_event(self, ctx: Ctx, event: str, data: dict) -> None:
-        if event in {"payment_recorded", "upi_matched"} and data.get("ledger_id") is not None:
+        if event in {"payment_recorded", "upi_matched"} and data.get("ledger_id") is not None and data.get("pay_mode") != "udhaar":
             _store_event(ctx, "payment_time", key=f"ledger:{data['ledger_id']}")
         if event == "drawer_count_reversed":
             event = "drawer_counted"
