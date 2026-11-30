@@ -17,6 +17,28 @@ IST = timezone(timedelta(hours=5, minutes=30))
 
 SCHEMA_VERSION = 2
 
+LEDGER_SCHEMA = """
+CREATE TABLE IF NOT EXISTS ledger (
+    id INTEGER PRIMARY KEY,
+    shop_id INTEGER NOT NULL REFERENCES shops(id),
+    customer_id INTEGER NOT NULL,
+    type TEXT NOT NULL CHECK (type IN ('credit', 'opening', 'payment', 'reversal')),
+    amount_paise INTEGER NOT NULL CHECK (typeof(amount_paise) = 'integer' AND amount_paise > 0),
+    delta_paise INTEGER NOT NULL CHECK (typeof(delta_paise) = 'integer'),
+    pay_mode TEXT CHECK (pay_mode IS NULL OR pay_mode IN ('cash', 'upi', 'udhaar')),
+    ref TEXT,
+    bill_id INTEGER,
+    note TEXT NOT NULL DEFAULT '',
+    reverses_id INTEGER,
+    reversed INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    UNIQUE (shop_id, id),
+    FOREIGN KEY (shop_id, customer_id) REFERENCES customers(shop_id, id),
+    FOREIGN KEY (shop_id, bill_id) REFERENCES bills(shop_id, id),
+    FOREIGN KEY (shop_id, reverses_id) REFERENCES ledger(shop_id, id)
+);
+"""
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
@@ -108,25 +130,7 @@ CREATE TABLE IF NOT EXISTS bill_payments (
     ref TEXT,
     FOREIGN KEY (shop_id, bill_id) REFERENCES bills(shop_id, id)
 );
-CREATE TABLE IF NOT EXISTS ledger (
-    id INTEGER PRIMARY KEY,
-    shop_id INTEGER NOT NULL REFERENCES shops(id),
-    customer_id INTEGER NOT NULL,
-    type TEXT NOT NULL CHECK (type IN ('credit', 'payment', 'reversal')),
-    amount_paise INTEGER NOT NULL CHECK (typeof(amount_paise) = 'integer' AND amount_paise > 0),
-    delta_paise INTEGER NOT NULL CHECK (typeof(delta_paise) = 'integer'),
-    pay_mode TEXT CHECK (pay_mode IS NULL OR pay_mode IN ('cash', 'upi', 'udhaar')),
-    ref TEXT,
-    bill_id INTEGER,
-    note TEXT NOT NULL DEFAULT '',
-    reverses_id INTEGER,
-    reversed INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL,
-    UNIQUE (shop_id, id),
-    FOREIGN KEY (shop_id, customer_id) REFERENCES customers(shop_id, id),
-    FOREIGN KEY (shop_id, bill_id) REFERENCES bills(shop_id, id),
-    FOREIGN KEY (shop_id, reverses_id) REFERENCES ledger(shop_id, id)
-);
+""" + LEDGER_SCHEMA + """
 CREATE TABLE IF NOT EXISTS counter_returns (
     id INTEGER PRIMARY KEY,
     shop_id INTEGER NOT NULL REFERENCES shops(id),
@@ -263,6 +267,7 @@ class Database:
                 self.run("ALTER TABLE products ADD COLUMN archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1))")
             if not any(column["name"] == "ref" for column in self.q("PRAGMA table_info(ledger)")):
                 self.run("ALTER TABLE ledger ADD COLUMN ref TEXT")
+            self._migrate_ledger_opening()
             if not any(column["name"] == "unpriced" for column in self.q("PRAGMA table_info(products)")):
                 self.run("ALTER TABLE products ADD COLUMN unpriced INTEGER NOT NULL DEFAULT 0 CHECK (unpriced IN (0, 1))")
             if not any(column["name"] == "quantity_known" for column in self.q("PRAGMA table_info(bill_items)")):
@@ -274,6 +279,25 @@ class Database:
             for schema in feature_schemas:
                 self._apply_schema(schema)
             self.run("INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?)", (SCHEMA_VERSION,))
+
+    def _migrate_ledger_opening(self) -> None:
+        schema = self.one("SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'ledger'")["sql"]
+        if "'opening'" in schema:
+            return
+        # Rebuild the CHECK constraint with foreign keys off during startup.
+        # Keep ledger IDs stable for reversals, receipts and returns.
+        self._apply_schema(LEDGER_SCHEMA.replace("EXISTS ledger (", "EXISTS ledger_with_opening (", 1))
+        self.run("""INSERT INTO ledger_with_opening
+            (id, shop_id, customer_id, type, amount_paise, delta_paise, pay_mode, ref, bill_id,
+             note, reverses_id, reversed, created_at)
+            SELECT id, shop_id, customer_id,
+                   CASE WHEN type = 'credit' AND bill_id IS NULL AND note = 'Purana hisaab (photo se)'
+                        THEN 'opening' ELSE type END,
+                   amount_paise, delta_paise, pay_mode, ref, bill_id, note, reverses_id, reversed, created_at
+            FROM ledger""")
+        self.run("DROP TABLE ledger")
+        self.run("ALTER TABLE ledger_with_opening RENAME TO ledger")
+        self.run("CREATE INDEX ledger_customer ON ledger(shop_id, customer_id)")
 
     def _apply_schema(self, schema: str) -> None:
         # executescript would commit the migration before executing statements.
