@@ -620,3 +620,9 @@ ivattu day total eshtu	insights.day					kn
 counter open maadi	nav.counter					kn
 ಸಪ್ಲಯರ್ ತೋರಿಸಿ	nav.suppliers					kn
 counter kholo sa	nav.counter					mwr
+10 kilo ચોખા આવ્યા	stock.receive					gu
+ચોખા ખૂટી ગયા	stock.count					gu
+10 kilo चावळ आयो	stock.receive					mwr
+चावळ खूट गयो	stock.count					mwr
+10 kilo ಅಕ್ಕಿ ಬಂತು	stock.receive					kn
+ಅಕ್ಕಿ ಮುಗಿದಿದೆ	stock.count					kn

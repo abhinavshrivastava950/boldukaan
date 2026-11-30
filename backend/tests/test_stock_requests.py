@@ -12,7 +12,7 @@ from app.features import requests, stock
 from app.lang.lexicon import tags_for
 from app.lang.normalize import tokenize
 from app.lang.parse import Matcher, parse
-from app.services import inventory
+from app.services import inventory, sales, shops
 
 
 AT = datetime(2026, 11, 29, 16, tzinfo=IST)
@@ -235,6 +235,9 @@ def shelf(shop, name):
 
 @pytest.mark.parametrize(("phrase", "language", "item", "qty", "unit", "op"), [
     ("add 10 kg rice in the stock", None, "Chawal", 10, "kg", "receive"),
+    ("at 10 kg rice in the stock", "en-IN", "Chawal", 10, "kg", "receive"),
+    ("एट 10 केजी राइस इन थे स्टॉक", "hi-IN", "Chawal", 10, "kg", "receive"),
+    ("ad 10 kg rice into stock", None, "Chawal", 10, "kg", "receive"),
     ("stock mein 10 kilo chawal add karo", None, "Chawal", 10, "kg", "receive"),
     ("10 kilo chawal aaya", None, "Chawal", 10, "kg", "receive"),
     ("Maggi khatam", None, "Maggi", 0, "packet", "count"),
@@ -275,6 +278,7 @@ def test_stock_voice_reads_back_then_writes_and_undoes(counter, phrase, language
 
 @pytest.mark.parametrize("phrase", [
     "chawal kitna bacha hai", "चावल कितना बचा है", "how much rice is left",
+    "how much rice in the stock",
     "ચોખા કેટલા બાકી", "ಅಕ್ಕಿ ಎಷ್ಟು ಉಳಿದಿದೆ",
 ])
 def test_stock_voice_query_reads_shelf_without_writing(counter, phrase):
@@ -300,6 +304,116 @@ def test_stock_confirmation_can_be_declined(counter):
     assert shelf(counter, "Maggi")["stock"] == 40
 
 
+@pytest.mark.parametrize("phrase", ["kya mangwana hai", "restock list"])
+def test_restock_drafts_supplier_order_even_without_recent_sales(counter, phrase):
+    row = shelf(counter, "Chawal")
+    at = counter.ctx.now()
+    with counter.db.transaction():
+        counter.db.run(
+            "INSERT INTO suppliers (shop_id, name, phone, created_at) VALUES (?, ?, ?, ?)",
+            (counter.shop_id, "Anaj Depot", "9876543210", iso(at)),
+        )
+        stock.receive_stock(counter.db, counter.shop_id, row["id"], 1, at, supplier="Anaj Depot")
+        stock.adjust_stock(counter.db, counter.shop_id, row["id"], 0, at)
+
+    result = counter.handle(phrase, source="voice")
+    assert result["intent"] == "stock.reorder"
+    assert "Chawal" in result["reply"]["text"]
+    assert "चावल" in result["reply"]["say"]
+    group = next(group for group in result["card"]["groups"] if group["supplier"] == "Anaj Depot")
+    assert group["items"][0]["suggested_qty"] >= row["reorder_level"]
+    url = urlsplit(group["draft"])
+    assert (url.netloc, url.path) == ("wa.me", "/919876543210")
+    assert "Chawal" in parse_qs(url.query)["text"][0]
+    assert not result["events"]
+
+
+@pytest.mark.parametrize(("phrase", "name", "qty"), [
+    ("aaj 20 kilo બટાકા આવ્યા", "Aloo", 20),
+    ("20 kilo ಆಲೂಗಡ್ಡೆ stock ge bantu", "Aloo", 20),
+    ("12 kilo ಈರುಳ್ಳಿ stock ge bantu", "Pyaaz", 12),
+])
+def test_owner_day_arrivals_match_canonical_catalog_without_touching_bill(counter, phrase, name, qty):
+    inventory.add_product(counter.ctx, name=name, name_hi=name, unit="kg", price_paise=3000)
+    counter.handle("1 bread", source="voice")
+    proposed = counter.handle(phrase, source="voice")
+    assert proposed["card"]["item"] == name
+    assert proposed["card"]["qty"] == qty
+    assert proposed["state"]["bill"]["total_paise"] == 4500
+    saved = counter.handle("haan", source="voice")
+    assert shelf(counter, name)["stock"] == qty
+    assert saved["state"]["bill"]["total_paise"] == 4500
+
+
+@pytest.mark.parametrize("phrase", [
+    "Amul doodh 3 din mein expire", "अमूल दूध तीन दिन में एक्सपायर", "Milk expires in 3 days",
+])
+def test_expiry_voice_confirmation_alerts_and_undo(counter, frozen_clock, phrase):
+    expires_on = (frozen_clock.date() + timedelta(days=3)).isoformat()
+    review = counter.handle(phrase, source="voice")
+    assert review["status"] == "asked"
+    assert review["card"] == {"type": "stock.expiry_confirm", "name": "Doodh", "expires_on": expires_on}
+    assert "Doodh ki expiry" in review["reply"]["text"]
+    assert not review["state"]["features"]["stock"]["expiry_alerts"]
+    assert not review["state"]["bill"]["items"]
+
+    saved = counter.handle("haan", source="voice")
+    alerts = saved["state"]["features"]["stock"]["expiry_alerts"]
+    assert [(item["name"], item["days_left"]) for item in alerts] == [("Doodh", 3)]
+    listed = counter.handle("kya expire ho raha hai", source="voice")
+    assert listed["card"]["items"] == alerts
+    assert "दूध" in listed["reply"]["say"]
+    assert not listed["events"]
+    assert shelf(counter, "Doodh")["stock"] == 14
+
+    counter.handle(phrase, source="voice")
+    assert "pehle se" in counter.handle("haan", source="voice")["reply"]["text"]
+    undone = counter.handle("galat ho gaya", source="voice")
+    assert not undone["state"]["features"]["stock"]["expiry_alerts"]
+    assert [row["reverses_id"] for row in counter.db.q("SELECT reverses_id FROM stock_expiries ORDER BY id")] == [
+        None, alerts[0]["id"],
+    ]
+
+
+def test_expiry_alert_horizon_and_shop_isolation(counter, frozen_clock):
+    counter.handle("Milk expires in 8 days", source="voice")
+    counter.handle("nahi", source="voice")
+    assert not counter.db.q("SELECT id FROM stock_expiries")
+    counter.handle("Milk expires in 8 days", source="voice")
+    assert not counter.handle("haan", source="voice")["state"]["features"]["stock"]["expiry_alerts"]
+    counter.handle("Milk expires in 7 days", source="voice")
+    assert [row["days_left"] for row in counter.handle("haan", source="voice")["state"]["features"]["stock"]["expiry_alerts"]] == [7]
+    other = Shop(counter.db, shops.create(counter.db, "Other Stock Shop", "Other Owner"))
+    inventory.add_product(other.ctx, name="Doodh", name_hi="दूध", unit="packet", price_paise=3000)
+    assert not other.state()["features"]["stock"]["expiry_alerts"]
+
+
+def test_dead_stock_uses_only_closed_sales_in_last_30_days(counter, frozen_clock):
+    shop = Shop(counter.db, shops.create(counter.db, "Dead Stock Shop", "Shop Owner"))
+    with shop.db.transaction():
+        for name, age, balance, void in (
+            ("Old", 31, 3, False), ("Boundary", 30, 2, False), ("Recent", 1, 1, False),
+            ("Voided", 1, 3, True), ("Empty", 31, 0, False), ("Never Sold", None, 2, False),
+            ("New", None, 1, False),
+        ):
+            pid = inventory.add_product(shop.ctx, name=name, name_hi=name, unit="piece",
+                                        price_paise=100, opening_stock=balance)
+            if name in ("Voided", "Never Sold"):
+                stock.receive_stock(shop.db, shop.shop_id, pid, 1, frozen_clock - timedelta(days=31))
+            if age is not None:
+                bill = sales.close(shop.ctx, [(shop.product(pid), 1)], None, [{"mode": "cash", "amount_paise": 100}],
+                                   at=frozen_clock - timedelta(days=age), adjust_stock=False)
+                if void:
+                    sales.void(shop.ctx, bill)
+
+    result = shop.handle("dead stock list", source="voice")
+    names = [row["name"] for row in result["card"]["items"]]
+    assert names == ["Never Sold", "Old", "Voided"]
+    assert result["card"]["items"] == result["state"]["features"]["stock"]["dead_stock"]
+    assert all(name in result["reply"]["text"] for name in names)
+    assert not result["events"]
+
+
 def test_customer_return_movements_do_not_mark_uncounted_inventory(counter):
     before = shelf(counter, "Maggi")
     pid = before["id"]
@@ -314,3 +428,26 @@ def test_customer_return_movements_do_not_mark_uncounted_inventory(counter):
             inventory.move(counter.ctx, pid, "reversal", -entry["qty"],
                            ref_type="customer_return_undo", ref_id=1)
     assert shelf(counter, "Maggi")["stock"] == before["stock"]
+
+
+@pytest.mark.parametrize(("phrase", "received", "bill", "change", "short", "readback"), [
+    ("500 diye, bill 340", 50000, 34000, 16000, 0, "₹160 wapas dijiye"),
+    ("पाँच सौ रुपये दिए, बिल तीन सौ चालीस", 50000, 34000, 16000, 0, "₹160 wapas dijiye"),
+    ("gave ₹500, bill is ₹340.50", 50000, 34050, 15950, 0, "₹159.50 wapas dijiye"),
+    ("320 diye bill 340", 32000, 34000, 0, 2000, "₹20 aur chahiye"),
+    ("340 diye bill 340", 34000, 34000, 0, 0, "Poore paise mil gaye"),
+])
+def test_change_readback_is_read_only(counter, phrase, received, bill, change, short, readback):
+    counter.handle("1 bread", source="voice")
+    counts = {table: len(counter.db.q(f"SELECT id FROM {table}"))
+              for table in ("bills", "bill_payments", "ledger", "stock_movements")}
+    result = counter.handle(phrase, source="voice")
+    assert result["status"] == "done"
+    assert result["intent"] == "stock.change"
+    assert result["card"] == {"type": "stock.change", "received_paise": received, "bill_paise": bill,
+                              "change_paise": change, "short_paise": short}
+    assert readback in result["reply"]["text"]
+    assert "दिए, बिल" in result["reply"]["say"]
+    assert result["state"]["bill"]["total_paise"] == 4500
+    assert not result["events"]
+    assert all(len(counter.db.q(f"SELECT id FROM {table}")) == count for table, count in counts.items())

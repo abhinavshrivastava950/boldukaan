@@ -7,10 +7,11 @@ from decimal import Decimal, ROUND_HALF_UP
 from math import isfinite
 from urllib.parse import urlencode
 
-from . import Feature
+from . import Feature, stock_alerts, stock_change
 from ..db import iso
 from .. import fmt
 from ..fmt import qty_label, qty_say
+from ..lang.items import lookup as lookup_item
 from ..lang.lexicon import UNIT_KEYS
 from ..lang.normalize import pkey, tokenize
 from ..lang.numbers import read_number
@@ -52,7 +53,7 @@ CREATE TABLE IF NOT EXISTS stock_reorder_changes (
     created_at TEXT NOT NULL,
     UNIQUE (shop_id, reverses_id)
 );
-"""
+""" + stock_alerts.SCHEMA
 
 
 def name_key(name):
@@ -62,12 +63,17 @@ def name_key(name):
 def matching_products(products, name):
     """Return all exact alias matches so ambiguous names can be clarified."""
     key = name_key(name)
-    return [
+    products = list(products)
+    matches = [
         p["id"] for p in products if key and any(
             name_key(alias) == key
             for alias in [p["name"], p.get("name_hi") or "", *(p.get("aliases") or [])]
         )
     ]
+    if matches:
+        return matches
+    item = lookup_item(tokenize(name))
+    return [p["id"] for p in products if name_key(p["name"]) == name_key(item.name)] if item else []
 
 
 def product(db, shop_id, product_id):
@@ -319,7 +325,9 @@ def reorder_groups(db, shop_id, at, resolve_supplier=None):
         group = groups.setdefault(name, {"supplier": name, "items": []})
         if supplier:
             phones[name] = supplier.get("phone")
-        item["suggested_qty"] = round(max(0, item.pop("sold") * 7 / 14 - item["stock"]), 3)
+        item["suggested_qty"] = round(max(
+            1, item["reorder_level"] - item["stock"], item.pop("sold") * 7 / 14 - item["stock"],
+        ), 3)
         group["items"].append(item)
     for name, group in groups.items():
         order = ["Namaste, yeh saamaan bhej dijiye:"]
@@ -395,7 +403,10 @@ def keys(text):
 SACK_KEYS = keys("bori boriyaan boriyan sack sacks बोरी बोरियाँ")
 ARRIVAL_KEYS = keys("aaya aaye aayi aain aae ayi arrived received आया आए आये आई आईं")
 ADD_KEYS = keys("add jod jodo jodiye dal dalo daalo ऐड जोड़ जोड़ो जोड़िए डाल डालो")
-STOCK_LOCATION_KEYS = keys("in into to the mein main me mai mei में मे")
+ASR_ADD_KEYS = keys("at ad एट ऐट एड")
+STOCK_DESTINATION_KEYS = keys("in into to इन इंटू टू")
+STOCK_ARTICLE_KEYS = keys("the थे द")
+STOCK_LOCATION_KEYS = STOCK_DESTINATION_KEYS | STOCK_ARTICLE_KEYS | keys("mein main me mai mei में मे")
 STOCK_OUT_KEYS = keys("khatam khatm samapt finished ख़त्म खत्म ख़तम खतम समाप्त")
 STOCK_OUT_TAIL_KEYS = keys("ho hua gaya gayi gaye hai हो हुआ गया गई गए है")
 RETURN_KEYS = keys("wapas vapas return returned exchange वापस वापिस")
@@ -407,6 +418,9 @@ FILLER_KEYS = keys("aaj today abhi kal gaye gaya gayi hua hui please आज अ�
 LINKER_KEYS = keys("ka ke ki ko का के की को")
 LIMIT_KEYS = keys("limit reorder लिमिट")
 STOCK_KEYS = keys("stock stok inventory स्टॉक इन्वेंटरी")
+EXPIRY_KEYS = keys("expire expires expiring expiry एक्सपायर एक्सपायरी")
+DAY_KEYS = keys("din day days दिन")
+IN_DAYS_KEYS = keys("mein main me mai mei में मे in within")
 
 
 def read_measure(tokens, index):
@@ -483,6 +497,38 @@ def parse_stock_add(tokens):
     return split_item(tokens, FILLER_KEYS | verbs | STOCK_KEYS | STOCK_LOCATION_KEYS)
 
 
+def heard_stock_add(tokens):
+    """Accept likely speech substitutions only in 'at <measure> <item> in the stock'."""
+    if len(tokens) < 5 or tokens[0].key not in ASR_ADD_KEYS or tokens[-1].key not in STOCK_KEYS:
+        return None
+    destination = len(tokens) - (3 if tokens[-2].key in STOCK_ARTICLE_KEYS else 2)
+    if tokens[destination].key not in STOCK_DESTINATION_KEYS:
+        return None
+    body = tokens[1:destination]
+    if not (measure := read_measure(body, 0)) or measure[2] >= len(body):
+        return None
+    action = split_item(body, set())
+    return action if action["qty"] is not None and action["item"] else None
+
+
+def parse_expiry(tokens):
+    marker = next(i for i, token in enumerate(tokens) if token.key in EXPIRY_KEYS)
+    if marker == len(tokens) - 1:
+        for start in range(1, marker):
+            if number := read_number(tokens, start):
+                days, end = number
+                suffix = tokens[end:marker]
+                if suffix and suffix[0].key in DAY_KEYS and (
+                    len(suffix) == 1 or (len(suffix) == 2 and suffix[1].key in IN_DAYS_KEYS)
+                ):
+                    return {"item": " ".join(t.raw for t in tokens[:start]), "days": days}
+    elif marker and tokens[marker + 1].key in IN_DAYS_KEYS:
+        number = read_number(tokens, marker + 2)
+        if number and number[1] == len(tokens) - 1 and tokens[-1].key in DAY_KEYS:
+            return {"item": " ".join(t.raw for t in tokens[:marker]), "days": number[0]}
+    return None
+
+
 def report_periods(at):
     today = at.replace(hour=0, minute=0, second=0, microsecond=0)
     week = today - timedelta(days=today.weekday())
@@ -500,13 +546,33 @@ class StockFeature(Feature):
 
     def detect(self, u):
         words = {t.key for t in u.words}
+        if words & stock_change.GAVE and words & stock_change.BILL:
+            if change := stock_change.parse(u.words):
+                return Parse("stock.change", 1, u.text, extra=dict(change, strong=True))
         op = None
         data = {}
-        explicit_receive = bool(words & STOCK_KEYS and words & ADD_KEYS and not words & RETURN_KEYS)
-        if words & keys("mangwana mangana order मँगवाना मंगवाना") and words & keys("kya what क्या"):
+        heard_add = heard_stock_add(u.tokens)
+        explicit_receive = bool(words & STOCK_KEYS and (words & ADD_KEYS or heard_add) and not words & RETURN_KEYS)
+        phrase_key = tuple(t.key for t in u.words)
+        reorder_list = phrase_key in (name_key("restock list"), name_key("reorder list"))
+        if reorder_list or (words & keys("mangwana mangana order मँगवाना मंगवाना") and words & keys("kya what क्या")):
             if words & keys("customer customers grahak ग्राहक"):
                 return None
             op = "reorder"
+        elif phrase_key in (name_key("dead stock"), name_key("dead stock list"), name_key("slow moving stock")):
+            op = "dead_stock"
+        elif words & EXPIRY_KEYS and words & keys("kya what list alerts क्या लिस्ट"):
+            op = "expiry_list"
+        elif words & EXPIRY_KEYS:
+            # A pack may interpret "din" as "give". Keep it as a day in an expiry phrase.
+            raw = [t for t in tokenize(u.text) if not t.sep]
+            expiry = words if words & DAY_KEYS else {t.key for t in raw}
+            if not expiry & EXPIRY_KEYS or not expiry & DAY_KEYS:
+                return None
+            if "DENY" in u.tags:
+                op = "unchanged"
+            else:
+                op, data = "expiry", parse_expiry(u.words if words & DAY_KEYS else raw) or {}
         elif words & keys("munafa profit kamaya मुनाफ़ा कमाया"):
             op = "profit"
             data["week"] = bool(words & keys("hafte hafta week हफ़्ते"))
@@ -521,7 +587,7 @@ class StockFeature(Feature):
             elif u.tags & {"BILL", "MONEY", "PAYMODE", "UDHAAR", "KHATA", "KITNA"}:
                 op = "clarify_receipt"
             else:
-                op, data = "receive", parse_stock_add(u.tokens)
+                op, data = "receive", heard_add or parse_stock_add(u.tokens)
         elif words & SET_KEYS and words & (STOCK_KEYS | LIMIT_KEYS):
             op = "limit" if words & LIMIT_KEYS else "count"
             tokens = u.tokens
@@ -568,10 +634,13 @@ class StockFeature(Feature):
         return None
 
     def handle(self, ctx, p):
-        op = p.intent.partition(".")[2]
-        if op in ("unchanged", "clarify_receipt"):
-            from ..engine import Reply
+        from ..engine import Reply
 
+        op = p.intent.partition(".")[2]
+        if op == "change":
+            text, say, card = stock_change.read_back(p.extra["received_paise"], p.extra["bill_paise"])
+            return Reply(text, say, card=card)
+        if op in ("unchanged", "clarify_receipt"):
             if op == "unchanged":
                 return Reply("Stock mein koi badlav nahi kiya.", "स्टॉक में कोई बदलाव नहीं किया।")
             return Reply("Kitna saamaan stock mein aaya? Misal: 10 kilo chawal aaya.",
@@ -580,9 +649,18 @@ class StockFeature(Feature):
             return self.empty_catalog()
         if op == "reorder":
             return self.reorder_reply(ctx)
+        if op in ("expiry_list", "dead_stock"):
+            return self.alert_reply(ctx, op)
         if op in ("profit", "best", "trend"):
             return self.report_reply(ctx, op, p.extra.get("week"))
         action = {k: v for k, v in p.extra.items() if k != "strong"}
+        if op == "expiry":
+            days = action.get("days")
+            if days is None or not 0 <= days <= 3650 or int(days) != days:
+                return Reply("Expiry kitne din mein hai? Misal: Amul doodh 3 din mein expire.",
+                             "एक्सपायरी कितने दिन में है? मिसाल: अमूल दूध तीन दिन में एक्सपायर।",
+                             "warn", status="failed")
+            action["expires_on"] = (ctx.now().date() + timedelta(days=int(days))).isoformat()
         return self.prepare(ctx, dict(action, feature=self.name, op=op))
 
     def prepare(self, ctx, action):
@@ -601,6 +679,13 @@ class StockFeature(Feature):
             action["product_id"] = ids[0]
         row = product(ctx.db, ctx.shop_id, action["product_id"])
         op = action["op"]
+        if op == "expiry":
+            label, spoken = stock_alerts.expiry_labels(action["expires_on"])
+            return ctx.shop.confirm(
+                action, f"{row['name']} ki expiry {label} likhun?",
+                f"{row['name_hi']} की एक्सपायरी {spoken} लिखूँ?",
+                card={"type": "stock.expiry_confirm", "name": row["name"], "expires_on": action["expires_on"]},
+            )
         try:
             value = quantity(action.get("qty"), allow_zero=op in ("count", "limit"))
         except ValueError:
@@ -681,6 +766,18 @@ class StockFeature(Feature):
         from .requests import list_requests
 
         op = action["op"]
+        if op == "expiry":
+            try:
+                row = product(ctx.db, ctx.shop_id, action["product_id"])
+            except ValueError:
+                return self.empty_catalog(action["item"], writing=True)
+            entry_id = stock_alerts.record_expiry(ctx, row["id"], action["expires_on"])
+            if entry_id is None:
+                return Reply("Yeh expiry pehle se likhi hai.", "यह एक्सपायरी पहले से लिखी है।")
+            ctx.shop.push_undo({"feature": self.name, "label": row["name"], "op": op, "id": entry_id})
+            label, spoken = stock_alerts.expiry_labels(action["expires_on"])
+            return Reply(f"{row['name']} ki expiry {label} likh di.",
+                         f"{row['name_hi']} की एक्सपायरी {spoken} लिख दी।")
         db, shop_id, pid, qty, at = ctx.db, ctx.shop_id, action["product_id"], action["product_qty"], ctx.now()
         alert_requests = op == "receive" and get("requests") is not None
         before = {r["id"] for r in list_requests(db, shop_id, "ready")} if alert_requests else set()
@@ -722,6 +819,9 @@ class StockFeature(Feature):
         try:
             if entry["op"] == "limit":
                 reverse_reorder_level(ctx.db, ctx.shop_id, entry["id"], ctx.now())
+            elif entry["op"] == "expiry":
+                stock_alerts.reverse_expiry(ctx, entry["id"])
+                return Reply("Pichhli expiry entry palat di.", "पिछली एक्सपायरी एंट्री पलट दी।")
             else:
                 mid = reverse_movement(ctx.db, ctx.shop_id, entry["id"], ctx.now())
         except ValueError:
@@ -815,6 +915,33 @@ class StockFeature(Feature):
                      card={"type": "stock.reorder", "groups": groups},
                      link={"label": "WhatsApp order", "url": draft} if draft else None)
 
+    def alert_reply(self, ctx, op):
+        from ..engine import Reply
+
+        at = ctx.now()
+        if op == "dead_stock":
+            window = stock_alerts.DEAD_STOCK_DAYS
+            items = stock_alerts.dead_stock(ctx, at)
+            card = {"type": "stock.dead_stock", "items": items, "days": window}
+            if not items:
+                return Reply(f"{window} din se bina bikri wala saamaan nahi mila.",
+                             f"{window} दिन से बिना बिक्री वाला सामान नहीं मिला।", card=card)
+            labels = ", ".join(row["name"] for row in items)
+            spoken = ", ".join(row["name_hi"] for row in items)
+            return Reply(f"{window} din se nahi bika: {labels}.", f"{window} दिन से नहीं बिका: {spoken}।", card=card)
+        items = stock_alerts.expiry_alerts(ctx, at.date())
+        window = stock_alerts.ALERT_DAYS
+        card = {"type": "stock.expiry_list", "items": items, "days": window}
+        if not items:
+            return Reply(f"Koi likhi hui expiry guzri nahi hai aur agle {window} din mein bhi nahi hai.",
+                         f"कोई लिखी हुई एक्सपायरी गुज़री नहीं है और अगले {window} दिन में भी नहीं है।", card=card)
+        labels, spoken = [], []
+        for row in items:
+            label, say = stock_alerts.expiry_labels(row["expires_on"])
+            labels.append(f"{row['name']} {label}")
+            spoken.append(f"{row['name_hi']} {say}")
+        return Reply(f"Expiry ki list: {', '.join(labels)}.", f"एक्सपायरी की सूची: {', '.join(spoken)}।", card=card)
+
     def empty_catalog(self, item="", *, writing=False):
         from ..engine import Reply
 
@@ -880,9 +1007,14 @@ class StockFeature(Feature):
             "SELECT id, name, unit, stock, reorder_level, price_paise FROM products"
             " WHERE shop_id = ? AND archived = 0 ORDER BY name COLLATE NOCASE, id", (ctx.shop_id,),
         )
-        return {"products": [dict(row) for row in products],
-                "reorder": self.reorder(ctx),
-                "purchases": recent_purchases(ctx.db, ctx.shop_id)}
+        state = {"products": [dict(row) for row in products],
+                 "reorder": self.reorder(ctx),
+                 "purchases": recent_purchases(ctx.db, ctx.shop_id)}
+        if products:
+            at = ctx.now()
+            state.update(expiry_alerts=stock_alerts.expiry_alerts(ctx, at.date()),
+                         dead_stock=stock_alerts.dead_stock(ctx, at))
+        return state
 
 
 FEATURE = StockFeature()

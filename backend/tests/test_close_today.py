@@ -104,7 +104,8 @@ def test_no_bill_close_keeps_unassigned_upi_out_and_preserves_a_statement_correc
 
     tomorrow = NOW + timedelta(hours=14)
     monkeypatch.setattr(features, "now", lambda: tomorrow)
-    approve(shop, shop.handle(f"UPI classify {waiting} old_udhaar"))
+    shop.handle(f"UPI classify {waiting} old_udhaar")
+    approve(shop, shop.handle("Ramesh Kumar"))
     preview = shop.handle("kal ka close milao")["card"]
     assert preview["evidence"]["estimated_paid_sales_paise"] == 416000
     assert preview["evidence"]["unclassified_paise"] == 0
@@ -113,7 +114,8 @@ def test_no_bill_close_keeps_unassigned_upi_out_and_preserves_a_statement_correc
     sale = shop.handle("kal ka close milao")
     assert sale["card"]["evidence"]["estimated_paid_sales_paise"] == 431000
     shop.handle("nahi")
-    approve(shop, shop.handle(f"UPI classify {waiting} split 3000 12000"))
+    shop.handle(f"UPI classify {waiting} split 3000 12000")
+    approve(shop, shop.handle("Ramesh Kumar"))
     statement = (f"timestamp,amount,reference\n{iso(NOW)},150,DEMO1510\n"
                  f"{iso(NOW)},350,DEMO3510\n{iso(NOW)},25,DEMO2550")
     shop.db.run("INSERT INTO upi_statements (shop_id, digest, csv, created_at) VALUES (?, ?, ?, ?)",
@@ -123,15 +125,18 @@ def test_no_bill_close_keeps_unassigned_upi_out_and_preserves_a_statement_correc
     assert corrected["original"] == {key: val for key, val in saved.items()
                                       if key not in {"type", "original", "estimate", "close_id"}}
     assert corrected["evidence"]["estimated_paid_sales_paise"] == 419000
-    assert corrected["evidence"]["unclassified_paise"] == 0
+    assert corrected["evidence"]["unclassified_paise"] == 2500
     assert corrected["evidence"]["old_udhaar_paise"] == 12000
-    assert all(row["statement_match"] for row in corrected["evidence"]["receipts"])
-    assert corrected["evidence"]["statement_only"][0]["amount_paise"] == 2500
+    receipts = corrected["evidence"]["receipts"]
+    assert all(row["statement_match"] for row in receipts if row["source"] != "upi_statement")
+    bank_only = next(row for row in receipts if row["source"] == "upi_statement")
+    assert bank_only["unclassified_paise"] == 2500
     assert shop.handle("kal ka close milao")["status"] == "done"
 
 
 def test_opening_draft_resumes_after_upi_and_undo_includes_cash_adjustments(shop, monkeypatch):
     monkeypatch.setattr(features, "now", lambda: NOW)
+    credit.add_customer(shop.ctx, "Ramesh Kumar", "रमेश कुमार")
     review = shop.handle("close today")
     assert review["reply"]["navigate"] == "galla"
     assert review["card"]["rows"][0]["kind"] == "opening"
@@ -139,7 +144,8 @@ def test_opening_draft_resumes_after_upi_and_undo_includes_cash_adjustments(shop
     assert "Galle ki shuru ki rakam boliye" in review["reply"]["text"]
     assert [row["missing"] for row in review["card"]["row_meta"].values()] == [["amount_paise"], []]
     receipt = receive(shop, 150, "DEMO1590")
-    approve(shop, shop.handle(f"UPI classify {receipt} old_udhaar"))
+    shop.handle(f"UPI classify {receipt} old_udhaar")
+    approve(shop, shop.handle("Ramesh Kumar"))
     resumed = shop.handle("close today")
     assert [row["amount_paise"] for row in resumed["card"]["rows"]] == [None, 185000]
     assert shop.handle("500")["card"]["ready"]
@@ -190,3 +196,86 @@ def test_later_upi_decision_exposes_the_live_difference_and_readback(shop, monke
     assert edited["evidence"]["estimated_paid_sales_paise"] == 385000
     assert "update" not in shop.state()["features"]["galla"]["close_today"]["record"]
     assert edited["original"]["id"] == saved["id"]
+
+
+def test_close_reuses_a_recorded_payout_and_cash_repayment_once(shop, monkeypatch):
+    monkeypatch.setattr(features, "now", lambda: NOW)
+    ramesh = credit.add_customer(shop.ctx, "Ramesh Kumar", "रमेश कुमार")
+    credit.record(shop.ctx, ramesh, "credit", 45000, "Purana udhaar", at=NOW - timedelta(days=1))
+    approve(shop, shop.handle("aaj ka galla 500"))
+    approve(shop, shop.handle("galle se 260 rupaye doodh wale ko diye"))
+    approve(shop, shop.handle("Ramesh ne 150 rupaye cash diye"))
+    review = shop.handle("Subah 500 the, doodh wale ko 260 diye, "
+                         "Ramesh ne 150 purana udhaar cash diya, aur ab galle mein 4200 hain")
+    assert review["card"]["ready"]
+    assert [row["note"] for row in review["card"]["rows"][:3]] == ["Pehle se likha hai"] * 3
+    assert review["reply"]["text"].lower().count("pehle se likha hai") == 3
+    settled = approve(shop, review)
+    assert shop.balance(ramesh) == 30000
+    lines = settled["card"]["evidence"]["cash_lines"]
+    assert [lines[key]["amount_paise"] for key in ("payouts", "cash_repayments")] == [26000, 15000]
+    assert settled["card"]["evidence"]["estimated_paid_sales_paise"] == 381000
+    assert shop.handle("galat ho gaya")["status"] == "done"
+    assert shop.balance(ramesh) == 30000
+    assert galla.drawer_report(shop.db, shop.shop_id, NOW)["lines"]["payouts"]["amount_paise"] == 26000
+
+
+def test_payout_recorded_between_review_and_yes_is_read_back_again(shop, monkeypatch):
+    monkeypatch.setattr(features, "now", lambda: NOW)
+    first = shop.handle("Subah 500 the, doodh wale ko 260 diye, aur ab galle mein 4200 hain")
+    galla.register_cash(shop.db, shop.shop_id, NOW, "payout", 26000, "Doodh wale ko")
+    second = shop.handle("haan", pending_id=first["card"]["pending_id"])
+    assert second["status"] == "asked"
+    assert second["card"]["rows"][1]["note"] == "Pehle se likha hai"
+    assert galla.drawer_report(shop.db, shop.shop_id, NOW)["latest_count"] is None
+    assert approve(shop, second)["card"]["evidence"]["cash_lines"]["payouts"]["amount_paise"] == 26000
+
+
+@pytest.mark.parametrize(("answer", "reason"), [
+    ("kharcha", "expense"), ("घर ले गए", "withdrawal"),
+    ("supplier ko diya", "supplier"), ("pata nahi", "unknown"),
+])
+def test_close_needs_a_shortfall_explanation_and_never_saves_negative_sales(shop, monkeypatch, answer, reason):
+    monkeypatch.setattr(features, "now", lambda: NOW)
+    review = shop.handle("Subah 500 the aur ab galle mein 300 hain")
+    assert "₹200 kam hai" in review["reply"]["text"]
+    assert review["card"]["estimate"]["estimated_paid_sales_paise"] is None
+    assert shop.handle("haan")["status"] == "asked"
+    assert shop.state()["features"]["galla"]["close_today"]["record"] is None
+    readback = shop.handle(answer)
+    assert readback["card"]["ready"]
+    assert readback["card"]["estimate"]["cash_lines"]["cash_shortfall"]["entries"][0]["reason"] == reason
+    saved = approve(shop, readback)["card"]
+    assert saved["evidence"]["estimated_paid_sales_paise"] == 0
+    shortfall = saved["evidence"]["cash_lines"]["cash_shortfall"]
+    assert shortfall["amount_paise"] == 20000 and shortfall["entries"][0]["reason"] == reason
+
+
+def test_single_count_also_asks_about_missing_cash(shop, monkeypatch):
+    monkeypatch.setattr(features, "now", lambda: NOW)
+    galla.register_cash(shop.db, shop.shop_id, NOW, "opening", 50000)
+    review = shop.handle("aaj galle mein 300 hai")
+    assert review["card"]["type"] == "galla.close_review"
+    assert "₹200 kam hai" in review["reply"]["text"]
+    assert galla.drawer_report(shop.db, shop.shop_id, NOW)["latest_count"] is None
+
+
+def test_yesterday_close_uses_yesterdays_books_and_survives_restart(shop, monkeypatch):
+    monkeypatch.setattr(features, "now", lambda: NOW)
+    yesterday = NOW - timedelta(days=1)
+    galla.register_cash(shop.db, shop.shop_id, yesterday, "opening", 40000)
+    galla.register_cash(shop.db, shop.shop_id, NOW, "opening", 90000)
+    review = shop.handle("kal ka hisaab band karo")
+    assert review["card"]["type"] == "galla.close_review"
+    assert review["card"]["business_date"] == yesterday.date().isoformat()
+    assert [row["kind"] for row in review["card"]["rows"]] == ["count"]
+    assert review["state"]["features"]["galla"]["close_today"]["yesterday_draft"]
+    reopened = Shop(shop.db, shop.shop_id)
+    assert reopened.handle("kal ka hisaab band karo")["card"]["business_date"] == yesterday.date().isoformat()
+    saved = approve(reopened, reopened.handle("1200"))["card"]
+    assert saved["evidence"]["estimated_paid_sales_paise"] == 80000
+    assert saved["business_date"] == yesterday.date().isoformat()
+    assert galla.drawer_report(shop.db, shop.shop_id, NOW)["latest_count"] is None
+    assert reopened.handle("galat ho gaya")["status"] == "done"
+    assert galla.drawer_report(shop.db, shop.shop_id, galla.close_cutoff(saved["business_date"], NOW),
+                               as_of=NOW)["latest_count"] is None

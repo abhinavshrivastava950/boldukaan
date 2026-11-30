@@ -56,11 +56,27 @@ function stockList(products) {
   ]));
 }
 
+function expiryList(items) {
+  if (!items.length) return h('p', { class: 'empty' }, 'Agle dino mein koi likhi hui expiry nahi hai.');
+  return table(['Saamaan', 'Expiry', 'Kitna waqt'], items.map(item => [
+    item.name, h('time', { datetime: item.expires_on }, item.expires_on),
+    item.days_left < 0 ? 'Guzar gayi' : item.days_left === 0 ? 'Aaj' : `${item.days_left} din`,
+  ]));
+}
+
+function deadStockList(items) {
+  if (!items.length) return h('p', { class: 'empty' }, 'Is list mein abhi koi saamaan nahi hai.');
+  return table(['Saamaan', 'Bacha', 'Aakhri bikri'], items.map(item => [
+    item.name, quantity(item.stock, item.unit), item.last_sale ? formatWhen(item.last_sale) : 'Darj nahi',
+  ]));
+}
+
 registerView({
   id: 'stock',
   badge: state => state.features?.stock?.reorder?.reduce((sum, group) => sum + group.items.length, 0) || null,
   render(state, ctx) {
-    const { products = [], purchases = [], reorder: groups = [] } = state.features?.stock ?? {};
+    const { products = [], purchases = [], reorder: groups = [], expiry_alerts: expiry = [],
+      dead_stock: dead = [] } = state.features?.stock ?? {};
     return h('div', { class: 'inventory-view' },
       h('div', { class: 'inventory-actions' },
         h('button', { type: 'button', class: 'btn', 'data-say': 'मँगवाने की लिस्ट|mangwane ki list|reorder list',
@@ -73,6 +89,8 @@ registerView({
           onclick: () => ctx.send('is hafte vs pichhle hafte', { source: 'button' }) }, 'Hafte ki tulna')),
       card('Stock ki list', stockList(products)),
       card('Mangwane ki list', reorder(groups, products.length > 0)),
+      expiry.length ? card('Expiry', expiryList(expiry)) : null,
+      dead.length ? card('30 din se bina bikri', deadStockList(dead)) : null,
       card('Recent khareed', purchaseHistory(purchases)),
       renderRequests(state));
   },
@@ -86,6 +104,17 @@ registerCard('stock.confirm', data => card(descriptions[data.op],
   data.amount_paise == null ? null : h('p', {}, 'Bill ', h('strong', { class: 'num' }, amount(data.amount_paise)))));
 
 registerCard('stock.reorder', data => card('Mangwane ki list', reorder(data.groups)));
+registerCard('stock.expiry_confirm', data => card('Expiry likhna',
+  h('p', { class: 'inventory-highlight' }, data.name, ' · ',
+    h('time', { datetime: data.expires_on }, data.expires_on))));
+registerCard('stock.expiry_list', data => card('Expiry', expiryList(data.items)));
+registerCard('stock.dead_stock', data => card(`${data.days} din se bina bikri`, deadStockList(data.items)));
+registerCard('stock.change', data => card('Cash ka hisaab',
+  table(['Rakam', 'Kitna'], [
+    ['Diye', amount(data.received_paise)],
+    ['Bill', amount(data.bill_paise)],
+    data.short_paise ? ['Aur chahiye', amount(data.short_paise)] : ['Wapas', amount(data.change_paise)],
+  ])));
 registerCard('stock.profit', data => card(`${data.period} ka munafa · Andaaza`,
   data.sale_lines === 0 ? h('p', { class: 'empty' }, 'Abhi bikri nahi likhi gayi.')
     : h('p', { class: 'inventory-highlight num' }, amount(data.profit_paise)),

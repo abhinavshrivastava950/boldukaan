@@ -38,6 +38,7 @@ WORDS = {
     "kg": "किलो", "gram": "ग्रॅम|ग्राम", "litre": "लिटर|लीटर", "packet": "पाकीट|पॅकेट|paakit",
     "dozen": "डझन|dazan",
     "de do": "द्या|दे|dya", "khata mein likho": "खात्यात लिहा|खात्यात टाका|khatyat liha|khatyat taka|उधारीवर लिहा|udharivar liha",
+    "udhaar likho": "उधार लिहा|udhaar liha|udhar liha",
     "chuka diya": "भरले|भरली|दिले|bharle|bharli|dile", "paid": "पैसे दिले|paise dile",
     "kitna": "किती|kiti", "baaki": "बाकी|शिल्लक|shillak", "remind": "आठवण करून द्या|aathavan karun dya",
     "hatao": "काढून टाका|काढा|kadhun taka|kaadha", "aaj ki bikri": "आजची विक्री|aajchi vikri",

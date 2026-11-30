@@ -9,6 +9,7 @@ from ..lang.translit import transliterate
 
 
 HIGH_AMOUNT = 1_000_000
+OVERDUE_DAYS = 30
 _SCALES = (
     (10**17, "शंख"), (10**15, "पद्म"), (10**13, "नील"), (10**11, "खरब"), (10**9, "अरब"),
     (10**7, "करोड़"), (10**5, "लाख"), (1000, "हज़ार"), (100, "सौ"),
@@ -66,7 +67,8 @@ def _largest_amount(action: dict, card: dict | None) -> int:
     return max([0, *amounts])
 
 
-def _older_due(ctx, customer_id: int, at) -> int:
+def oldest_due_days(ctx, customer_id: int, at) -> int:
+    """Return the age of the oldest outstanding credit, applying payments oldest first."""
     entries = ctx.db.q("""SELECT delta_paise, created_at FROM ledger
         WHERE shop_id = ? AND customer_id = ? AND reversed = 0
           AND type IN ('credit', 'payment') AND created_at <= ? ORDER BY created_at, id""",
@@ -129,7 +131,7 @@ def assess(ctx, action: dict, card: dict | None = None) -> tuple[list[str], list
             WHERE shop_id = ? AND customer_id = ? AND type = ? AND amount_paise = ?
               AND reversed = 0 AND created_at BETWEEN ? AND ? ORDER BY created_at DESC, id DESC LIMIT 1""",
             (ctx.shop_id, cid, kind, amount, *cutoff)), "ledger")
-        if kind == "credit" and (age := _older_due(ctx, cid, at)) > 30:
+        if kind == "credit" and (age := oldest_due_days(ctx, cid, at)) > OVERDUE_DAYS:
             customer = ctx.shop.customer(cid)
             add(f"overdue:{cid}:{age}", f"{customer['name']} ka {age} din purana udhaar baaki hai. Phir bhi likhun?",
                 f"{customer['name_hi']} का {age} दिन पुराना उधार बाकी है। फिर भी लिखूँ?")

@@ -39,6 +39,8 @@ WORDS = {
     "please": "चाइजै|chaijai|लीज्यो|leejyo|लेवो|levo",
     "khata mein likho": "खातै में लिखो|khatai mein likho|खाते में लिख द्यो|khate mein likh dyo",
     "chuka diya": "चुका दियो|chuka diyo|जमा कर दियो|jama kar diyo",
+    "aaya": "आयो|आयौ|aayo|aayau",
+    "khatam": "खूट गयो|खूट गई|खूट गया|khoot gayo|khoot gayi|khoot gaya",
     "kitna": "कितरो|कितरी|कितरा|kitro|kitari|kitra|कितणो|kitano",
     "baaki": "बाकी|baaki", "remind": "याद दिलावो|yaad dilaavo", "hatao": "काढ द्यो|kaadh dyo",
     "aaj ki bikri": "आज री बिक्री|aaj ri bikri", "haan": "हां|हाँ|हौ", "nahi": "कोनी|koni",

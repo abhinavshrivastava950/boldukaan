@@ -2,10 +2,11 @@
 
 import json
 from dataclasses import replace
-from datetime import timedelta
+from datetime import date, datetime, timedelta
 
 from .. import fmt
 from ..db import IST, iso
+from ..lang.numbers import read_number
 from ..lang.normalize import tokenize
 from ..services import credit, sales
 from ..services.inventory import MAX_PAISE
@@ -45,6 +46,13 @@ def day_start(at):
     return at.astimezone(IST).replace(hour=0, minute=0, second=0, microsecond=0)
 
 
+def close_cutoff(day, now):
+    if not day:
+        return now
+    start = datetime.combine(date.fromisoformat(day), datetime.min.time(), IST)
+    return min(now, start + timedelta(days=1, seconds=-1))
+
+
 def parse_drawer(tokens):
     if has_phrase(tokens, "galle se"):
         kind = "payout"
@@ -63,13 +71,13 @@ def parse_drawer(tokens):
     return {"kind": kind, "amount_paise": spoken_amount(tokens)}
 
 
-def _active_entries(db, shop_id, at):
+def _active_entries(db, shop_id, at, *, as_of=None):
     rows = db.q("""SELECT e.*, c.supersedes_id FROM drawer_entries e
         LEFT JOIN drawer_opening_corrections c ON c.shop_id = e.shop_id AND c.id = e.id
         WHERE e.shop_id = ? AND e.created_at BETWEEN ? AND ? AND e.reverses_id IS NULL
         AND NOT EXISTS (SELECT 1 FROM drawer_entries r
             WHERE r.shop_id = e.shop_id AND r.reverses_id = e.id AND r.created_at <= ?)
-        ORDER BY e.created_at, e.id""", (shop_id, iso(day_start(at)), iso(at), iso(at)))
+        ORDER BY e.created_at, e.id""", (shop_id, iso(day_start(at)), iso(at), iso(as_of or at)))
     opening = next((row for row in reversed(rows) if row["kind"] == "opening"), None)
     return [dict(row) for row in rows if row["kind"] != "opening" or row["id"] == opening["id"]]
 
@@ -126,8 +134,11 @@ def sales_estimate(db, shop_id, at, *, drawer=None, count=None, classified_at=No
         - sum(lines[kind]["amount_paise"] for kind in ("owner_cash", "supplier_refund") if kind in lines)
     )
     upi = lines["upi_received"]["amount_paise"] - lines["upi_repayments"]["amount_paise"]
+    shortfall = -min(cash or 0, 0)
+    cash = None if cash is None else max(cash, 0)
     return {"estimated": True, "start": drawer["start"], "end": drawer["end"], "lines": lines,
-            "cash_paise": cash, "upi_paise": upi, "total_paise": None if cash is None else cash + upi}
+            "cash_paise": cash, "upi_paise": upi, "shortfall_paise": shortfall,
+            "total_paise": None if cash is None else cash + max(upi, 0)}
 
 
 def estimate_message(estimate):
@@ -139,7 +150,7 @@ def estimate_message(estimate):
     return ("Bikri ka andaaza lagane ke liye galla giniye.", "बिक्री का अंदाज़ा लगाने के लिए गल्ला गिनिए।")
 
 
-def register_cash(db, shop_id, at, kind, amount_paise, note="", *, supersedes=None):
+def register_cash(db, shop_id, at, kind, amount_paise, note="", *, supersedes=None, as_of=None):
     """Record a confirmed opening, payout or count in the caller's transaction."""
     if kind in close_today.CASH_ADDITIONS:
         return close_today.add_cash(db, shop_id, at, kind, amount_paise, note)
@@ -149,7 +160,7 @@ def register_cash(db, shop_id, at, kind, amount_paise, note="", *, supersedes=No
         raise ValueError("Enter a valid cash amount in paise")
     if kind == "opening":
         if supersedes is not None:
-            entries = drawer_report(db, shop_id, at)["lines"]["opening"]["entries"]
+            entries = drawer_report(db, shop_id, at, as_of=as_of)["lines"]["opening"]["entries"]
             if not entries or entries[0]["id"] != supersedes:
                 return None
             entry_id = db.run("""INSERT INTO drawer_entries (shop_id, kind, amount_paise, note, created_at)
@@ -168,7 +179,7 @@ def register_cash(db, shop_id, at, kind, amount_paise, note="", *, supersedes=No
         return row["id"] if row else None
     reconciliation = None
     if kind == "count":
-        report = drawer_report(db, shop_id, at)
+        report = drawer_report(db, shop_id, at, as_of=as_of)
         reconciliation = json.dumps({"lines": report["lines"],
                                      "expected_paise": report["expected_paise"],
                                      "difference_paise": amount_paise - report["expected_paise"]})
@@ -187,9 +198,9 @@ def reverse_cash(db, shop_id, entry_id, at):
     return row["id"] if row else None
 
 
-def drawer_report(db, shop_id, at):
+def drawer_report(db, shop_id, at, *, as_of=None):
     start = day_start(at)
-    entries = _active_entries(db, shop_id, at)
+    entries = _active_entries(db, shop_id, at, as_of=as_of)
     opening = [row for row in entries if row["kind"] == "opening"]
     payouts = [{"source": "drawer", **row} for row in entries if row["kind"] == "payout"]
     payouts.extend({"source": "expense", **row} for row in expense_entries(db, shop_id, start, at)
@@ -201,7 +212,9 @@ def drawer_report(db, shop_id, at):
         "cash_repayments": credit.payment_entries(db, shop_id, start, at, pay_mode="cash"),
         "payouts": payouts,
     }
-    for entry in close_today.cash_additions(db, shop_id, start, at):
+    if as_of and as_of > at:
+        groups["cash_repayments"] = [row for row in groups["cash_repayments"] if not row["reversed"]]
+    for entry in close_today.cash_additions(db, shop_id, start, at, as_of=as_of):
         groups.setdefault(entry["kind"], []).append(entry)
     lines = {key: {"entries": rows, "amount_paise": sum(row["amount_paise"] for row in rows)}
              for key, rows in groups.items()}
@@ -266,7 +279,7 @@ def close_update(ctx, record, at):
     saved = record["evidence"]
     live = close_today.evidence(ctx, record["business_date"], at, saved["cash_lines"],
                                saved["udhaar_given_paise"], saved["cash_checked"])
-    if live == saved:
+    if live["estimated_paid_sales_paise"] is None or live == dict(saved, shortfall_paise=saved.get("shortfall_paise", 0)):
         return None
     return {"evidence": live, "sales_delta_paise": live["estimated_paid_sales_paise"] - saved["estimated_paid_sales_paise"],
             "unclassified_delta_paise": live["unclassified_paise"] - saved["unclassified_paise"]}
@@ -290,8 +303,53 @@ def close_message(value):
             f"यूपीआई का हिसाब बाकी {fmt.money_say(open_upi)}। नया उधार {fmt.money_say(value['udhaar_given_paise'])}।")
 
 
-def close_evidence(ctx, day, at, rows=(), cash_checked=()):
-    report = drawer_report(ctx.db, ctx.shop_id, at)
+def _payout_recipient(note, amount):
+    tokens = [token for token in tokenize(note) if not token.sep]
+    if has_phrase(tokens[:2], "galle se"):
+        tokens = tokens[2:]
+    words = [token.roman for token in tokens]
+    if "to" in words and "paid" in words:
+        return tuple(token.key for token in tokens[words.index("to") + 1:])
+    if "ko" in words:
+        tokens = tokens[:words.index("ko")]
+    if tokens and tokens[0].roman not in {"chai", "chay", "chaay"} and (number := read_number(tokens, 0)):
+        # Only remove an amount prefix if it is the amount that was recorded.
+        for end in (number[1] + 1, number[1]):
+            if end < len(tokens) and spoken_amount(tokens[:end], standalone=True) == amount:
+                tokens = tokens[end:]
+                break
+    return tuple(token.key for token in tokens)
+
+
+def recorded_close_rows(report, rows):
+    """Match each spoken row to at most one earlier, still-active ledger or drawer row."""
+    sources = {"payout": report["lines"]["payouts"]["entries"],
+               "cash_repayment": report["lines"]["cash_repayments"]["entries"]}
+    matched, used = {}, set()
+    for row in rows:
+        kind, amount = row["kind"], row["amount_paise"]
+        if kind not in sources or amount is None:
+            continue
+        key = row["customer_id"] if kind == "cash_repayment" else _payout_recipient(row["note"], amount)
+        if not key:
+            continue
+        for entry in sources[kind]:
+            identity = kind, entry["id"]
+            if (identity in used or entry["amount_paise"] != amount
+                    or (kind == "payout" and entry["source"] != "drawer")):
+                continue
+            existing = entry["customer_id"] if kind == "cash_repayment" else _payout_recipient(entry["note"], amount)
+            if existing == key:
+                matched[str(row["id"])] = entry["id"]
+                used.add(identity)
+                break
+    return matched
+
+
+def close_evidence(ctx, day, at, rows=(), cash_checked=(), shortfall=None):
+    cutoff = close_cutoff(day, at)
+    report = drawer_report(ctx.db, ctx.shop_id, cutoff, as_of=at)
+    recorded = recorded_close_rows(report, rows)
     count = report["latest_count"]
     source = report["lines"] if rows or not count else count["lines"]
     lines = {key: {"entries": list(source.get(key, {}).get("entries", [])),
@@ -300,13 +358,13 @@ def close_evidence(ctx, day, at, rows=(), cash_checked=()):
     if count:
         lines["counted"] = {"entries": [{key: count[key] for key in ("id", "created_at", "amount_paise")}],
                             "amount_paise": count["amount_paise"]}
-    udhaar = credit_given(ctx.db, ctx.shop_id, day_start(at), at)
+    udhaar = credit_given(ctx.db, ctx.shop_id, day_start(cutoff), cutoff)
     keys = {"count": "counted", "payout": "payouts", "repayment": "cash_repayments",
             "cash_repayment": "cash_repayments",
             "opening": "opening", **{key: key for key in close_today.CASH_ADDITIONS}}
     for row in rows:
         amount, kind = row["amount_paise"], row["kind"]
-        if amount is None:
+        if amount is None or str(row["id"]) in recorded:
             continue
         if kind == "credit":
             udhaar += amount
@@ -320,7 +378,10 @@ def close_evidence(ctx, day, at, rows=(), cash_checked=()):
         lines[key]["amount_paise"] += amount
         lines[key]["entries"].append({"amount_paise": amount, "note": row["customer_name"] or row["note"],
                                       "draft_row": row["id"]})
-    return close_today.evidence(ctx, day, at, lines, udhaar, cash_checked)
+    value = close_today.evidence(ctx, day, at, lines, udhaar, cash_checked, shortfall)
+    if rows:
+        value["recorded_rows"] = recorded
+    return value
 
 
 def save_close_review(ctx, action):
@@ -329,7 +390,8 @@ def save_close_review(ctx, action):
     current = close_today.latest_close(ctx.db, ctx.shop_id, day)
     # An earlier saved close remains available if the new draft is cancelled.
     previous = current["id"] if current and current["kind"] == "draft" else None
-    data = {key: action[key] for key in ("type", "rows", "unresolved", "day", "close", "cash_checked") if key in action}
+    data = {key: action[key] for key in ("type", "rows", "unresolved", "day", "close", "cash_checked", "shortfall", "past_close")
+            if key in action}
     if previous and data == current["evidence"]["action"]:
         return current
     evidence = {"action": data}
@@ -341,33 +403,69 @@ def build_close_review(ctx, draft):
     card = {"type": "galla.close_review", **draft}
     if "business_date" in draft:
         card["estimate"] = close_estimate(draft["estimate"])
+        for row in card["rows"]:
+            if str(row["id"]) in card["estimate"].get("recorded_rows", {}):
+                row["note"] = "Pehle se likha hai"
+                card["row_meta"][str(row["id"])]["status"] = "already_recorded"
     return card
+
+
+def shortfall_question(value):
+    amount = value["shortfall_paise"]
+    return (f"{fmt.money(amount)} kam hai. Kya hua? Kharcha, ghar le gaye, supplier ko diya, ya pata nahi?",
+            f"{fmt.money_say(amount)} कम हैं। क्या हुआ? खर्चा, घर ले गए, सप्लायर को दिया, या पता नहीं?")
+
+
+def answer_close_shortfall(ctx, pending, p):
+    missing = pending["card"].get("shortfall")
+    if not missing:
+        return None
+    from .. import counter_batch
+
+    def words(text):
+        return tuple(token.roman for token in tokenize(text) if not token.sep)
+
+    heard = words(p.heard)
+    for reason, labels in close_today.SHORTFALL_REASONS.items():
+        if heard in {words(label) for label in labels}:
+            return counter_batch.review(ctx.shop, dict(pending["action"], shortfall={
+                "reason": reason, "amount_paise": missing["amount_paise"],
+            }))
+    return None
 
 
 def save_close(ctx, rows, count_card):
     """Post the reviewed close inside the engine's transaction."""
     at = ctx.now()
+    day = count_card["day"]
+    cutoff = close_cutoff(day, at)
     opening = count_card["opening"]
+    report = drawer_report(ctx.db, ctx.shop_id, cutoff, as_of=at)
+    recorded = recorded_close_rows(report, rows)
+    if recorded != count_card.get("reviewed_recorded_rows", {}):
+        raise ValueError("Recorded rows changed")
     posted = []
     for row in sorted(rows, key=lambda row: row["kind"] == "count"):
         kind, amount = row["kind"], row["amount_paise"]
-        if kind == "opening" and opening and opening["amount_paise"] == amount:
+        if str(row["id"]) in recorded or (kind == "opening" and opening and opening["amount_paise"] == amount):
             continue
         if kind == "cash_repayment":
             entry_id = credit.record(ctx, row["customer_id"], "payment", amount, row["note"] or "Nakad jama",
-                                     at=at, pay_mode="cash")
+                                     at=cutoff, pay_mode="cash")
         else:
             supersedes = opening["id"] if kind == "opening" and opening else None
-            entry_id = register_cash(ctx.db, ctx.shop_id, at, kind, amount, row["note"], supersedes=supersedes)
+            entry_id = register_cash(ctx.db, ctx.shop_id, cutoff, kind, amount, row["note"], supersedes=supersedes, as_of=at)
         if entry_id is None:
             raise ValueError("Opening changed")
         posted.append({"id": entry_id, "kind": kind})
         if kind == "count":
-            count = drawer_report(ctx.db, ctx.shop_id, at)["latest_count"]
+            count = drawer_report(ctx.db, ctx.shop_id, cutoff, as_of=at)["latest_count"]
             ctx.shop.emit("drawer_counted", entry_id=entry_id, counted_paise=amount,
                           difference_paise=count["difference_paise"])
-    day = count_card["day"]
-    evidence = close_evidence(ctx, day, at, cash_checked=count_card.get("cash_checked", ()))
+    evidence = close_evidence(ctx, day, at, cash_checked=count_card.get("cash_checked", ()),
+                              shortfall=count_card.get("shortfall"))
+    if evidence["estimated_paid_sales_paise"] is None:
+        raise ValueError("Close needs a counted drawer and a reason for missing cash")
     record_id = close_today.append_close(ctx.db, ctx.shop_id, at, day, "close", {**evidence, "posted": posted},
                                         previous=count_card["draft_id"])
     return close_card(ctx, close_today.close_history(ctx.db, ctx.shop_id, record_id)[-1])
@@ -410,6 +508,9 @@ class GallaFeature(Feature):
     def detect(self, u):
         heard = " ".join(token.roman for token in u.tokens if not token.sep)
         intent = None
+        if heard in {"close yesterday", "kal ka hisaab band karo", "kal ka galla band karo",
+                     "kal ka hisaab band karein", "कल का हिसाब बंद करो"}:
+            return replace(u.core, intent="galla.close", confidence=1, extra={"strong": True, "days_ago": 1})
         if heard in {"close today", "try a no bill close", "aaj ka hisaab band karo", "aaj ka galla band karo",
                      "aaj ka din band karo", "bina bill ka hisaab"}:
             intent = "close"
@@ -430,7 +531,7 @@ class GallaFeature(Feature):
 
     def handle(self, ctx, p):
         if p.intent == "galla.close":
-            return replace(self._close(ctx), navigate="galla")
+            return replace(self._close(ctx, p.extra.get("days_ago", 0)), navigate="galla")
         if p.intent == "galla.reconcile":
             day = day_start(ctx.now()).date()
             if not has_phrase(tokenize(p.heard), "aaj"):
@@ -456,12 +557,12 @@ class GallaFeature(Feature):
                                                         for phrase in ("aaj galle mein", "आज गल्ले में")),
                                   "note": p.heard if kind == "payout" else ""})
 
-    def _close(self, ctx):
+    def _close(self, ctx, days_ago=0):
         from .. import counter_batch
         from ..engine import Reply
 
         at = ctx.now()
-        day = day_start(at).date().isoformat()
+        day = (day_start(at).date() - timedelta(days=days_ago)).isoformat()
         current = close_today.latest_close(ctx.db, ctx.shop_id, day)
         if current and current["kind"] == "draft":
             return counter_batch.review(ctx.shop, current["evidence"]["action"])
@@ -475,14 +576,14 @@ class GallaFeature(Feature):
                 text += f" Saved close {fmt.money(card['evidence']['estimated_paid_sales_paise'])}. 'Close update karo' boliye."
                 say += f" सेव किया हिसाब {fmt.money_say(card['evidence']['estimated_paid_sales_paise'])} है। क्लोज़ अपडेट करो बोलिए।"
             return Reply(text, say, card=card)
-        report = drawer_report(ctx.db, ctx.shop_id, at)
+        report = drawer_report(ctx.db, ctx.shop_id, close_cutoff(day, at), as_of=at)
         count = report["latest_count"]
         missing = [] if report["lines"]["opening"]["entries"] else ["opening"]
         rows = [self._close_row(i, key) for i, key in enumerate([*missing, "count"], 1)]
         if count:
             rows[-1]["amount_paise"] = count["amount_paise"]
         return counter_batch.review(ctx.shop, {"type": "counter_batch", "day": day, "rows": rows,
-                                              "unresolved": [], "close": True})
+                                              "unresolved": [], "close": True, "past_close": bool(days_ago)})
 
     @staticmethod
     def _close_row(index, kind, amount=None):
@@ -494,7 +595,8 @@ class GallaFeature(Feature):
         from ..engine import Reply
 
         at = ctx.now()
-        day = day_start(at).date().isoformat()
+        pending = ctx.shop._pending() or {}
+        day = pending.get("action", {}).get("day") or day_start(at).date().isoformat()
         current = close_today.latest_close(ctx.db, ctx.shop_id, day)
         if not current or current["kind"] != "draft":
             return Reply("Pehle 'close today' boliye.", "पहले आज का हिसाब खोलिए।", "ask", status="asked")
@@ -565,6 +667,12 @@ class GallaFeature(Feature):
             report = drawer_report(ctx.db, ctx.shop_id, at)
             count = {"id": None, "amount_paise": amount, "created_at": iso(at), "lines": report["lines"]}
             card = self._count_card(ctx, at, report, count, action.get("estimate_first", False))
+            if card["show_estimate"] and card["sales_estimate"]["shortfall_paise"]:
+                from .. import counter_batch
+
+                return counter_batch.review(ctx.shop, {"type": "counter_batch", "day": day_start(at).date().isoformat(),
+                                                       "rows": [self._close_row(1, "count", amount)],
+                                                       "unresolved": [], "close": True})
             result, result_hi = (estimate_message(card["sales_estimate"]) if card["show_estimate"] else
                                  count_message(card["difference_paise"]))
             text = f"Galle mein {fmt.money(amount)} gine. {result} Likhun?"
@@ -663,12 +771,14 @@ class GallaFeature(Feature):
         record = close_today.latest_close(ctx.db, ctx.shop_id, day.isoformat())
         yesterday = close_today.latest_close(ctx.db, ctx.shop_id, (day - timedelta(days=1)).isoformat())
         closing = {"day": day.isoformat(), "draft": None, "record": None, "updated_evidence": None,
+                   "yesterday_draft": yesterday["id"] if yesterday and yesterday["kind"] == "draft" else None,
                    "yesterday": close_card(ctx, yesterday) if yesterday and yesterday["kind"] != "draft" else None}
         if closing["yesterday"]:
             closing["yesterday"]["update"] = close_update(ctx, closing["yesterday"], at)
         if record and record["kind"] == "draft":
             action = record["evidence"]["action"]
-            value = close_evidence(ctx, day.isoformat(), at, action["rows"], action.get("cash_checked", ()))
+            value = close_evidence(ctx, day.isoformat(), at, action["rows"], action.get("cash_checked", ()),
+                                   shortfall=action.get("shortfall"))
             closing["draft"] = {"id": record["id"], "evidence": value, "estimate": close_estimate(value)}
         elif record:
             closing["record"] = close_card(ctx, record)

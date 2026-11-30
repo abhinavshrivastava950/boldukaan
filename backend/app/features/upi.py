@@ -358,6 +358,7 @@ def parse_statement_csv(content: str) -> list[StatementEntry]:
 
 def reconcile_statement(
     statement: list[StatementEntry], books: list[StatementEntry], *, window: timedelta = timedelta(days=1),
+    reference_window: bool = True,
 ) -> Reconciliation:
     """Pair unique references first, then unambiguous amount and time matches."""
     if window < timedelta(0):
@@ -383,7 +384,9 @@ def reconcile_statement(
         reserved_books.update(right)
         if len(left) == len(right) == 1:
             i, j = left[0], right[0]
-            if statement[i].amount_paise == books[j].amount_paise and close_in_time(statement[i], books[j]):
+            if statement[i].amount_paise == books[j].amount_paise and (
+                not reference_window or close_in_time(statement[i], books[j])
+            ):
                 paired[i] = j
 
     for grouped, reserved in ((statement_refs, reserved_statement), (book_refs, reserved_books)):
@@ -482,8 +485,8 @@ _ACTIVE_BULK = """
 """
 
 
-def received_entries(ctx: Ctx, start: datetime, end: datetime, *,
-                     classified_at: datetime | None = None) -> list[dict]:
+def _recorded_receipts(ctx: Ctx, start: datetime, end: datetime, *,
+                       classified_at: datetime | None = None) -> list[dict]:
     """Trace UPI received within an inclusive IST range, classified as of the cutoff.
 
     A bank notification sets the receipt date even if it is matched on a later day.
@@ -501,9 +504,11 @@ def received_entries(ctx: Ctx, start: datetime, end: datetime, *,
                 ON u.shop_id = r.shop_id AND u.batch_id = r.batch_id AND u.created_at <= :cutoff
             WHERE r.shop_id = :shop AND r.created_at <= :cutoff GROUP BY r.inbox_id
         )
-        SELECT i.*, COALESCE(d.occurred_at, bulk.accepted_at, i.created_at) AS received_at FROM upi_inbox i
+        SELECT i.*, s.entry_id AS statement_entry_id,
+               COALESCE(d.occurred_at, bulk.accepted_at, i.created_at) AS received_at FROM upi_inbox i
         LEFT JOIN bulk ON bulk.inbox_id = i.id
         LEFT JOIN upi_inbox_dates d ON d.shop_id = i.shop_id AND d.inbox_id = i.id
+        LEFT JOIN upi_statement_inbox s ON s.shop_id = i.shop_id AND s.inbox_id = i.id
         WHERE i.shop_id = :shop AND i.created_at <= :cutoff
           AND (bulk.inbox_id IS NULL OR bulk.accepted_at IS NOT NULL)
         ORDER BY received_at, i.id
@@ -511,6 +516,10 @@ def received_entries(ctx: Ctx, start: datetime, end: datetime, *,
     ledger = {row["id"]: row for row in credit.payment_entries(
         ctx.db, ctx.shop_id, datetime.min.replace(tzinfo=IST), cutoff, pay_mode="upi",
     )}
+    allocation_payments = {}
+    for posting in upi_classification.payment_postings(ctx):
+        if payment := ledger.pop(posting["ledger_id"], None):
+            allocation_payments[posting["classification_id"]] = payment
     bills = {row["id"]: row for row in sales.payment_entries(
         ctx.db, ctx.shop_id, datetime.min.replace(tzinfo=IST), cutoff, pay_mode="upi",
     )}
@@ -537,17 +546,21 @@ def received_entries(ctx: Ctx, start: datetime, end: datetime, *,
         kind, booked = match or (None, {})
         amount = entry["amount_paise"]
         classified = classifications.get(entry["id"]) if source == "upi_inbox" and kind is None else None
+        allocated_payment = allocation_payments.get(classified["id"], {}) if classified else {}
         sale = classified["sale_paise"] if classified else amount if kind == "bill_payment" else 0
-        old_udhaar = classified["old_udhaar_paise"] if classified else amount if kind == "ledger" else 0
+        old_udhaar = classified["old_udhaar_paise"] if allocated_payment else amount if kind == "ledger" else 0
+        owner = classified["owner_paise"] if classified else 0
         return {
             "id": entry["id"], "receipt_id": f"{source}:{entry['id']}", "source": source,
             "reference": reference, "ref": reference, "created_at": at, "amount_paise": entry["amount_paise"],
-            "matched": "khata" if kind == "ledger" else "bill" if kind == "bill_payment" else "unassigned",
+            "matched": "khata" if kind == "ledger" or allocated_payment else "bill" if kind == "bill_payment" else "unassigned",
             "bill_id": booked.get("bill_id") if kind == "bill_payment" else None,
-            "ledger_id": booked.get("id") if kind == "ledger" else None,
-            "customer_id": booked.get("customer_id"), "matched_at": booked.get("created_at"),
+            "ledger_id": booked.get("id") if kind == "ledger" else allocated_payment.get("id"),
+            "customer_id": (allocated_payment or booked).get("customer_id"),
+            "matched_at": (allocated_payment or booked).get("created_at"),
             "classification_id": classified["id"] if classified else None,
-            "sale_paise": sale, "old_udhaar_paise": old_udhaar, "unclassified_paise": amount - sale - old_udhaar,
+            "sale_paise": sale, "old_udhaar_paise": old_udhaar, "owner_paise": owner,
+            "unclassified_paise": amount - sale - old_udhaar - owner,
         }
 
     for row in inbox:
@@ -565,12 +578,37 @@ def received_entries(ctx: Ctx, start: datetime, end: datetime, *,
             else:
                 used.add(key)
         if first <= row["received_at"] <= last:
-            receipts.append(trace("upi_inbox", row, row["received_at"], reference, match))
+            item = trace("upi_inbox", row, row["received_at"], reference, match)
+            if row["statement_entry_id"]:
+                receipt_id = f"statement:{row['statement_entry_id']}"
+                item.update(id=receipt_id, receipt_id=receipt_id, source="upi_statement")
+            receipts.append(item)
     for source, records in (("bill_payment", bills), ("ledger", ledger)):
         for row in records.values():
             if (source, row["id"]) not in used and first <= row["created_at"] <= last:
                 receipts.append(trace(source, row, row["created_at"], row["ref"], (source, row)))
-    return sorted(receipts, key=lambda row: (row["created_at"], row["source"], row["id"]))
+    return receipts
+
+
+_UPI_EPOCH = datetime(2000, 1, 1, tzinfo=IST)
+
+
+def received_entries(ctx: Ctx, start: datetime, end: datetime, *,
+                     classified_at: datetime | None = None) -> list[dict]:
+    """Trace bank credits once, including credits known only from a statement."""
+    start, end = _as_aware(start), _as_aware(end)
+    cutoff = max(end, _as_aware(classified_at)) if classified_at else end
+    statements = _statement_entries(ctx, cutoff)
+    if statements:
+        recorded = _recorded_receipts(ctx, _UPI_EPOCH, cutoff)
+        books = [row for row in recorded if row["source"] != "upi_statement"]
+        allocations = {row["receipt_id"]: row for row in recorded if row["source"] == "upi_statement"}
+        receipts = _include_statement_receipts(_reconcile_receipts(statements, books), books, allocations)
+    else:
+        receipts = _recorded_receipts(ctx, start, end, classified_at=classified_at)
+    first, last = iso(start), iso(end)
+    return sorted((row for row in receipts if first <= row["created_at"] <= last),
+                  key=lambda row: (row["created_at"], row["source"], row["id"]))
 
 
 def daily_upi_entries(ctx: Ctx, start: datetime, end: datetime, *,
@@ -582,7 +620,11 @@ def upi_totals(ctx: Ctx, start: datetime, end: datetime, *,
                classified_at: datetime | None = None) -> dict[str, int]:
     counts = Counter()
     for row in received_entries(ctx, start, end, classified_at=classified_at):
-        counts[row["matched"]] += row["amount_paise"]
+        if row["matched"] == "khata":
+            counts["khata"] += row["old_udhaar_paise"]
+            counts["unassigned"] += row["amount_paise"] - row["old_udhaar_paise"]
+        else:
+            counts[row["matched"]] += row["amount_paise"]
     return {"received_paise": sum(counts.values()), "khata_paise": counts["khata"],
             "unassigned_paise": counts["unassigned"]}
 
@@ -611,23 +653,37 @@ def _bulk_days(rows: list[dict]) -> tuple[str, str]:
 
 def close_upi_summary(entries: list[dict]) -> dict[str, int]:
     """Classified UPI amounts for estimated paid sales and the open questions."""
-    return {field: sum(entry[field] for entry in entries)
-            for field in ("sale_paise", "old_udhaar_paise", "unclassified_paise")}
+    return {field: sum(entry.get(field, 0) for entry in entries)
+            for field in ("sale_paise", "old_udhaar_paise", "owner_paise", "unclassified_paise")}
 
 
-def _classifiable_receipt(ctx: Ctx, inbox_id: int) -> dict | None:
+def _classification_amounts(action: dict) -> dict[str, int]:
+    return {key: action.get(key, 0) for key in ("sale_paise", "old_udhaar_paise", "owner_paise")}
+
+
+def _classifiable_receipt(ctx: Ctx, inbox_id: int | str) -> dict | None:
+    if isinstance(inbox_id, str):
+        return next((row for row in received_entries(ctx, _UPI_EPOCH, ctx.now())
+                     if row["receipt_id"] == inbox_id and (row["matched"] == "unassigned" or row["classification_id"])), None)
     entry = _inbox_entry(ctx, inbox_id)
     if entry is None:
         return None
     return next((row for row in received_entries(ctx, datetime.fromisoformat(entry["occurred_at"] or entry["created_at"]), ctx.now())
-                 if row["source"] == "upi_inbox" and row["id"] == inbox_id and row["matched"] == "unassigned"), None)
+                 if row["source"] == "upi_inbox" and row["id"] == inbox_id
+                 and (row["matched"] == "unassigned" or row["classification_id"])), None)
 
 
 _ALLOCATION_WORDS = {
     "aaj ki sale": "sale", "aaj ki bikri": "sale", "आज की सेल": "sale", "आज की बिक्री": "sale",
     "purana udhaar": "old_udhaar", "purana udhar": "old_udhaar", "पुराना उधार": "old_udhaar",
 }
+_OWNER_WORDS = {"apna paisa", "bikri nahi", "apna paisa bikri nahi", "अपना पैसा", "बिक्री नहीं", "owner transfer", "personal transfer"}
 _ALLOCATION_LABEL = "|".join(_ALLOCATION_WORDS)
+_RECEIPT_ID = r"(?:[1-9][0-9]{0,17}|statement:[1-9][0-9]{0,17}:[1-9][0-9]{0,8})"
+
+
+def _parse_receipt_id(value: str) -> str | int:
+    return int(value) if value.isdecimal() else value
 
 
 def _spoken_allocation_paise(text: str) -> int | None:
@@ -645,15 +701,20 @@ def _spoken_allocation_paise(text: str) -> int | None:
 
 
 def _parse_classification(text: str) -> dict | None:
-    if match := re.fullmatch(r"upi classify ([0-9]{1,18}) (sale|old_udhaar)", text):
-        return {"inbox_id": int(match[1]), "kind": match[2]}
-    if match := re.fullmatch(r"upi classify ([0-9]{1,18}) split ([0-9]{1,18}) ([0-9]{1,18})", text):
-        return {"inbox_id": int(match[1]), "kind": "split", "sale_paise": int(match[2]), "old_udhaar_paise": int(match[3])}
+    if match := re.fullmatch(rf"upi classify ({_RECEIPT_ID}) (sale|old_udhaar|owner)", text):
+        return {"inbox_id": _parse_receipt_id(match[1]), "kind": match[2]}
+    if match := re.fullmatch(rf"upi classify ({_RECEIPT_ID}) split ([0-9]{{1,18}}) ([0-9]{{1,18}})", text):
+        return {"inbox_id": _parse_receipt_id(match[1]), "kind": "split",
+                "sale_paise": int(match[2]), "old_udhaar_paise": int(match[3])}
     inbox_id = None
     if match := re.fullmatch(r"(?:upi|यूपीआई) #?(\d{1,18}) (.+)", text):
         inbox_id, text = int(match[1]), match[2]
+    elif match := re.fullmatch(r"(?:upi |यूपीआई )?(?:statement|स्टेटमेंट) (\d{1,18}) (\d{1,9}) (.+)", text):
+        inbox_id, text = f"statement:{int(match[1])}:{int(match[2])}", match[3]
     if kind := _ALLOCATION_WORDS.get(text):
         return {"inbox_id": inbox_id, "kind": kind}
+    if text in _OWNER_WORDS:
+        return {"inbox_id": inbox_id, "kind": "owner"}
     if match := re.fullmatch(rf"(.+?) ({_ALLOCATION_LABEL})[, ]+(?:aur |और )?(.+?) ({_ALLOCATION_LABEL})", text):
         parts = {_ALLOCATION_WORDS[match[2]] + "_paise": _spoken_allocation_paise(match[1]),
                  _ALLOCATION_WORDS[match[4]] + "_paise": _spoken_allocation_paise(match[3])}
@@ -676,45 +737,104 @@ def _known_bulk_refs(ctx: Ctx) -> set[str]:
     """, {"shop": ctx.shop_id})}
 
 
-def _book_entries(ctx: Ctx) -> list[StatementEntry]:
-    args = (ctx.shop_id,)
-    bill_rows = ctx.db.q(
-        "SELECT p.id, p.amount_paise, b.created_at, COALESCE(p.ref, i.reference) AS reference"
-        " FROM bill_payments p JOIN bills b ON b.shop_id = p.shop_id AND b.id = p.bill_id"
-        " LEFT JOIN upi_inbox_matches m ON m.shop_id = b.shop_id AND m.bill_id = b.id"
-        " LEFT JOIN upi_inbox i ON i.shop_id = m.shop_id AND i.id = m.inbox_id"
-        " WHERE p.shop_id = ? AND p.mode = 'upi' AND b.status = 'closed' ORDER BY p.id", args,
-    )
-    ledger_rows = ctx.db.q(
-        "SELECT l.id, l.amount_paise, l.created_at, COALESCE(l.ref, i.reference) AS reference FROM ledger l"
-        " LEFT JOIN upi_inbox_matches m ON m.shop_id = l.shop_id AND m.ledger_id = l.id"
-        " LEFT JOIN upi_inbox i ON i.shop_id = m.shop_id AND i.id = m.inbox_id"
-        " WHERE l.shop_id = ? AND l.type = 'payment' AND l.reversed = 0 AND l.pay_mode = 'upi' ORDER BY l.id", args,
-    )
-    bulk_rows = ctx.db.q(f"""
-        SELECT r.inbox_id AS id, r.amount_paise, r.created_at, r.reference FROM ({_ACTIVE_BULK}) r
-        WHERE NOT EXISTS (
-            SELECT 1 FROM upi_inbox_matches m
-            LEFT JOIN ledger l ON l.shop_id = m.shop_id AND l.id = m.ledger_id
-            LEFT JOIN bills b ON b.shop_id = m.shop_id AND b.id = m.bill_id
-            WHERE m.shop_id = :shop AND m.inbox_id = r.inbox_id AND (l.reversed = 0 OR b.status = 'closed')
-        )
-    """, {"shop": ctx.shop_id})
-    return [
-        StatementEntry(f"{kind}:{row['id']}", row["amount_paise"], datetime.fromisoformat(row["created_at"]), row["reference"])
-        for kind, rows in (("bill", bill_rows), ("ledger", ledger_rows), ("inbox", bulk_rows)) for row in rows
-    ]
+def _statement_entries(ctx: Ctx, cutoff: datetime) -> list[StatementEntry]:
+    rows = ctx.db.q("SELECT id, csv FROM upi_statements WHERE shop_id = ? AND created_at <= ? ORDER BY id",
+                    (ctx.shop_id, iso(cutoff)))
+    entries = []
+    seen = Counter()
+    for row in rows:
+        counts = Counter()
+        for entry in parse_statement_csv(row["csv"]):
+            key = (entry.reference, entry.amount_paise, None if entry.reference else entry.timestamp)
+            counts[key] += 1
+            # Overlapping exports repeat rows. Retain multiplicity within a file
+            # when there is no reference to identify individual transactions.
+            if counts[key] <= seen[key] or entry.reference and counts[key] > 1:
+                continue
+            entries.append(StatementEntry(f"{row['id']}:{entry.id}", entry.amount_paise,
+                                          entry.timestamp, entry.reference))
+        seen |= counts
+    return entries
 
 
-def _reconciliation_card(ctx: Ctx, statement: list[StatementEntry]) -> dict:
-    result = reconcile_statement(statement, _book_entries(ctx))
+def statement_reconciliation(ctx: Ctx, *, cutoff: datetime | None = None) -> Reconciliation:
+    """Match every imported statement against the shop's receipts as of cutoff."""
+    cutoff = cutoff or ctx.now()
+    statement = _statement_entries(ctx, cutoff)
+    receipts = [row for row in _recorded_receipts(ctx, _UPI_EPOCH, cutoff) if row["source"] != "upi_statement"]
+    return _reconcile_receipts(statement, receipts)
+
+
+def _reconcile_receipts(statement: list[StatementEntry], receipts: list[dict]) -> Reconciliation:
+    books = [StatementEntry(row["receipt_id"], row["amount_paise"],
+                            datetime.fromisoformat(row["created_at"]), row["reference"]) for row in receipts]
+    return reconcile_statement(statement, books, reference_window=False)
+
+
+def _classifiable_statement_entries(result: Reconciliation) -> list[StatementEntry]:
+    evidence = (*result.statement_only, *result.books_only, *(entry for entry, _ in result.matched))
+    refs = Counter(row.reference for row in evidence if row.reference)
+    return [row for row in result.statement_only if not row.reference or refs[row.reference] == 1]
+
+
+def _include_statement_receipts(result: Reconciliation, books: list[dict], allocations: dict[str, dict]) -> list[dict]:
+    by_id = {row["receipt_id"]: row for row in books}
+    allowed = {entry.id for entry in _classifiable_statement_entries(result)}
+    for entry in result.statement_only:
+        receipt_id = f"statement:{entry.id}"
+        allocated = allocations.get(receipt_id)
+        if allocated and (allocated["classification_id"] or allocated["matched"] != "unassigned"):
+            by_id[receipt_id] = dict(allocated, reference=entry.reference, ref=entry.reference)
+        elif entry.id in allowed:
+            by_id[receipt_id] = _statement_trace(entry)
+    for entry, book in result.matched:
+        booked = by_id[book.id]
+        receipt_id = f"statement:{entry.id}"
+        allocated = allocations.get(receipt_id)
+        if allocated and allocated["classification_id"] and booked["matched"] == "unassigned" and not booked["classification_id"]:
+            del by_id[book.id]
+            by_id[receipt_id] = dict(allocated, reference=entry.reference, ref=entry.reference)
+    return list(by_id.values())
+
+
+def _statement_trace(entry: StatementEntry) -> dict:
+    receipt_id = f"statement:{entry.id}"
+    return {"id": receipt_id, "receipt_id": receipt_id, "source": "upi_statement", "reference": entry.reference,
+            "ref": entry.reference, "created_at": iso(entry.timestamp), "amount_paise": entry.amount_paise,
+            "matched": "unassigned", "bill_id": None, "ledger_id": None, "customer_id": None, "matched_at": None,
+            "classification_id": None, "sale_paise": 0, "old_udhaar_paise": 0, "owner_paise": 0,
+            "unclassified_paise": entry.amount_paise}
+
+
+def _classification_inbox_id(ctx: Ctx, receipt: dict) -> int:
+    if receipt["source"] != "upi_statement":
+        return receipt["id"]
+    entry_id = receipt["id"].removeprefix("statement:")
+    link = ctx.db.one("SELECT inbox_id FROM upi_statement_inbox WHERE shop_id = ? AND entry_id = ?",
+                      (ctx.shop_id, entry_id))
+    if link:
+        return link["inbox_id"]
+    reference = receipt["reference"]
+    if reference and ctx.db.one("SELECT 1 FROM upi_inbox WHERE shop_id = ? AND reference = ?",
+                                (ctx.shop_id, reference)):
+        reference = None  # An inactive inbox row can still reserve the reference.
+    inbox_id = _save_inbox(ctx, {"amount_paise": receipt["amount_paise"], "payer": None, "vpa": None,
+                                "reference": reference, "occurred_at": receipt["created_at"]}, ctx.now())
+    ctx.db.run("INSERT INTO upi_statement_inbox VALUES (?, ?, ?)", (ctx.shop_id, entry_id, inbox_id))
+    return inbox_id
+
+
+def _reconciliation_card(ctx: Ctx) -> dict:
+    result = statement_reconciliation(ctx)
+    allowed = {entry.id for entry in _classifiable_statement_entries(result)}
 
     def entry_dict(entry: StatementEntry) -> dict:
         return {**asdict(entry), "timestamp": entry.timestamp.isoformat()}
 
     return {"type": "upi.reconciliation",
             "matched": [{"statement": entry_dict(left), "book": entry_dict(right)} for left, right in result.matched],
-            "statement_only": [entry_dict(entry) for entry in result.statement_only],
+            "statement_only": [{**entry_dict(entry), "receipt_id": f"statement:{entry.id}", "classifiable": entry.id in allowed}
+                               for entry in result.statement_only],
             "books_only": [entry_dict(entry) for entry in result.books_only]}
 
 
@@ -731,7 +851,7 @@ class _BulkBody(BaseModel):
 
 
 class _ClassificationBody(BaseModel):
-    kind: Literal["sale", "old_udhaar", "split"]
+    kind: Literal["sale", "old_udhaar", "split", "owner"]
     sale_paise: int | None = Field(None, gt=0, lt=10**18, strict=True)
     old_udhaar_paise: int | None = Field(None, gt=0, lt=10**18, strict=True)
 
@@ -814,7 +934,7 @@ def _classifications(request: Request, day: date | None = None):
 
 
 @_router.post("/classifications/{inbox_id}")
-def _propose_classification(request: Request, inbox_id: Annotated[int, PathParam(gt=0, lt=10**18)],
+def _propose_classification(request: Request, inbox_id: Annotated[str, PathParam(pattern=rf"^{_RECEIPT_ID}$")],
                             body: _ClassificationBody,
                             idempotency_key: Annotated[str | None, Header(max_length=64)] = None):
     parts = (body.sale_paise, body.old_udhaar_paise)
@@ -844,14 +964,13 @@ def _post_statement(request: Request, body: _StatementBody, idempotency_key: str
     with ctx.db.lock, ctx.db.transaction():
         if idempotency_key is not None:
             prior = ctx.db.one(
-                "SELECT s.csv FROM upi_statement_requests r"
-                " JOIN upi_statements s ON s.shop_id = r.shop_id AND s.digest = r.digest"
+                "SELECT 1 FROM upi_statement_requests r"
                 " WHERE r.shop_id = ? AND r.request_key = ?", (ctx.shop_id, idempotency_key),
             )
             if prior is not None:
-                return _reconciliation_card(ctx, parse_statement_csv(prior["csv"]))
+                return _reconciliation_card(ctx)
         try:
-            entries = parse_statement_csv(body.csv)
+            parse_statement_csv(body.csv)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         digest = hashlib.sha256(body.csv.encode("utf-8")).hexdigest()
@@ -860,7 +979,7 @@ def _post_statement(request: Request, body: _StatementBody, idempotency_key: str
         if idempotency_key is not None:
             ctx.db.run("INSERT INTO upi_statement_requests (shop_id, request_key, digest) VALUES (?, ?, ?)",
                        (ctx.shop_id, idempotency_key, digest))
-        return _reconciliation_card(ctx, entries)
+        return _reconciliation_card(ctx)
 
 
 @_router.post("/webhook")
@@ -923,6 +1042,14 @@ class UpiFeature(Feature):
         csv TEXT NOT NULL,
         created_at TEXT NOT NULL,
         UNIQUE (shop_id, digest)
+    );
+    CREATE TABLE IF NOT EXISTS upi_statement_inbox (
+        shop_id INTEGER NOT NULL,
+        entry_id TEXT NOT NULL,
+        inbox_id INTEGER NOT NULL,
+        PRIMARY KEY (shop_id, entry_id),
+        UNIQUE (shop_id, inbox_id),
+        FOREIGN KEY (shop_id, inbox_id) REFERENCES upi_inbox(shop_id, id)
     );
     CREATE TABLE IF NOT EXISTS upi_statement_requests (
         shop_id INTEGER NOT NULL REFERENCES shops(id),
@@ -1064,11 +1191,11 @@ class UpiFeature(Feature):
             )
             return Reply(text, say, card={"type": "upi.inbox", **state})
         if op == "reconcile":
-            row = ctx.db.one("SELECT csv FROM upi_statements WHERE shop_id = ? ORDER BY id DESC LIMIT 1", (ctx.shop_id,))
+            row = ctx.db.one("SELECT 1 FROM upi_statements WHERE shop_id = ? LIMIT 1", (ctx.shop_id,))
             if not row:
                 return Reply("Pehle UPI statement ki CSV daliye.", "पहले यूपीआई स्टेटमेंट की सीएसवी डालिए।",
                              card={"type": "upi.inbox", "needs_statement": True, **self.state(ctx)})
-            card = _reconciliation_card(ctx, parse_statement_csv(row["csv"]))
+            card = _reconciliation_card(ctx)
             count = len(card["matched"])
             return Reply(f"{count} UPI payment mil gaye.", f"{count} यूपीआई भुगतान मिल गए।", card=card)
         return None
@@ -1098,18 +1225,67 @@ class UpiFeature(Feature):
         kind = proposal["kind"]
         sale = amount if kind == "sale" else proposal.get("sale_paise", 0)
         old = amount if kind == "old_udhaar" else proposal.get("old_udhaar_paise", 0)
-        if sale + old != amount or (kind == "split" and not (sale > 0 and old > 0)):
+        owner = amount if kind == "owner" else 0
+        if sale + old + owner != amount or (kind == "split" and not (sale > 0 and old > 0)):
             return Reply(f"Dono rakam milkar {money(amount)} honi chahiye.",
                          f"दोनों रकम मिलकर {money_say(amount)} होनी चाहिए।", "warn", status="failed")
         action = {"feature": self.name, "op": "classify", "inbox_id": inbox_id,
-                  "classification_id": row["classification_id"], "sale_paise": sale, "old_udhaar_paise": old}
+                  "classification_id": row["classification_id"], "sale_paise": sale, "old_udhaar_paise": old,
+                  "owner_paise": owner}
+        if old:
+            return self._ask_classification_customer(ctx, action)
+        return self._confirm_classification(ctx, row, action)
+
+    def _ask_classification_customer(self, ctx: Ctx, action: dict, choices=()) -> Reply:
+        old = action["old_udhaar_paise"]
+        customers = ctx.shop.customers()
+        options = [{"label": customer["name"], "send": f"UPI khata {customer['id']}"}
+                   for customer in customers if customer["id"] in choices]
+        text = f"{money(old)} purana udhaar. Kiska khata? Naam boliye."
+        say = f"{money_say(old)} पुराना उधार। किसका खाता? नाम बोलिए।"
+        if options:
+            names = " ya ".join(option["label"] for option in options)
+            names_hi = " या ".join(customer["name_hi"] for customer in customers if customer["id"] in choices)
+            text, say = f"Kaun se khate mein: {names}?", f"कौन से खाते में: {names_hi}?"
+        elif not customers:
+            text += " Pehle Khata mein grahak jodiye."
+            say += " पहले खाते में ग्राहक जोड़िए।"
+        reply = ctx.shop.ask(self.name, "classification_customer", text, say,
+                             {"proposal": action, "choices": list(choices)}, options)
+        reply.card = {"type": "upi.classification", **_classification_amounts(action)}
+        return reply
+
+    def _confirm_classification(self, ctx: Ctx, row: dict, action: dict) -> Reply:
+        sale, old, owner = _classification_amounts(action).values()
+        receipt_id = action["inbox_id"]
+        number = str(receipt_id).removeprefix("statement:").replace(":", " ")
+        label, label_hi = (f"UPI #{number}", f"यूपीआई {number}") if isinstance(receipt_id, int) else (
+            f"Statement {number}", f"स्टेटमेंट {number}")
         today = datetime.fromisoformat(row["created_at"]).date() == ctx.now().date()
         sale_label, sale_say = ("aaj ki bikri", "आज की बिक्री") if today else ("us din ki bikri", "उस दिन की बिक्री")
-        return ctx.shop.confirm(action,
-                                f"UPI #{inbox_id}: {money(sale)} {sale_label} aur {money(old)} purana udhaar likhun?",
-                                f"यूपीआई {inbox_id}: {money_say(sale)} {sale_say} और {money_say(old)} पुराना उधार लिखूँ?",
-                                card={"type": "upi.classification", "receipt": row,
-                                      "sale_paise": sale, "old_udhaar_paise": old})
+        labels, spoken = [], []
+        name = None
+        if sale:
+            labels.append(f"{money(sale)} {sale_label}")
+            spoken.append(f"{money_say(sale)} {sale_say}")
+        if owner:
+            labels.append(f"{money(owner)} apna paisa, bikri nahi")
+            spoken.append(f"{money_say(owner)} अपना पैसा, बिक्री नहीं")
+        tail, tail_hi = "", ""
+        if old:
+            customer = ctx.shop.customer(action["customer_id"])
+            name = customer["name"]
+            labels.append(f"{money(old)} {name} ke purane udhaar mein jama")
+            spoken.append(f"{money_say(old)} {customer['name_hi']} के पुराने उधार में जमा")
+            advance = old - max(0, ctx.shop.balance(customer["id"]) +
+                                (row["old_udhaar_paise"] if row["customer_id"] == customer["id"] else 0))
+            if advance > 0:
+                tail = f" {money(advance)} advance jama hoga."
+                tail_hi = f" {money_say(advance)} एडवांस जमा होगा।"
+        return ctx.shop.confirm(action, f"{label}: {' aur '.join(labels)} likhun?{tail}",
+                                f"{label_hi}: {' और '.join(spoken)} लिखूँ?{tail_hi}",
+                                card={"type": "upi.classification", "receipt": row, "customer_name": name,
+                                      **_classification_amounts(action)})
 
     def _bulk_plan(self, ctx: Ctx, batch_id: int) -> dict | None:
         batch = ctx.db.one("SELECT parsed, unread FROM upi_bulk_batches WHERE shop_id = ? AND id = ?", (ctx.shop_id, batch_id))
@@ -1317,6 +1493,27 @@ class UpiFeature(Feature):
 
     def answer(self, ctx: Ctx, pending: dict, p: Parse) -> Reply | None:
         data = pending["data"]
+        if pending["feature_kind"] == "classification_customer":
+            action = data["proposal"]
+            heard = p.transcript or p.heard
+            customers = ctx.shop.customers()
+            match = re.fullmatch(r"upi khata (\d{1,18})", canonical(heard))
+            if match and int(match[1]) in data["choices"]:
+                ids = [int(match[1])]
+            else:
+                ids, _ = Matcher([], customers).spoken_customer(heard)
+            if len(ids) != 1:
+                if not ids and p.intent not in {"unknown", "empty", "confirm", "add_items"}:
+                    return None
+                choices = ids or sorted(_customer_candidates(heard, customers)) or data["choices"]
+                return self._ask_classification_customer(ctx, action, choices)
+            row = _classifiable_receipt(ctx, action["inbox_id"])
+            if row is None or row["classification_id"] != action["classification_id"]:
+                from ..engine import Reply
+
+                return Reply("Payment ka hisaab badal gaya. Dobara chuniye.",
+                             "भुगतान का हिसाब बदल गया। दोबारा चुनिए।", "warn", status="failed")
+            return self._confirm_classification(ctx, row, dict(action, customer_id=ids[0]))
         entry = _inbox_entry(ctx, data["inbox_id"])
         if not entry:
             return None
@@ -1360,10 +1557,23 @@ class UpiFeature(Feature):
             if row is None or row["classification_id"] != action["classification_id"]:
                 return Reply("Payment ka hisaab badal gaya. Dobara chuniye.",
                              "भुगतान का हिसाब बदल गया। दोबारा चुनिए।", "warn", status="failed")
-            event_id = upi_classification.append_classification(ctx, inbox_id, action["sale_paise"], action["old_udhaar_paise"])
-            ctx.shop.push_undo({"feature": self.name, "op": op, "id": event_id, "label": "UPI hisaab"})
+            amounts = _classification_amounts(action)
+            if amounts["old_udhaar_paise"] and not action.get("customer_id"):
+                return self._ask_classification_customer(ctx, action)
+            prior_payment = None
+            if row["ledger_id"]:
+                credit.reverse(ctx, row["ledger_id"], "UPI hisaab badla")
+                prior_payment = {"event_id": row["classification_id"], "customer_id": row["customer_id"],
+                                 "amount_paise": row["old_udhaar_paise"], "reference": row["reference"]}
+            inbox_id = _classification_inbox_id(ctx, row)
+            event_id = upi_classification.append_classification(ctx, inbox_id, **amounts)
+            ledger_id = None
+            if old := amounts["old_udhaar_paise"]:
+                ledger_id = upi_classification.post_payment(ctx, event_id, action["customer_id"], old, row["reference"])
+            ctx.shop.push_undo({"feature": self.name, "op": op, "id": event_id, "label": "UPI hisaab",
+                                "prior_payment": prior_payment})
             ctx.shop.emit("upi_classified", inbox_id=inbox_id, classification_id=event_id,
-                          sale_paise=action["sale_paise"], old_udhaar_paise=action["old_udhaar_paise"])
+                          ledger_id=ledger_id, **amounts)
             return Reply("UPI ka hisaab likh liya.", "यूपीआई का हिसाब लिख लिया।")
         if op == "id":
             old = shop_payment_details(ctx)
@@ -1413,6 +1623,11 @@ class UpiFeature(Feature):
 
         if entry.get("op") == "classify":
             if upi_classification.reverse_classification(ctx, entry["id"]):
+                for posting in upi_classification.payment_postings(ctx):
+                    if posting["classification_id"] == entry["id"]:
+                        credit.reverse(ctx, posting["ledger_id"], "UPI hisaab undo")
+                if prior := entry.get("prior_payment"):
+                    upi_classification.post_payment(ctx, **prior)
                 ctx.shop.emit("upi_classification_reversed", classification_id=entry["id"])
                 return Reply("UPI ka pichhla hisaab palat diya.", "यूपीआई का पिछला हिसाब पलट दिया।")
             return super().undo(ctx, entry)
@@ -1434,7 +1649,9 @@ class UpiFeature(Feature):
         return Reply("Pehli UPI ID wapas rakh di.", "पहली यूपीआई आईडी वापस रख दी।")
 
     def state(self, ctx: Ctx) -> dict:
-        rows = ctx.db.q("SELECT * FROM upi_inbox WHERE shop_id = ? ORDER BY id DESC LIMIT 30", (ctx.shop_id,))
+        rows = ctx.db.q("SELECT i.* FROM upi_inbox i WHERE i.shop_id = ? AND NOT EXISTS ("
+                        " SELECT 1 FROM upi_statement_inbox s WHERE s.shop_id = i.shop_id AND s.inbox_id = i.id)"
+                        " ORDER BY i.id DESC LIMIT 30", (ctx.shop_id,))
         settings = shop_payment_details(ctx)
         vpa = configured_vpa(settings["upi_id"])
         return {"configured": bool(vpa), "upi_id": vpa,

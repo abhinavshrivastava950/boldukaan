@@ -1,0 +1,38 @@
+clip	locale	transcript	wake_prefix	command	intent	customer	rupees	known_gap
+01_wake_hi_alone.wav	hi-IN	ही बोल दुकान	ही बोल दुकान		empty			-
+01_wake_hi_alone.wav	en-IN	he bol Dukaan	he bol Dukaan		empty			-
+02_wake_hi_udhaar.wav	hi-IN	ही बोल दुकान रमेश को आईएस 200 उधर लिखो	ही बोल दुकान	रमेश को आईएस 200 उधर लिखो	credit_amount	Ramesh	200	-
+02_wake_hi_udhaar.wav	en-IN	he bol dukaan Ramesh ko Rs 200 Udhar likho	he bol dukaan	Ramesh ko Rs 200 Udhar likho	credit_amount	Ramesh	200	-
+03_haan_hi.wav	hi-IN	हां		हां	confirm			-
+03_haan_hi.wav	en-IN	han		han	confirm			-
+04_wake_hi_khata.wav	hi-IN	ही बोल दुकान खाता खोलो	ही बोल दुकान	खाता खोलो	nav.khata			-
+04_wake_hi_khata.wav	en-IN	he bol dukaan Khata kholo	he bol dukaan	Khata kholo	nav.khata			-
+05_wake_hi_hisaab.wav	hi-IN	ही बोल दुकान आज दिन का हिसाब कितना हुआ	ही बोल दुकान	आज दिन का हिसाब कितना हुआ	insights.day			-
+05_wake_hi_hisaab.wav	en-IN	he bol dukaan Aaj Din Ka hisab Kitna hua	he bol dukaan	Aaj Din Ka hisab Kitna hua	insights.day			-
+06_wake_mix_stock.wav	hi-IN	ही बोल दुकान स्टॉक में 10 किलो चावल ऐड करो	ही बोल दुकान	स्टॉक में 10 किलो चावल ऐड करो	stock.receive			-
+06_wake_mix_stock.wav	en-IN	he bol dukan stock Mein 10 kilo chawal add karo	he bol dukan	stock Mein 10 kilo chawal add karo	stock.receive			-
+07_wake_mix_return.wav	hi-IN	के बोल दुकान शर्मा ने वह वापस कर दिया उसके बदले गेहूं ले गया	के बोल दुकान	शर्मा ने वह वापस कर दिया उसके बदले गेहूं ले गया	returns.exchange			Exchange unsupported at capture baseline
+07_wake_mix_return.wav	en-IN	ke bol dukaan Sharma Ne vah Wapas kar diya Uske Badle gehun Le Gaya	ke bol dukaan	Sharma Ne vah Wapas kar diya Uske Badle gehun Le Gaya	returns.exchange			Exchange unsupported at capture baseline
+08_wake_hi_close.wav	hi-IN	ही बोल दुकान सुबह 5:07 है दूध वाले को 260 दिए रमेश ने 150 पुराना उधर कैश दिया और अब गले में 4200 है	ही बोल दुकान	सुबह 5:07 है दूध वाले को 260 दिए रमेश ने 150 पुराना उधर कैश दिया और अब गले में 4200 है	counter_batch			Opening 500 captured as 5:07 and clause boundaries absent
+08_wake_hi_close.wav	en-IN	he bol dukaan Subah 5:07 Hai dudh Wale Ko 260 Diye Ramesh Ne 150 purana Udhar cash Diya aur ab Gale Mein 4200 Hai	he bol dukaan	Subah 5:07 Hai dudh Wale Ko 260 Diye Ramesh Ne 150 purana Udhar cash Diya aur ab Gale Mein 4200 Hai	counter_batch			Opening 500 captured as 5:07 and clause boundaries absent
+09_wake_en_stock.wav	en-IN	hey bol dukaan at 10 kg rice in the stock	hey bol dukaan	at 10 kg rice in the stock	stock.receive			Add verb captured as at; Hindi tail also phonetic English
+09_wake_en_stock.wav	hi-IN	ही बोल दुकान एट 10 केजी राइस इन थे स्टॉक	ही बोल दुकान	एट 10 केजी राइस इन थे स्टॉक	stock.receive			Add verb captured as at; Hindi tail also phonetic English
+10_wake_en_query.wav	en-IN	he bol dukaan how much does Ramesh o	he bol dukaan	how much does Ramesh o	balance_query	Ramesh		-
+10_wake_en_query.wav	hi-IN	ही बोल दुकान हाउ मच दोएस रमेश तो	ही बोल दुकान	हाउ मच दोएस रमेश तो	balance_query	Ramesh		English question transcribed phonetically; end of question lost
+11_wake_hinglish_payment.wav	en-IN	he bol dukaan Sita ne 10050 diye	he bol dukaan	Sita ne 10050 diye	record_payment	Sita	150	150 captured as 10050
+11_wake_hinglish_payment.wav	hi-IN	ही बोल दुकान सीता ने 10050 दिए	ही बोल दुकान	सीता ने 10050 दिए	record_payment	Sita	150	150 captured as 10050
+12_neg_hi_dukaan_band.wav	hi-IN	आज दुकान जल्दी बंद करनी है		आज दुकान जल्दी बंद करनी है	unknown			-
+12_neg_hi_dukaan_band.wav	en-IN	Aaj dukaan jaldi band karni hai		Aaj dukaan jaldi band karni hai	unknown			-
+13_neg_en_busy.wav	en-IN	the shop is very busy today		the shop is very busy today	unknown			-
+13_neg_en_busy.wav	hi-IN	थे शॉप इस वेरी बिजी टुडे		थे शॉप इस वेरी बिजी टुडे	unknown			-
+14_wake_gu_udhaar.wav	gu-IN	હે બોલ દુકાન રમેશ ને 200 રૂપિયા ઉધાર લખો	હે બોલ દુકાન	રમેશ ને 200 રૂપિયા ઉધાર લખો	credit_amount	Ramesh	200	-
+15_undo_hi.wav	hi-IN	गलत हो गया		गलत हो गया	undo			-
+15_undo_hi.wav	en-IN	galat ho gaya		galat ho gaya	undo			-
+16_ruko_hi.wav	hi-IN	रुको		रुको	deny			-
+16_ruko_hi.wav	en-IN	ruko		ruko	deny			-
+17_wake_pause_then_command.wav	hi-IN	ही बोल दुकान रमेश का कितना बाकी है	ही बोल दुकान	रमेश का कितना बाकी है	balance_query	Ramesh		-
+17_wake_pause_then_command.wav	en-IN	he bol dukaan Ramesh ka Kitna Baki Hai	he bol dukaan	Ramesh ka Kitna Baki Hai	balance_query	Ramesh		-
+18_ok_boldukaan_upi.wav	hi-IN				upi.today			Recognizer returned no transcript
+18_ok_boldukaan_upi.wav	en-IN				upi.today			Recognizer returned no transcript
+19_wake_kn_khata.wav	kn-IN	ಹೇ ಬೋಲ್ ದುಕಾನ್ ಖಾತೆ ತೋರಿಸಿ	ಹೇ ಬೋಲ್ ದುಕಾನ್	ಖಾತೆ ತೋರಿಸಿ	nav.khata			-
+20_wake_mr_udhaar.wav	mr-IN	हे बोल दुकान रमेशला ₹200 उधार लिहा	हे बोल दुकान	रमेशला ₹200 उधार लिहा	credit_amount	Ramesh	200	-

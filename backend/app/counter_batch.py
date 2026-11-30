@@ -241,7 +241,7 @@ def review(shop: Shop, action: dict) -> Reply:
         else:
             unresolved.append(row["note"] or "Purani entry phir boliye.")
     rows.sort(key=lambda row: row["id"])
-    current_opening = opening_snapshot(shop)
+    current_opening = opening_snapshot(shop, action["day"] if action.get("close") else None)
     opening = sum(row["kind"] == "opening" for row in rows)
     counts = sum(row["kind"] == "count" for row in rows)
     if counts and current_opening is None and not opening:
@@ -320,15 +320,36 @@ def review(shop: Shop, action: dict) -> Reply:
     action = dict(action, rows=rows, unresolved=unresolved, ready=not problems,
                   confirmation_id=confirmation_id, opening=current_opening)
     if action.get("close"):
+        evidence = galla.close_evidence(shop.ctx, action["day"], shop.ctx.now(), rows, action.get("cash_checked", ()),
+                                        shortfall=action.get("shortfall"))
+        draft.update(business_date=action["day"], estimate=evidence)
+        recorded = evidence["recorded_rows"]
+        action.update(reviewed_receipts=evidence["receipts"], reviewed_statement_only=evidence["statement_only"],
+                      reviewed_recorded_rows=recorded,
+                      rows=[dict(row, already_recorded=str(row["id"]) in recorded) for row in rows])
+        for index, row in enumerate(rows):
+            if str(row["id"]) in recorded:
+                text[index] += " · Pehle se likha hai"
+                say[index] += " · पहले से लिखा है"
+        if not problems and evidence["shortfall_paise"] and evidence["cash_paise"] is None:
+            question, speech = galla.shortfall_question(evidence)
+            problems.append(question)
+            asks.append(((4, 0), question, speech))
+            draft.update(ready=False, shortfall={"amount_paise": evidence["shortfall_paise"]})
+            action["ready"] = False
+            options.extend({"label": labels[0], "send": labels[0]}
+                           for labels in galla.close_today.SHORTFALL_REASONS.values())
         record = galla.save_close_review(shop.ctx, action)
         action["draft_id"] = record["id"]
-        evidence = galla.close_evidence(shop.ctx, action["day"], shop.ctx.now(), rows, action.get("cash_checked", ()))
-        draft.update(business_date=action["day"], estimate=evidence)
-        action.update(reviewed_receipts=evidence["receipts"], reviewed_statement_only=evidence["statement_only"])
         if not problems:
             summary, speech = galla.close_message(evidence)
             text.append(summary.rstrip("."))
             say.append(speech.rstrip("।"))
+            if line := evidence["cash_lines"].get("cash_shortfall"):
+                detail = line["entries"][0]
+                label, spoken_label, _ = galla.close_today.SHORTFALL_REASONS[detail["reason"]]
+                text.append(f"Kam nakad {money(line['amount_paise'])} · {label}")
+                say.append(f"कम नकद {money_say(line['amount_paise'])} · {spoken_label}")
             if any("Rakam batayein" in question for question in evidence["questions"]):
                 text.append("Maalik ne nakad rakhe ya supplier se nakad wapas mile? Rakam ho to batayein")
                 say.append("मालिक ने नकद रखे या सप्लायर से नकद वापस मिले? रकम हो तो बताइए")
@@ -481,8 +502,9 @@ def resolve_new_accounts(shop: Shop, rows: list[dict]) -> list[dict]:
     return resolved
 
 
-def opening_snapshot(shop: Shop) -> dict | None:
-    report = galla.drawer_report(shop.db, shop.shop_id, shop.ctx.now())
+def opening_snapshot(shop: Shop, day: str | None = None) -> dict | None:
+    at = shop.ctx.now()
+    report = galla.drawer_report(shop.db, shop.shop_id, galla.close_cutoff(day, at), as_of=at)
     entries = report["lines"]["opening"]["entries"]
     return next(({key: row[key] for key in ("id", "amount_paise", "note", "created_at")} for row in entries), None)
 
