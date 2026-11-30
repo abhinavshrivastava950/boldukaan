@@ -421,6 +421,7 @@ STOCK_KEYS = keys("stock stok inventory स्टॉक इन्वेंटर
 EXPIRY_KEYS = keys("expire expires expiring expiry एक्सपायर एक्सपायरी")
 DAY_KEYS = keys("din day days दिन")
 IN_DAYS_KEYS = keys("mein main me mai mei में मे in within")
+EXPIRY_FUTURE_KEYS = keys("hoga hogi honge होगा होगी होंगे")
 
 
 def read_measure(tokens, index):
@@ -512,6 +513,8 @@ def heard_stock_add(tokens):
 
 
 def parse_expiry(tokens):
+    if tokens[-1].key in EXPIRY_FUTURE_KEYS:
+        tokens = tokens[:-1]
     marker = next(i for i, token in enumerate(tokens) if token.key in EXPIRY_KEYS)
     if marker == len(tokens) - 1:
         for start in range(1, marker):
