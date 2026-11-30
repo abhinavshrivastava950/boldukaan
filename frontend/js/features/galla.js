@@ -1,5 +1,6 @@
 import { registerCard } from '../registry.js';
 import { formatMoney, h } from '../ui.js';
+import { renderCloseUpi } from './upi.js';
 
 const clock = new Intl.DateTimeFormat('en-IN', {
   hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata',
@@ -143,7 +144,7 @@ function closeTotals(value) {
   );
 }
 
-export function closePreview(value, ctx, editable = true) {
+export function closePreview(value, ctx, editable = true, upiEntries = value.receipts) {
   return h('section', { class: 'card galla-card', 'aria-label': 'Close today' },
     closeTotals(value),
     value.questions.length ? h('ul', {}, value.questions.map((question) => h('li', {}, question))) : null,
@@ -159,35 +160,36 @@ export function closePreview(value, ctx, editable = true) {
         h('button', { type: 'submit', class: 'btn', 'data-say': `${label} likhein` }, 'Rakam rakhein'),
         commandButton(`${label} nahi`, `${label} nahi`, ctx));
       }),
+    editable ? renderCloseUpi(upiEntries, ctx) : null,
   );
 }
 
-function editBatchRow(row, ctx, pendingId) {
+function editBatchRow(row, meta, ctx, pendingId) {
+  const label = meta.label;
   const amount = h('input', { type: 'number', value: row.amount_paise == null ? '' : row.amount_paise / 100,
     step: '0.01', min: ['opening', 'count'].includes(row.kind) ? 0 : '0.01', required: true,
-    inputmode: 'decimal', 'data-say': `${row.label} ki rakam` });
+    inputmode: 'decimal', 'data-say': `Entry ${row.id} ki rakam|Row ${row.id} amount` });
   const send = (command) => ctx.send(command, { source: 'button', pendingId });
   return h('li', {},
     h('form', { class: 'galla-close-edit', onsubmit: (event) => {
       event.preventDefault();
       if (amount.reportValidity()) send(`entry ${row.id} rakam ${amount.value}`);
-    } }, h('label', {}, row.label, amount),
-    h('button', { type: 'submit', class: 'btn', 'data-say': `${row.label} badlein` }, 'Badlein')),
+    } }, h('label', {}, label, amount),
+    h('button', { type: 'submit', class: 'btn', 'data-say': `Entry ${row.id} badlein|Edit row ${row.id}` }, 'Badlein')),
     row.note ? h('small', {}, row.note) : null,
-    ['credit', 'repayment'].includes(row.kind) ? h('div', {},
-      h('p', {}, [row.customer_name, row.pay_mode].filter(Boolean).join(' · ')),
-      row.customers?.map((name) => h('button', { class: 'btn', type: 'button', 'data-say': name,
+    row.kind === 'cash_repayment' ? h('div', {},
+      h('p', {}, row.customer_name),
+      meta.customers?.map((name) => h('button', { class: 'btn', type: 'button', 'data-say': `${name}|Select ${name}`,
         onclick: () => send(`entry ${row.id} khata ${name}`) }, name))) : null,
   );
 }
 
-registerCard('galla.batch', (card, ctx) => {
-  const pendingId = card.confirmation_id;
+registerCard('galla.close_review', (card, ctx) => {
   return h('section', { class: 'card galla-card' },
-    h('h2', { class: 'card-title' }, card.close_today ? 'Close today' : 'Entries dekhiye'),
-    h('ol', { class: 'galla-close-rows' }, card.rows.map((row) => editBatchRow(row, ctx, pendingId))),
+    h('h2', { class: 'card-title' }, card.estimate ? 'Close today' : 'Entries dekhiye'),
+    h('ol', { class: 'galla-close-rows' }, card.rows.map((row) => editBatchRow(row, card.row_meta[row.id], ctx, card.pending_id))),
     card.problems.length ? h('ul', {}, card.problems.map((problem) => h('li', {}, problem))) : null,
-    card.close_today ? closePreview(card.close_today, ctx) : null,
+    card.estimate ? closePreview(card.estimate, ctx, true, card.estimate.lines.upi_received.entries) : null,
   );
 });
 
@@ -221,7 +223,7 @@ function shareClose(record) {
   ].filter(Boolean).join('\n');
 }
 
-export function closeRecord(record) {
+export function closeRecord(record, ctx) {
   const { evidence: value, original } = record;
   const status = h('span', { role: 'status' });
   return h('section', { class: 'card galla-card', 'aria-label': 'Saved day close' },
@@ -233,6 +235,7 @@ export function closeRecord(record) {
       closeTotals(original.evidence), receiptEvidence(original.evidence)) : null,
     cashBreakdown(value),
     receiptEvidence(value),
+    ctx && !record.preview ? renderCloseUpi(record.estimate.lines.upi_received.entries, ctx) : null,
     value.questions.length ? h('ul', {}, value.questions.map((question) => h('li', {}, question))) : null,
     record.preview ? null : h('div', { class: 'galla-actions' },
       h('button', { type: 'button', class: 'btn', 'data-say': 'Share close|Hisaab share karein', onclick: async () => {

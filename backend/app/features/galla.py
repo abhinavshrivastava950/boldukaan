@@ -231,8 +231,15 @@ def today_summary(ctx, at, drawer, estimate):
 def close_card(ctx, record):
     history = close_today.close_history(ctx.db, ctx.shop_id, record["id"])
     original = next((entry for entry in history if entry["kind"] == "close"), None)
-    return {"type": "galla.close_saved", **record,
+    return {"type": "galla.close_saved", **record, "estimate": close_estimate(record["evidence"]),
             "original": original if original and original["id"] != record["id"] else None}
+
+
+def close_estimate(value):
+    """Expose receipt rows alongside the cash calculation for the close UI."""
+    return {**value, "lines": {**value["cash_lines"],
+                               "upi_received": {"entries": value["receipts"],
+                                                "amount_paise": sum(row["amount_paise"] for row in value["receipts"])}}}
 
 
 def close_message(value):
@@ -258,6 +265,7 @@ def close_evidence(ctx, day, at, rows=(), cash_checked=()):
                             "amount_paise": count["amount_paise"]}
     udhaar = credit_given(ctx.db, ctx.shop_id, day_start(at), at)
     keys = {"count": "counted", "payout": "payouts", "repayment": "cash_repayments",
+            "cash_repayment": "cash_repayments",
             "opening": "opening", **{key: key for key in close_today.CASH_ADDITIONS}}
     for row in rows:
         amount, kind = row["amount_paise"], row["kind"]
@@ -266,7 +274,8 @@ def close_evidence(ctx, day, at, rows=(), cash_checked=()):
         if kind == "credit":
             udhaar += amount
         key = keys.get(kind)
-        if not key or kind == "repayment" and (row["pay_mode"] != "cash" or not row["customer_id"]):
+        if not key or (key == "cash_repayments" and
+                       (not row["customer_id"] or (kind == "repayment" and row["pay_mode"] != "cash"))):
             continue
         if kind in {"opening", "count"}:
             lines[key] = {"amount_paise": 0, "entries": []}
@@ -545,8 +554,8 @@ class GallaFeature(Feature):
                    "yesterday": close_card(ctx, yesterday) if yesterday and yesterday["kind"] != "draft" else None}
         if record and record["kind"] == "draft":
             action = record["evidence"]["action"]
-            closing["draft"] = {"id": record["id"], "evidence": close_evidence(
-                ctx, day.isoformat(), at, action["rows"], action.get("cash_checked", ()))}
+            value = close_evidence(ctx, day.isoformat(), at, action["rows"], action.get("cash_checked", ()))
+            closing["draft"] = {"id": record["id"], "evidence": value, "estimate": close_estimate(value)}
         elif record:
             closing["record"] = close_card(ctx, record)
             base = record["evidence"]
