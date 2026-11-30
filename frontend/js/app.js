@@ -3,7 +3,7 @@ import { renderOpenBills, applyMemoEvents, showClosedMemo } from './bill.js';
 import './bill-cards.js';
 import { renderCounter } from './counter.js';
 import { mountTour } from './features/tour.js';
-import { clearCustomerDrawer, renderKhata, wireKhata } from './khata.js';
+import { clearCustomerDrawer, refreshCustomerDrawer, renderKhata, wireKhata } from './khata.js';
 import { renderCard } from './registry.js';
 import { createScreen } from './screen.js';
 import { updateSalesChart } from './sales-chart.js';
@@ -697,6 +697,7 @@ function applyState(state, highlight = null) {
   renderOpenBills(state.bills, selectBill, createBill);
   renderCounter(state, highlight, firstPaint);
   renderKhata(state.khata, highlight?.type === 'customer' ? highlight.id : null, ctx, firstPaint);
+  void refreshCustomerDrawer(ctx);
   screen.render();
   updateSalesChart(state.shop?.id, (day) => renderTodayPayments(state.today, day,
     state.features?.galla?.today, state.features?.upi?.today));
