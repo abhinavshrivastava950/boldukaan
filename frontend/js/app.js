@@ -270,7 +270,10 @@ function runDeepLink() {
 function showCommandResult(result, source) {
   const highlight = result.reply?.highlight ?? result.highlight;
   applyState(result.state, highlight);
-  if (result.ok && result.reply?.navigate) screen.navigate(result.reply.navigate);
+  if (result.ok && result.reply?.navigate === 'tour') {
+    screen.navigate('counter');
+    judgeTour.open();
+  } else if (result.ok && result.reply?.navigate) screen.navigate(result.reply.navigate);
   if (result.ok && result.reply?.navigate === 'khata' && highlight?.type === 'customer') {
     void openCustomer(highlight.id, ctx);
   }
