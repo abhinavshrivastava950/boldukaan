@@ -36,6 +36,7 @@ _OPEN = {pkey(token.roman) for phrase in (
     "खोलो", "खोलिए", "खोलिये", "बताओ", "बताइए", "बताएं",
 ) for token in tokenize(phrase)}
 _DEMO = {tokenize(word)[0].key for word in ("demo", "डेमो")}
+_COURTESY = {token.key for token in tokenize("please plz kindly zara प्लीज प्लीज़ ज़रा जरा")}
 _SECOND_PREFIX = {tuple(token.key for token in tokenize(phrase)) for phrase in (
     "60 second ka", "60 seconds ka", "second ka", "seconds ka", "सेकेंड्स का", "सेकंड्स का",
     "60 सेकेंड का", "60 सेकेंड्स का", "60 सेकंड का", "60 सेकंड्स का",
@@ -50,6 +51,12 @@ def navigation_view(tokens: list[Token]) -> str | None:
     if not tokens or any(token.sep for token in tokens):
         return None
     words = tuple(token.key for token in tokens)
+    while words and words[0] in _COURTESY:
+        words = words[1:]
+    while words and words[-1] in _COURTESY:
+        words = words[:-1]
+    if not words:
+        return None
     if words in _ALIASES:
         return _ALIASES[words]
     if words[0] in _OPEN:

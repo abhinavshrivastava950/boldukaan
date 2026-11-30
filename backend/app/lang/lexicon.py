@@ -86,7 +86,7 @@ CONCEPTS: dict[str, list[str]] = {
 # Words that carry no item information ("de do", "dijiye", "bhaiya").
 FILLERS = [
     "de", "dena", "dijiye", "dijie", "dedo", "dedena", "chahiye", "chaiye", "bhi", "wala", "wali",
-    "wale", "vala", "vali", "please", "plz", "bhaiya", "bhaiyya", "bhai", "bhabhi", "ji", "jee", "zara",
+    "wale", "vala", "vali", "please", "plz", "प्लीज", "प्लीज़", "bhaiya", "bhaiyya", "bhai", "bhabhi", "ji", "jee", "zara",
     "jara", "lo", "le", "lena", "lijiye", "hai", "hain", "tha", "the", "kar", "karo", "kardo",
     "kariye", "sirf", "bas", "total", "to", "toh", "ye", "yeh", "wo", "woh", "isko", "usko",
     "is", "us", "abhi", "aur", "bhej", "bhejo", "bhejdo", "dila", "dilao", "dilado", "batao",
@@ -116,7 +116,7 @@ CONCEPT_KEYS: dict[str, set[str]] = {name: _keys(words) for name, words in CONCE
 FILLER_KEYS: set[str] = _keys(FILLERS)
 REQUEST_KEYS = _keys([
     "lijiye", "lijie", "lijiyega", "leejiye", "dijiye", "dijie", "dijiyega", "de", "dena",
-    "dedo", "chahiye", "chaiye", "please", "plz", "लीजिए", "लीजिये", "लीजिएगा", "लीजियेगा",
+    "dedo", "chahiye", "chaiye", "please", "plz", "प्लीज", "प्लीज़", "लीजिए", "लीजिये", "लीजिएगा", "लीजियेगा",
     "दीजिए", "दीजिये", "दीजिएगा", "दीजियेगा", "दे", "देना", "चाहिए", "चाहिये",
 ])
 FILLER_KEYS.update(REQUEST_KEYS)
