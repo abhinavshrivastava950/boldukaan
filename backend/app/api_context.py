@@ -10,8 +10,9 @@ from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request, Response
 
+from . import visitor_demos
 from .engine import Shop
-from .services import MissingRecord, shops
+from .services import MissingRecord
 
 SHOP_COOKIE = "boldukaan_shop"
 UNLOCK_COOKIE = "boldukaan_unlock"
@@ -53,27 +54,38 @@ def _has_unlock(request: Request, shop_id: int, pin_hash: str) -> bool:
 
 
 def select_shop(request: Request, shop_id: int) -> Shop:
+    with request.app.state.db.lock:
+        return _select_shop(request, shop_id, visitor_demos.require_owner(request))
+
+
+def _select_shop(request: Request, shop_id: int, owner: str | None) -> Shop:
     db = request.app.state.db
-    with db.lock:
-        digest = shops.pin_hash(db, shop_id)
-        unlocked = not digest or _has_unlock(request, shop_id, digest)
-        shop = Shop(db, shop_id, khata_unlocked=unlocked)
-        shop.refresh_demo_day()
-        return shop
+    record = db.one("SELECT pin_hash FROM shops WHERE id = ? AND visitor_session IS ?", (shop_id, owner))
+    if record is None:
+        raise MissingRecord("shop not found")
+    digest = record["pin_hash"]
+    unlocked = not digest or _has_unlock(request, shop_id, digest)
+    shop = Shop(db, shop_id, khata_unlocked=unlocked)
+    shop.refresh_demo_day()
+    return shop
 
 
 def get_shop(request: Request) -> Shop:
     value, _, signature = request.cookies.get(SHOP_COOKIE, "").partition(".")
-    shop_id = 1
+    shop_id = None
     if (0 < len(value) <= 19 and value.isascii() and value.isdecimal()
             and hmac.compare_digest(_shop_signature(value).encode(), signature.encode())):
         signed_id = int(value)
         if 1 <= signed_id <= 2**63 - 1:
             shop_id = signed_id
-    try:
-        selected = select_shop(request, shop_id)
-    except MissingRecord:
-        selected = select_shop(request, 1)
+    db = request.app.state.db
+    with db.lock:
+        owner = visitor_demos.require_owner(request)
+        fallback = visitor_demos.demo_shop_id(db, owner)
+        try:
+            selected = _select_shop(request, shop_id or fallback, owner)
+        except MissingRecord:
+            selected = _select_shop(request, fallback, owner)
     request.state.shop = selected
     return selected
 
