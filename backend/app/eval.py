@@ -21,6 +21,7 @@ from .lang.parse import Matcher
 DEFAULT = Path(__file__).resolve().parents[1] / "tests" / "phrases.tsv"
 FEATURE_PHRASES = DEFAULT.with_name("phrases_features.tsv")
 DEVANAGARI_PHRASES = DEFAULT.parent.parent / "evals" / "phrases_devanagari.tsv"
+ENGLISH_DEVANAGARI_PHRASES = DEVANAGARI_PHRASES.with_name("phrases_english_devanagari.tsv")
 
 
 def load(path: Path) -> list[dict]:
@@ -121,6 +122,7 @@ def run(path: Path = DEFAULT, verbose: bool = True) -> tuple[int, int, list[str]
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
-    targets = [Path(sys.argv[1])] if len(sys.argv) > 1 else [DEFAULT, FEATURE_PHRASES, DEVANAGARI_PHRASES]
+    targets = ([Path(sys.argv[1])] if len(sys.argv) > 1
+               else [DEFAULT, FEATURE_PHRASES, DEVANAGARI_PHRASES, ENGLISH_DEVANAGARI_PHRASES])
     results = [run(target) for target in targets]
     sys.exit(0 if all(passed == total for passed, total, _ in results) else 1)
