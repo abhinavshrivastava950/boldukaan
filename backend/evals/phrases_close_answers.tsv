@@ -1,0 +1,85 @@
+# Answers heard while a close question asks for the previous amount.
+# The amount column is rupees. Unrecognized leaves the pending question untouched.
+450 baaki tha	amount			450			close_answer
+pehle 450 the	amount			450			close_answer
+chaar sau pachaas	amount			450			close_answer
+४५० बाकी था	amount			450		hi	close_answer
+पहले 450 थे	amount			450		hi	close_answer
+चार सौ पचास	amount			450		hi	close_answer
+abhi pata nahi	unknown						close_answer
+pata nahi	unknown						close_answer
+yaad nahi	unknown						close_answer
+अभी पता नहीं।	unknown					hi	close_answer
+याद नहीं आ रहा	unknown					hi	close_answer
+don't know	unknown					en-IN	close_answer
+not sure	unknown					en-IN	close_answer
+I’m not sure.	unknown					en-IN	close_answer
+he had 450	amount			450		en-IN	close_answer
+previous balance was four hundred and fifty	amount			450		en-IN	close_answer
+she had ₹450.50	amount			450.50		en-IN	close_answer
+Zero rupees left	amount			0		en-IN	close_answer
+₹4,500.05	amount			4500.05			close_answer
+૪૫૦ બાકી હતા	amount			450		gu	close_answer
+પહેલાં ચારસો પચાસ હતા	amount			450		gu	close_answer
+pehla 450 baaki hata	amount			450			close_answer
+હમણાં ખબર નથી	unknown					gu	close_answer
+mane khabar nathi	unknown						close_answer
+૪૫૦ બાકી હતા	amount			450			close_answer
+४५० शिल्लक होते	amount			450		mr	close_answer
+पूर्वी चारशे पन्नास होते	amount			450		mr	close_answer
+purvi 450 shillak hote	amount			450			close_answer
+आठवत नाही	unknown					mr	close_answer
+mahit nahi	unknown						close_answer
+೪೫೦ ಬಾಕಿ ಇತ್ತು	amount			450		kn	close_answer
+ಮೊದಲು ನಾನೂರ ಐವತ್ತು ಇತ್ತು	amount			450		kn	close_answer
+modalu 450 baaki ittu	amount			450			close_answer
+ನನಗೆ ಗೊತ್ತಿಲ್ಲ	unknown					kn	close_answer
+nenapilla	unknown						close_answer
+४५० रुपिया बाक़ी हुआ	amount			450		sd	close_answer
+पहिरियां 450 रुपिया हुआ	amount			450		sd	close_answer
+pahiriya 450 baaki hua	amount			450			close_answer
+मूंखे खबर कोन्हे	unknown					sd	close_answer
+yaadi konhe	unknown						close_answer
+௪௫௦ ரூபாய் மீதி இருந்தது	amount			450		ta	close_answer
+முன்பு நானூற்று ஐம்பது இருந்தது	amount			450		ta	close_answer
+munbu 450 meethi irundhadhu	amount			450			close_answer
+இப்போ தெரியாது	unknown					ta	close_answer
+theriyadhu	unknown						close_answer
+৪৫০ বাকি ছিল	amount			450		bn	close_answer
+আগে চারশো পঞ্চাশ ছিল	amount			450		bn	close_answer
+aage 450 baki chhilo	amount			450			close_answer
+এখন জানি না	unknown					bn	close_answer
+mone nei	unknown						close_answer
+౪౫౦ బాకీ ఉంది	amount			450		te	close_answer
+ముందు నాలుగు వందల యాభై ఉన్నాయి	amount			450		te	close_answer
+mundu 450 baaki unnayi	amount			450			close_answer
+నాకు తెలియదు	unknown					te	close_answer
+gurtu ledu	unknown						close_answer
+੪੫੦ ਬਾਕੀ ਸਨ	amount			450		pa	close_answer
+ਪਹਿਲਾਂ ਚਾਰ ਸੌ ਪੰਜਾਹ ਸਨ	amount			450		pa	close_answer
+pehlaan 450 baaki san	amount			450			close_answer
+ਮੈਨੂੰ ਪਤਾ ਨਹੀਂ	unknown					pa	close_answer
+mainu pata nahi	unknown						close_answer
+൪൫൦ ബാക്കി ഉണ്ടായിരുന്നു	amount			450		ml	close_answer
+മുമ്പ് നാനൂറ്റി അൻപത് ഉണ്ടായിരുന്നു	amount			450		ml	close_answer
+mumpu 450 baakki undaayirunnu	amount			450			close_answer
+എനിക്ക് അറിയില്ല	unknown					ml	close_answer
+ormayilla	unknown						close_answer
+४५० बाकी थो	amount			450		mwr	close_answer
+पैलां च्यार सौ पचास थो	amount			450		mwr	close_answer
+pailaan 450 baaki tho	amount			450			close_answer
+म्हने पतो कोनी	unknown					mwr	close_answer
+yaad koni	unknown						close_answer
+450 ya 500	unrecognized						close_answer
+450, nahi 500	unrecognized						close_answer
+450 aur 500	unrecognized						close_answer
+450 nahi tha	unrecognized						close_answer
+-450	unrecognized						close_answer
+₹−४५०	unrecognized					hi	close_answer
+450.001	unrecognized						close_answer
+99999999999999999999999999	unrecognized						close_answer
+add 450 grams of rice	unrecognized					en-IN	close_answer
+450 rupaye ka udhaar likho	unrecognized						close_answer
+haan	unrecognized						close_answer
+nahi	unrecognized						close_answer
+pata nahi 450	unrecognized						close_answer

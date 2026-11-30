@@ -33,5 +33,5 @@ def repair_hindi_asr(text: str) -> str:
     return text
 
 
-def normalize_recognizer_text(text: str) -> str:
-    return rewrite_english_asr(repair_hindi_asr(text))
+def normalize_recognizer_text(text: str, language: str | None = None) -> str:
+    return rewrite_english_asr(repair_hindi_asr(text), language)
