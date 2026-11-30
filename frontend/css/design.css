@@ -1222,3 +1222,391 @@ body:has(#voice-bar:not([data-placement="hero"])) #view-root {
 #console:not(:has(#voice-bar)) #judge-tour {
   display: none !important;
 }
+
+/* ---------- One focal point, one line per job (oil-ui visual language) ---------- */
+
+/* Cards: elevation only, no border on top of the shadow */
+.card,
+#reply-sheet.reply-sheet,
+#tour-bar-slot.tour-bar-slot:not(:empty) {
+  border-color: transparent;
+}
+
+/* The capsule is the focus; the headline steps back */
+.voice-hero-lead {
+  font-size: clamp(1.25rem, 2.4vw, 1.5rem);
+  font-weight: 700;
+}
+
+.voice-hero-lead small {
+  font-size: 0.9375rem;
+}
+
+/* Today: spacing separates the numbers, not lines */
+.home-hisaab .home-hisaab-metric + .home-hisaab-metric {
+  border-left: 0;
+  padding-left: 0;
+}
+
+.home-hisaab .home-hisaab-metric {
+  padding-right: 16px;
+}
+
+/* Chips: one surface treatment (fill), no outline */
+.chip {
+  border-color: transparent;
+  background: var(--tonal);
+}
+
+.chip:hover {
+  background: var(--tonal-hover);
+}
+
+/* Voice settings: quiet text controls, not a row of outlined buttons */
+#voice-root .voice-settings .btn {
+  border-color: transparent !important;
+  background: transparent !important;
+  color: var(--ink-3) !important;
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 4px;
+}
+
+#voice-root .voice-settings select {
+  border-color: transparent;
+  background-color: var(--tonal);
+}
+
+/* One control grammar: pills everywhere; secondary actions use the tonal fill */
+.btn:not(.btn--primary):not(.btn-no-bill-close):not(.btn--danger) {
+  border-color: transparent;
+  background: var(--tonal);
+  color: var(--ink);
+}
+
+.btn:not(.btn--primary):not(.btn-no-bill-close):not(.btn--danger):hover {
+  background: var(--tonal-hover);
+}
+
+/* Section titles: one role, one size */
+.card-title {
+  font-size: 1.375rem;
+  font-weight: 750;
+}
+
+.card-title-en {
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+
+/* ---------- Independent review fixes (score 5/10 -> focus, floors, one input) ---------- */
+
+/* Floors: readable for an older owner on a phone */
+@media (max-width: 759px) {
+  body {
+    font-size: 1.0625rem;
+    line-height: 1.5;
+  }
+}
+
+.chip {
+  min-height: 48px;
+  font-size: 1rem;
+}
+
+.topbar .icon-btn,
+#create-shop-btn.create-shop-compact {
+  flex-shrink: 0;
+  width: 48px;
+  height: 48px;
+  min-width: 48px;
+  min-height: 48px;
+}
+
+#create-shop-btn.create-shop-compact::before {
+  line-height: 48px;
+}
+
+#judge-tour .btn,
+#voice-root .voice-settings .btn,
+#voice-root .voice-settings select {
+  min-height: 48px !important;
+}
+
+.khata-row .khata-amount {
+  font-size: 1.75rem;
+}
+
+/* One input: on phones the capsule's keyboard button opens the typed field */
+#voice-bar .capsule-keyboard {
+  grid-area: kbd;
+  display: none;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--capsule-muted);
+}
+
+#voice-bar .capsule-keyboard svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#voice-bar .capsule-keyboard:hover,
+#voice-bar .capsule-keyboard[aria-expanded="true"] {
+  color: var(--capsule-ink);
+  background: var(--capsule-2);
+}
+
+@media (max-width: 759px) {
+  #voice-bar .capsule-keyboard {
+    display: grid;
+  }
+
+  body:not(.typing-open) #composer {
+    display: none !important;
+  }
+}
+
+/* Home on phones: the capsule, one chip row, then the money */
+@media (max-width: 759px) {
+  .voice-hero-lead small {
+    display: none;
+  }
+
+  .voice-hero-lead {
+    font-size: 1.25rem;
+  }
+
+  #voice-root .voice-settings {
+    display: none !important;
+  }
+
+  .simple-home .chips-label {
+    display: none;
+  }
+
+  #dock .chips {
+    scroll-padding-inline: 4px;
+    padding-inline: 4px 24px;
+  }
+}
+
+/* Tour invitation: one quiet line */
+#judge-tour .tour-card p:not(.tour-caption):not(.sr-only),
+#judge-tour .tour-card .tour-english {
+  display: none !important;
+}
+
+#judge-tour .tour-actions .btn--primary,
+#judge-tour .btn.btn--primary {
+  background: var(--brand-soft) !important;
+  border-color: transparent !important;
+  color: var(--brand-deep) !important;
+}
+
+/* The capsule is always a pill; words appear under it, not inside a black card */
+#voice-bar.voice-bar[data-placement="hero"] {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-areas: "wake mic hint";
+  min-height: 88px;
+  padding: 8px 12px;
+  border-radius: 999px !important;
+  row-gap: 0 !important;
+}
+
+#voice-bar.voice-bar[data-placement="hero"] .capsule-keyboard {
+  grid-area: hint;
+  justify-self: end;
+}
+
+#voice-bar.voice-bar[data-placement="hero"] .voice-bar-text:not(:empty) {
+  position: absolute;
+  top: calc(100% + 14px);
+  left: 0;
+  right: 0;
+  padding: 0 12px !important;
+  color: var(--ink);
+  font-size: 1.25rem;
+  font-weight: 650;
+  line-height: 1.4;
+  text-align: center;
+  white-space: normal;
+  -webkit-line-clamp: 3;
+}
+
+#voice-hero-slot:has(#voice-bar:not([data-state="idle"]) .voice-bar-text:not(:empty)) {
+  padding-bottom: 92px;
+}
+
+#voice-bar.voice-bar[data-placement="hero"]:not([data-state="idle"]) .voice-bar-wake {
+  visibility: hidden;
+}
+
+#voice-bar.voice-bar[data-placement="hero"]:not([data-state="idle"]) {
+  padding-bottom: 8px;
+}
+
+/* Waveform bars never cross the mic disc */
+#voice-bar[data-placement="hero"] .voice-bar-level,
+#voice-bar[data-placement="hero"] .voice-bar-wave {
+  -webkit-mask: linear-gradient(90deg, transparent 0, #000 8%, #000 34%, transparent 40%, transparent 60%, #000 66%, #000 92%, transparent 100%);
+  mask: linear-gradient(90deg, transparent 0, #000 8%, #000 34%, transparent 40%, transparent 60%, #000 66%, #000 92%, transparent 100%);
+}
+
+#voice-bar .mic.voice-bar-pill {
+  z-index: 1;
+  justify-content: center;
+  align-items: center;
+}
+
+#voice-bar .mic.voice-bar-pill .mic-glyph {
+  margin: 0;
+}
+
+/* Docked capsule: calm, one line, no loud fills or red hairlines */
+#voice-bar.voice-bar:not([data-placement="hero"]) {
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-areas: "mic text wake kbd";
+  min-height: 64px;
+  padding: 8px 10px 8px 8px;
+}
+
+#voice-bar.voice-bar:not([data-placement="hero"]) .voice-bar-text {
+  white-space: nowrap !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  -webkit-line-clamp: unset;
+  display: block !important;
+}
+
+#voice-bar.voice-bar[data-state="error"] {
+  border-color: var(--capsule-line) !important;
+  box-shadow: 0 12px 32px -14px rgba(0, 0, 0, 0.5);
+}
+
+#voice-bar.voice-bar[data-state="error"] .voice-bar-text {
+  color: #FCA5A5;
+}
+
+#voice-bar .wake-toggle,
+#voice-bar .wake-toggle[aria-pressed="true"] {
+  background: transparent !important;
+  border-color: transparent !important;
+  min-height: 48px;
+  padding: 0 10px;
+}
+
+#voice-bar .wake-toggle[aria-pressed="true"] {
+  color: #C4B5FD !important;
+}
+
+/* Lists stay clear of the docked capsule */
+.secondary-view,
+.app-shell .layout {
+  padding-bottom: calc(var(--view-nav-h, 62px) + 104px);
+}
+
+/* Khata: one heading and the total; age as a quiet second line */
+#khata .card-title-en,
+#khata .card-sub {
+  display: none;
+}
+
+@media (max-width: 759px) {
+  .khata-row .khata-name-hi {
+    display: none;
+  }
+}
+
+.khata-row .khata-who {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.khata-row .days {
+  justify-self: start;
+}
+
+/* Badges are status, not money: neutral, not marigold */
+.view-badge {
+  background: var(--tonal) !important;
+  color: var(--ink) !important;
+  border-color: transparent !important;
+}
+
+/* Solid navigation: nothing shows through */
+@media (max-width: 759px) {
+  .view-nav {
+    background: var(--card) !important;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* On a day with no entries, the close button steps back so the capsule stays the focus */
+#today.is-empty .btn-no-bill-close {
+  background: var(--brand-soft);
+  border-color: transparent;
+  color: var(--brand-deep);
+}
+
+/* ---------- Last visual fixes ---------- */
+
+/* Passive "Hey BolDukaan" listening shows the mic, not a stop square; stop only while capturing a command */
+#voice-bar.voice-bar:not([data-state="listening"]):not([data-state="heard"]):not([data-state="wake"]) .mic-glyph--mic {
+  display: block !important;
+}
+
+#voice-bar.voice-bar:not([data-state="listening"]):not([data-state="heard"]):not([data-state="wake"]) .mic-glyph--stop {
+  display: none !important;
+}
+
+/* The capsule is the only listening indicator: no outline on the cards around it */
+.console.card,
+.home-voice .card,
+#command-surface .card {
+  outline: none !important;
+  border-color: transparent !important;
+  box-shadow: var(--shadow) !important;
+}
+
+/* The on-dot is a dot */
+#voice-bar .wake-toggle::before {
+  flex: none;
+  width: 8px !important;
+  height: 8px !important;
+  border-radius: 50% !important;
+}
+
+/* Tour invitation: buttons only, one line, with a short label */
+#judge-tour .tour-caption {
+  display: none !important;
+}
+
+#judge-tour .tour-actions::before {
+  content: "60 second demo";
+  align-self: center;
+  margin-right: 4px;
+  color: var(--ink-3);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+/* The keyboard button must survive the older "idle hides everything" rule: phones need it to type */
+@media (max-width: 759px) {
+  #voice-bar.voice-bar .capsule-keyboard {
+    display: grid !important;
+  }
+}
