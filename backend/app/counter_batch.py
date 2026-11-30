@@ -12,10 +12,11 @@ from .features import expenses, galla, supplier
 from .fmt import money, money_say
 from .lang.clauses import split_clauses
 from .lang.langs import rewrite
-from .lang.lexicon import tags_for
+from .lang.lexicon import FUNCTION_KEYS, tags_for
 from .lang.normalize import Token, pkey, tokenize
 from .lang.numbers import is_numberish, read_number
-from .lang.parse import Matcher, Parse
+from .lang.parse import Matcher, Parse, pretty_name
+from .services import InvalidRecord, credit
 from .services.inventory import MAX_PAISE
 
 if TYPE_CHECKING:
@@ -187,6 +188,8 @@ def _row(shop: Shop, p: Parse, tokens: list[Token], kind: str | None,
             row.update(customer_name=ref.name, candidates=ids)
             if p.customer and len(ids) == 1:
                 row.update(customer_id=ids[0], customer_name=matcher.customers[ids[0]]["name"])
+            elif p.new_name:
+                row.update(new_name=ref.name, new_name_hi=ref.name_raw or ref.name)
         return dict(row, kind="cash_repayment")
     return None
 
@@ -251,14 +254,15 @@ def review(shop: Shop, action: dict) -> Reply:
         asks.append(((-1, 1), "Yeh hissa samajh nahi aaya. Poora hisaab dobara boliye.",
                      "यह हिस्सा समझ नहीं आया। पूरा हिसाब दोबारा बोलिए।"))
     repeated = Counter(row["kind"] for row in rows if _missing_amount(row))
-    unnamed = sum(row["kind"] == "cash_repayment" and row["customer_id"] is None for row in rows)
+    unnamed = sum(row["kind"] == "cash_repayment" and not (row["customer_id"] or row.get("create_customer"))
+                  for row in rows)
     public_rows, row_meta, text, say = [], {}, [], []
     options = []
     for row in rows:
         label, label_hi = LABELS[row["kind"]]
         amount = row["amount_paise"]
         missing_amount = _missing_amount(row)
-        missing_customer = row["kind"] == "cash_repayment" and row["customer_id"] is None
+        missing_customer = row["kind"] == "cash_repayment" and not (row["customer_id"] or row.get("create_customer"))
         public = {key: row[key] for key in ROW_FIELDS}
         meta = {"label": label, "missing": [], "corrected": bool(row.get("corrected"))}
         if missing_amount:
@@ -270,6 +274,12 @@ def review(shop: Shop, action: dict) -> Reply:
         if missing_customer:
             meta["missing"].append("customer_id")
             question, question_hi = ASK_CUSTOMER
+            if new_name := row.get("new_name"):
+                question = f"{new_name} ka khata nahi mila. Naya khata kholun?"
+                question_hi = f"{row['new_name_hi']} का खाता नहीं मिला। नया खाता खोलूँ?"
+                meta["new_customer"] = new_name
+                options.append({"label": f"Naya khata kholun? {new_name}",
+                                "send": f"entry {row['id']} naya khata {new_name}"})
             if unnamed > 1:
                 question, question_hi = f"Entry {row['id']}: {question}", f"एंट्री {row['id']}: {question_hi}"
             asks.append(((3, row["id"]), question, question_hi))
@@ -294,6 +304,12 @@ def review(shop: Shop, action: dict) -> Reply:
             continue
         detail = row["customer_name"] or row["note"]
         suffix = f" · {detail}" if detail else ""
+        if row.get("create_customer"):
+            meta["new_customer"] = row["new_name"]
+            public["note"] = "Naya khata, advance jama"
+            text.append(f"{row['new_name']} ka naya khata kholkar {money(amount or 0)} advance jama karun?")
+            say.append(f"{row['new_name_hi']} का नया खाता खोलकर {money_say(amount or 0)} एडवांस जमा करूँ?")
+            continue
         text.append(f"{label} {money(amount) if amount is not None else '?'}{suffix}")
         say.append(f"{label_hi} {money_say(amount) if amount is not None else 'कितना?'}{suffix}")
     asks.sort(key=lambda ask: ask[0])
@@ -362,10 +378,14 @@ def edit(shop: Shop, pending: dict, text: str, language: str | None = None) -> R
             return retry()
         selected = [row for row in rows if row["id"] == row_id]
         after = words[start:]
-        if after and after[0].roman in {"khata", "khaata", "customer", "naam"}:
+        if _new_khata_request(after):
+            edit_kind = "new_customer"
+        elif after and after[0].roman in {"khata", "khaata", "customer", "naam"}:
             after, edit_kind = after[1:], "customer"
         elif after and after[0].roman in {"amount", "rakam"}:
             after, edit_kind = after[1:], "amount"
+    elif _new_khata_request(words):
+        edit_kind = "new_customer"
     elif (deny := next((i for i, word in enumerate(words) if "DENY" in tags_for(word.key)), 0)) > 0:
         before, after = words[:deny], words[deny + 1:]
     elif romans[0] in {"badal", "badlo", "change"}:
@@ -379,13 +399,27 @@ def edit(shop: Shop, pending: dict, text: str, language: str | None = None) -> R
         selected = sorted(selected, key=_ask_order)[:1]
         edit_kind = "amount"
     else:
-        return None
+        selected = [row for row in rows if row["kind"] == "cash_repayment"
+                    and not (row["customer_id"] or row.get("create_customer"))]
+        if len(selected) != 1 or not _valid_customer_name(words):
+            return None
+        edit_kind = "customer"
     if after and after[-1].roman in _EDIT_END:
         after = after[:-1]
 
     old_amount = expenses.spoken_amount(before, standalone=True) if before else None
     amount = expenses.spoken_amount(after, standalone=True)
-    if amount is not None and edit_kind != "customer":
+    if edit_kind == "new_customer":
+        prospects = [row for row in selected if row.get("new_name") and not row["customer_id"]]
+        spoken = [word.key for word in after[2:]]
+        if spoken:
+            prospects = [row for row in prospects if spoken == [
+                word.key for word in tokenize(row["new_name"])
+            ]] or (prospects if all(word.roman in {"kholun", "kholu", "khol", "do", "karo"} for word in after[2:]) else [])
+        if len(prospects) != 1:
+            return retry()
+        updated = dict(prospects[0], create_customer=True, candidates=[], corrected=True)
+    elif amount is not None and edit_kind != "customer":
         if before and old_amount is None:
             return retry()
         if old_amount is not None:
@@ -397,8 +431,8 @@ def edit(shop: Shop, pending: dict, text: str, language: str | None = None) -> R
         if edit_kind == "amount":
             return retry()
         names = Matcher([], shop.customers())
-        ids, _ = names.spoken_customer(" ".join(word.raw for word in after))
-        if len(ids) != 1:
+        ids, name_words = names.spoken_customer(" ".join(word.raw for word in after))
+        if not ids and not _valid_customer_name(name_words):
             return retry()
         selected = [row for row in selected if row["kind"] == "cash_repayment"]
         if before:
@@ -408,9 +442,43 @@ def edit(shop: Shop, pending: dict, text: str, language: str | None = None) -> R
                         [word.key for word in tokenize(row["customer_name"] or "")] == old_keys]
         if len(selected) != 1:
             return retry()
-        updated = dict(selected[0], customer_id=ids[0], customer_name=names.customers[ids[0]]["name"],
-                       candidates=[], corrected=True)
+        if len(ids) == 1:
+            updated = dict(selected[0], customer_id=ids[0], customer_name=names.customers[ids[0]]["name"],
+                           new_name=None, new_name_hi=None, create_customer=False, candidates=[], corrected=True)
+        else:
+            name, name_hi = pretty_name(name_words), " ".join(word.raw for word in name_words)
+            updated = dict(selected[0], customer_id=None, customer_name=name, create_customer=False,
+                           new_name=name if not ids else None, new_name_hi=name_hi if not ids else None,
+                           candidates=ids or names.customer_suggestions(name_hi), corrected=True)
     return review(shop, dict(action, rows=[updated if row["id"] == updated["id"] else row for row in rows]))
+
+
+def _valid_customer_name(words: list[Token]) -> bool:
+    return 1 <= len(words) <= 3 and all(word.roman.isalpha() and word.key not in FUNCTION_KEYS for word in words)
+
+
+def _new_khata_request(words: list[Token]) -> bool:
+    return len(words) >= 2 and "NEW" in tags_for(words[0].key) and "KHATA" in tags_for(words[1].key)
+
+
+def resolve_new_accounts(shop: Shop, rows: list[dict]) -> list[dict]:
+    """Resolve reviewed new-account rows inside the posting transaction."""
+    if not any(row.get("create_customer") for row in rows):
+        return rows
+    matcher = Matcher([], shop.customers())
+    created = {}
+    resolved = []
+    for row in rows:
+        if row.get("create_customer"):
+            ids, words = matcher.spoken_customer(row["new_name_hi"])
+            if ids or not _valid_customer_name(words):
+                raise InvalidRecord("the selected account changed")
+            key = tuple(word.key for word in words)
+            if key not in created:
+                created[key] = credit.add_customer(shop.ctx, row["new_name"], row["new_name_hi"])
+            row = dict(row, customer_id=created[key])
+        resolved.append(row)
+    return resolved
 
 
 def opening_snapshot(shop: Shop) -> dict | None:

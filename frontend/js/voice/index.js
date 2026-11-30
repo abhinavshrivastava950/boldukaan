@@ -2,9 +2,9 @@ import { insertDictation, textField, watchDictation } from './dictation.js';
 import { createEars } from './ears.js';
 import { speechLanguageOption, speechLanguages } from './languages.js';
 import { MicMeter } from './meter.js';
-import { browserMicHint, createVoicePanel, flowReviewHint, flowShortcut } from './panel.js';
+import { browserMicHint, createVoicePanel, flowReviewHint, flowShortcut, mountWakeControl } from './panel.js';
 import { Speaker, VoiceInput } from './speech.js';
-import { createWakeGate, stripWake } from './wake.js';
+import { createWakeGate, isSpeechStop, stripWake } from './wake.js';
 
 export { Speaker };
 
@@ -13,9 +13,9 @@ const FOLLOW_UP_MS = 10000;
 const errorMessages = {
   'audio-capture': 'Mic nahi mila. Check your microphone.',
   'not-allowed': 'Allow microphone access in your browser to speak.',
-  'service-not-allowed': 'Allow microphone access in your browser to speak.',
+  'service-not-allowed': 'The browser speech service is unavailable.',
   'language-not-supported': 'This browser could not recognize the selected language.',
-  network: 'Speech service is unavailable. You can type a command.',
+  network: 'Speech connection lost.',
   'no-speech': 'Kuch suna nahi. Try speaking again.',
 };
 
@@ -49,12 +49,17 @@ export function mountVoice(ctx, {
   canUseSpace = () => true,
 } = {}) {
   const controls = createVoicePanel(settingsRoot, bubbleRoot);
+  const { toggle: wakeToggle, status: wakeStatus } = mountWakeControl();
+  if (wakeStatus) controls['wake-indicator'].hidden = true;
   const gate = createWakeGate();
-  const ears = createEars(bubbleRoot, stop, (text, source) => (ctx.route ?? ctx.send)(text, { source, language }));
+  const ears = createEars(bubbleRoot, exitEars, (text, source) => (ctx.route ?? ctx.send)(text, { source, language }));
+  let alwaysOn = readPreference('boldukaan.voice.alwaysOn', '0') === '1';
   let handsFree = false;
   let earsActive = false;
   let pendingReply = false;
-  let wakeCue = false;
+  let wakePreview = false;
+  let interruptOnly = false;
+  let sound;
   let reply = '';
   let flowEnabled = readPreference('boldukaan.voice.flow', '0') === '1';
   let autoSend = readPreference('boldukaan.voice.flowAutoSend', '0') === '1';
@@ -65,6 +70,8 @@ export function mountVoice(ctx, {
   let sending = false;
   let held = null;
   let restartTimer;
+  let retryAt = 0;
+  let failures = 0;
   let wakeTimer;
   let error = '';
   let transcript = '';
@@ -72,34 +79,66 @@ export function mountVoice(ctx, {
   const meter = new MicMeter((level) => controls.meter.style.setProperty('--voice-level', level));
   const voice = new VoiceInput({
     onListening(listening) {
-      if (listening) meter.start();
+      if (listening && !handsFree) meter.start();
       else meter.stop();
       onListening(listening);
       render();
     },
     onTranscript(text) {
-      if (handsFree && wake && !gate.preview(text, wake, replyOpen())) return;
+      if (speechConnected()) render();
+      if (interruptOnly || speaker.speaking || sending || ctx.busy?.()) return;
+      const keyword = wakeWord();
+      if (handsFree && keyword) {
+        if (!gate.preview(text, keyword, replyOpen())) {
+          if (wakePreview) {
+            transcript = '';
+            onTranscript('', 'interim');
+            render();
+          }
+          return;
+        }
+        cueWake(text, keyword);
+      }
       transcript = text;
       onTranscript(text, 'interim');
       render();
     },
     onFinal(heard) {
-      const { command: phrase, ready } = handsFree && wake ? gate.accept(heard, wake, replyOpen())
-        : { command: target ? heard : (stripWake(heard, wake) ?? heard) };
+      speechConnected();
+      if (interruptOnly || speaker.speaking) {
+        if (speaker.speaking && isSpeechStop(heard)) speaker.cancel();
+        return;
+      }
+      if (sending || ctx.busy?.()) return;
+      const keyword = wakeWord();
+      if (handsFree && keyword) cueWake(heard, keyword);
+      const open = replyOpen();
+      const { command: phrase, ready } = handsFree && keyword ? gate.accept(heard, keyword, open)
+        : { command: target ? heard : (stripWake(heard, keyword) ?? heard) };
+      const previewed = wakePreview;
+      wakePreview = false;
       if (ready) {
         transcript = '';
         reply = '';
         armTurn(FOLLOW_UP_MS);
         onTranscript('', 'final');
-        if (earsActive && speaker.supported && !speaker.muted) {
-          wakeCue = true;
-          speaker.speak(language.startsWith('en') ? 'Go ahead.' : 'बोलिए।');
+        render();
+        return;
+      }
+      if (!phrase) {
+        if (previewed) {
+          transcript = '';
+          onTranscript('', 'final');
         }
         render();
         return;
       }
-      if (!phrase) return;
       clearTimeout(wakeTimer);
+      if (!target && open && isSpeechStop(phrase)) {
+        speaker.cancel();
+        render();
+        return;
+      }
       transcript = phrase;
       onTranscript(phrase, 'final');
       if (target?.isConnected) insertDictation(target, phrase);
@@ -107,19 +146,68 @@ export function mountVoice(ctx, {
       render();
     },
     onError(code) {
-      if (code === 'no-speech' && handsFree) return;
-      handsFree = false;
+      if (code === 'no-speech' && handsFree) {
+        speechConnected();
+        render();
+        return;
+      }
+      if (code === 'not-allowed') {
+        handsFree = false;
+        setAlwaysOn(false);
+      } else if (handsFree) {
+        retryAt = performance.now() + Math.min(30000, 500 * 2 ** Math.min(failures++, 6));
+      }
       resetTurn();
-      error = errorMessages[code] ?? 'Mic shuru nahi ho paaya. Try again.';
+      error = errorMessages[code] ?? 'Mic shuru nahi ho paaya.';
+      if (handsFree) error += ' Retrying…';
       onError(code);
       render();
     },
     onEnd() {
       target = null;
+      wakePreview = false;
       scheduleListening();
       render();
     },
   });
+
+  function wakeWord() {
+    return wake || (alwaysOn ? 'BolDukaan' : '');
+  }
+
+  function speechConnected() {
+    const recovered = Boolean(error);
+    error = '';
+    failures = 0;
+    retryAt = 0;
+    return recovered;
+  }
+
+  function prepareChime() {
+    if (!globalThis.AudioContext) return;
+    try {
+      sound ??= new AudioContext();
+      if (sound.state !== 'running') void sound.resume().catch(() => {});
+    } catch {
+      // The visible wake acknowledgement still works if audio is unavailable.
+    }
+  }
+
+  function cueWake(text, keyword) {
+    if (wakePreview || stripWake(text, keyword) === null) return;
+    wakePreview = true;
+    if (sound?.state !== 'running' || speaker.muted) return;
+    const now = sound.currentTime;
+    const tone = sound.createOscillator();
+    const volume = sound.createGain();
+    tone.frequency.setValueAtTime(660, now);
+    tone.frequency.setValueAtTime(880, now + 0.045);
+    volume.gain.setValueAtTime(0.05, now);
+    volume.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    tone.connect(volume).connect(sound.destination);
+    tone.start(now);
+    tone.stop(now + 0.12);
+  }
 
   function replyOpen() {
     return Boolean((earsActive && reply) || document.querySelector('#reply-sheet:not([hidden])'));
@@ -127,6 +215,7 @@ export function mountVoice(ctx, {
 
   function resetTurn() {
     clearTimeout(wakeTimer);
+    wakePreview = false;
     gate.reset();
   }
 
@@ -138,7 +227,7 @@ export function mountVoice(ctx, {
 
   function armReply() {
     if (!handsFree) return;
-    if (earsActive && (reply || wakeCue)) armTurn(FOLLOW_UP_MS);
+    if ((earsActive || alwaysOn) && reply) armTurn(FOLLOW_UP_MS);
     else if (pendingReply) armTurn(15000);
   }
 
@@ -172,8 +261,9 @@ export function mountVoice(ctx, {
 
   function render() {
     const listening = voice.listening;
-    const prompt = gate.armed ? 'Boliye, sun raha hoon.'
-      : handsFree && wake ? 'Boliye “Hey BolDukaan”.' : 'Sun raha hoon.';
+    const heard = (wakePreview && transcript) || gate.armed;
+    const prompt = heard ? 'Boliye, sun raha hoon.'
+      : handsFree && wakeWord() ? 'Boliye “Hey BolDukaan”.' : 'Sun raha hoon.';
     controls.flow.checked = flowEnabled;
     controls.auto.checked = autoSend;
     controls['auto-label'].hidden = !flowEnabled;
@@ -197,8 +287,20 @@ export function mountVoice(ctx, {
       : 'बिना हाथ लगाए|bina haath lagaye|turn on hands-free|hands-free';
     controls.ears.disabled = flowEnabled;
     controls.ears.setAttribute('aria-pressed', String(earsActive));
-    controls['wake-indicator'].dataset.state = !handsFree ? 'off' : voice.listening ? 'listening' : 'sleeping';
-    controls['wake-indicator'].textContent = !handsFree ? 'Mic off' : voice.listening ? 'Sun raha hai' : 'Wake word ready';
+    if (wakeToggle) {
+      wakeToggle.disabled = flowEnabled;
+      wakeToggle.setAttribute('aria-pressed', String(alwaysOn));
+    }
+    const indicator = wakeStatus ?? controls['wake-indicator'];
+    const [state, status] = error ? [handsFree ? 'retrying' : 'off', error]
+      : flowEnabled ? ['off', 'Wispr Flow mode']
+        : !handsFree ? ['off', alwaysOn ? 'Tap to allow the microphone' : 'Wake word off']
+          : speaker.speaking ? ['speaking', 'Speaking']
+            : sending || ctx.busy?.() ? ['thinking', 'Thinking']
+              : heard ? ['heard', reply ? 'Listening for a follow-up…' : 'Heard you · Listening']
+                : ['listening', listening ? 'Listening for “Hey BolDukaan”' : 'Waiting for the microphone…'];
+    indicator.dataset.state = state;
+    if (indicator.textContent !== status) indicator.textContent = status;
     controls.review.hidden = !previewField;
     controls.preview.textContent = previewField?.value.trim() ?? '';
     const command = previewField === inlineField() || previewField === controls.draft;
@@ -258,34 +360,45 @@ export function mountVoice(ctx, {
   });
 
   function start(field = null) {
-    if (voice.active || sending || ctx.busy?.() || ctx.suspended?.() || document.hidden) return;
+    const forStop = handsFree && speaker.speaking;
+    if (voice.active || (!forStop && speaker.speaking) || ctx.suspended?.() || flowEnabled || document.hidden) return;
+    if (!forStop && (sending || ctx.busy?.())) {
+      if (handsFree) restartTimer = setTimeout(start, 100);
+      return;
+    }
     if (!voice.supported || !window.isSecureContext || navigator.onLine === false) {
-      handsFree = false;
       error = navigator.onLine === false ? 'Browser speech recognition needs internet. Type a command to save it offline.'
         : 'Voice needs Chrome or Edge on HTTPS or localhost.';
       render();
       return;
     }
-    if (speaker.speaking) return;
-    error = '';
+    interruptOnly = forStop;
+    if (!handsFree || !failures) error = '';
     if (!handsFree) transcript = '';
     target = field;
-    onTranscript('', 'interim');
+    if (!forStop) onTranscript('', 'interim');
     voice.lang = language;
-    voice.start();
+    voice.start({ continuous: handsFree });
     render();
   }
 
   function scheduleListening() {
     clearTimeout(restartTimer);
-    if (!handsFree || speaker.speaking || sending || voice.active || document.hidden) return;
-    restartTimer = setTimeout(() => start(), 275);
+    if (!handsFree || flowEnabled || voice.active || document.hidden || ctx.suspended?.()) return;
+    const wait = Math.max(0, retryAt - performance.now());
+    restartTimer = setTimeout(() => start(), wait);
   }
 
-  function stop() {
+  function setAlwaysOn(enabled) {
+    alwaysOn = enabled;
+    savePreference('boldukaan.voice.alwaysOn', enabled ? '1' : '0');
+  }
+
+  function stop(keepPreference = false) {
+    if (!keepPreference) setAlwaysOn(false);
     handsFree = false;
     pendingReply = false;
-    wakeCue = false;
+    speechConnected();
     resetTurn();
     earsActive = false;
     ears.hide();
@@ -294,6 +407,30 @@ export function mountVoice(ctx, {
     transcript = '';
     onTranscript('', 'interim');
     render();
+  }
+
+  function exitEars() {
+    if (!alwaysOn) {
+      stop();
+      return;
+    }
+    earsActive = false;
+    ears.hide();
+    render();
+  }
+
+  async function resumeWake() {
+    if (!alwaysOn || handsFree || flowEnabled) return;
+    try {
+      const permission = await navigator.permissions?.query({ name: 'microphone' });
+      if (permission?.state !== 'granted' || !alwaysOn || flowEnabled) return;
+      handsFree = true;
+      prepareChime();
+      scheduleListening();
+      render();
+    } catch {
+      // A browser without a microphone permission query can still start from a tap.
+    }
   }
 
   function pause() {
@@ -338,15 +475,10 @@ export function mountVoice(ctx, {
   const previousSpeakingChange = speaker.onSpeakingChange;
   speaker.onSpeakingChange = (speaking) => {
     if (speaking) resetTurn();
-    if (speaking && voice.active) {
-      voice.abort();
-      meter.stop();
-    }
-    if (!speaking) {
-      armReply();
-      wakeCue = false;
-      scheduleListening();
-    }
+    else armReply();
+    // Keep commands and the stop-only listener in separate recognition sessions.
+    if (speaking || interruptOnly) pause();
+    scheduleListening();
     previousSpeakingChange(speaking);
     render();
   };
@@ -355,7 +487,7 @@ export function mountVoice(ctx, {
     if (ctx.suspended?.()) return;
     if (event.key === 'Escape' && earsActive) {
       event.preventDefault();
-      stop();
+      exitEars();
       return;
     }
     if (event.key === 'Escape' && !controls.bubble.hidden && !event.target.closest?.('#reply-sheet')) {
@@ -390,12 +522,33 @@ export function mountVoice(ctx, {
     held = null;
   });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) {
-      voice.abort();
-      meter.stop();
-    } else scheduleListening();
+    if (document.hidden) pause();
+    else scheduleListening();
+  });
+  document.addEventListener('close', scheduleListening, true);
+  document.addEventListener('pointerdown', () => {
+    if (handsFree && sound?.state === 'suspended') prepareChime();
+  }, { passive: true });
+  window.addEventListener('online', () => {
+    speechConnected();
+    scheduleListening();
+    render();
   });
 
+  wakeToggle?.addEventListener('click', () => {
+    if (alwaysOn && handsFree) {
+      stop();
+      return;
+    }
+    prepareChime();
+    speechConnected();
+    setAlwaysOn(true);
+    handsFree = true;
+    resetTurn();
+    if (voice.active) pause();
+    scheduleListening();
+    render();
+  });
   controls.open.addEventListener('click', () => {
     if (flowEnabled) focusCommand();
     else show();
@@ -409,30 +562,38 @@ export function mountVoice(ctx, {
   controls.hands.addEventListener('click', () => {
     if (handsFree) stop();
     else {
+      prepareChime();
+      speechConnected();
       handsFree = true;
-      start();
+      if (voice.active) pause();
+      scheduleListening();
+      render();
     }
   });
   controls.ears.addEventListener('click', () => {
     if (earsActive) {
-      stop();
+      exitEars();
       return;
     }
+    prepareChime();
+    speechConnected();
     earsActive = true;
     handsFree = true;
     resetTurn();
     if (!wake) wake = 'BolDukaan';
     hide();
     ears.show();
-    start();
+    if (voice.active) pause();
+    scheduleListening();
     render();
   });
   controls.flow.addEventListener('change', () => {
     flowEnabled = controls.flow.checked;
     savePreference('boldukaan.voice.flow', flowEnabled ? '1' : '0');
     error = '';
-    stop();
+    stop(true);
     if (flowEnabled) focusCommand();
+    else void resumeWake();
     onModeChange();
   });
   controls.auto.addEventListener('change', () => {
@@ -471,9 +632,19 @@ export function mountVoice(ctx, {
 
   setLanguages();
   render();
+  void resumeWake();
 
   return {
-    toggle, abort: stop, pause, speaker, setLanguages, setLanguage, dismissIntro,
+    toggle, pause, speaker, setLanguages, setLanguage, dismissIntro,
+    abort() {
+      const resume = alwaysOn && handsFree;
+      stop(true);
+      if (resume) {
+        handsFree = true;
+        scheduleListening();
+        render();
+      }
+    },
     onIdle: scheduleListening,
     presentReply(text, asked) {
       reply = text;

@@ -18,14 +18,13 @@ export class VoiceInput {
     return this.session !== null;
   }
 
-  start() {
+  start({ continuous = false } = {}) {
     if (!Recognition || this.active) return;
     const rec = new Recognition();
     rec.lang = browserSpeechLocale(this.lang);
     rec.interimResults = true;
-    // Hands-free starts a new recognizer after each phrase and spoken reply.
-    rec.continuous = false;
-    const session = { rec, cancelled: false, failed: false, stopRequested: false, final: '' };
+    rec.continuous = continuous;
+    const session = { rec, cancelled: false, failed: false, stopRequested: false, final: '', delivered: 0 };
     this.session = session;
 
     rec.onstart = () => {
@@ -35,17 +34,28 @@ export class VoiceInput {
       if (session.stopRequested) rec.stop();
     };
     rec.onresult = (event) => {
-      if (session.cancelled) return;
+      if (session.cancelled || session.failed) return;
       const final = [];
       const interim = [];
-      for (const result of event.results) {
-        (result.isFinal ? final : interim).push(result[0].transcript.trim());
+      const first = continuous ? Math.max(event.resultIndex ?? 0, session.delivered) : 0;
+      for (let i = first; i < event.results.length; i++) {
+        const result = event.results[i];
+        const text = result[0].transcript.trim();
+        if (result.isFinal) {
+          final.push(text);
+          if (continuous) session.delivered = i + 1;
+        } else interim.push(text);
       }
       session.final = final.join(' ').trim();
-      this.handlers.onTranscript([...final, ...interim].join(' ').trim());
+      if (continuous && session.final) {
+        this.handlers.onFinal(session.final);
+        if (session.cancelled || session.failed) return;
+      }
+      const preview = (continuous ? interim : [...final, ...interim]).join(' ').trim();
+      if (preview) this.handlers.onTranscript(preview);
     };
     rec.onerror = ({ error }) => {
-      if (session.cancelled || error === 'aborted') return;
+      if (session.cancelled) return;
       session.failed = true;
       this.handlers.onError(error);
     };
@@ -54,7 +64,7 @@ export class VoiceInput {
       this.session = null;
       this.listening = false;
       this.handlers.onListening(false);
-      if (!session.cancelled && !session.failed && session.final) this.handlers.onFinal(session.final);
+      if (!continuous && !session.cancelled && !session.failed && session.final) this.handlers.onFinal(session.final);
       this.handlers.onEnd();
     };
 

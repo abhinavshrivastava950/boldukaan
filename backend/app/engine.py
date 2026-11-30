@@ -17,6 +17,7 @@ import urllib.parse
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, replace
 from typing import Literal
+from uuid import uuid4
 
 from . import ai, counter_batch, features, seed
 from .db import Database, iso, now, parse_iso
@@ -32,7 +33,7 @@ from .lang.navigation import SCREENS
 from .lang.numbers import read_number
 from .lang.translit import has_devanagari
 from .lang.parse import CustomerRef, ItemReq, Matcher, Parse, parse, parse_normalized, parse_price_answer, pretty_name
-from .services import InvalidRecord, MissingRecord, analytics, credit, inventory, sales
+from .services import InvalidRecord, MissingRecord, analytics, credit, inventory, sales, write_review
 from .services.inventory import MAX_PAISE, MAX_QTY
 
 VERSION = "0.1.0"
@@ -58,6 +59,7 @@ class _AbortBatch(Exception):
 
 
 YES_NO = [{"label": "Haan ✓", "send": "haan"}, {"label": "Nahi", "send": "nahi"}]
+EXPLICIT_YES = {"haan", "ha", "han", "haa", "haanji", "hanji", "haji", "yes", "yeah", "yep"}
 FALLBACK_OPTIONS = {
     "items": ("Saamaan", "saamaan bill mein jodo", "सामान बिल में जोड़ूँ"),
     "credit": ("Udhaar", "udhaar likho", "उधार लिखूँ"),
@@ -348,10 +350,14 @@ class Shop:
         return Reply(text, say, "ask", actions=options or [], status="asked")
 
     def confirm(self, action: dict, text: str, say: str, card: dict | None = None) -> Reply:
+        keys, notes, explicit = write_review.assess(self.ctx, action, card)
+        readback = {"text": text, "say": say, "card": card, "keys": keys, "explicit": explicit}
+        text, say = write_review.append_notes(text, say, notes)
         options = YES_NO
         if confirmation_id := action.get("confirmation_id"):
             options = [dict(option, pending_id=confirmation_id) for option in options]
-        self._set_pending({"kind": "confirm", "action": action, "prompt": text, "options": options})
+        self._set_pending({"kind": "confirm", "action": action, "prompt": text, "options": options,
+                           "write_review": readback})
         hl = {"type": "customer", "id": action["customer_id"]} if action.get("customer_id") else None
         return Reply(text, say, "ask", actions=options, highlight=hl, status="asked", card=card)
 
@@ -619,8 +625,27 @@ class Shop:
             if p.intent == "confirm":
                 if pending["action"].get("type") == "counter_batch" and not pending["action"]["ready"]:
                     return counter_batch.review(self, pending["action"])
+                action = pending["action"]
+                reviewed = pending.get("write_review", {})
+                card = reviewed.get("card")
+                keys, _, explicit = write_review.assess(self.ctx, action, card)
+                if set(keys) - set(reviewed.get("keys", [])):
+                    if action.get("confirmation_id"):
+                        action = dict(action, confirmation_id=uuid4().hex)
+                        if card and "pending_id" in card:
+                            card = dict(card, pending_id=action["confirmation_id"])
+                    reply = self.confirm(action, reviewed.get("text", pending["prompt"]),
+                                         reviewed.get("say", "क्या लिख दूँ?"), card)
+                    if pending.get("card"):
+                        self._set_pending(dict(self._pending(), card=reply.card))
+                    return reply
+                if (explicit or reviewed.get("explicit")) and not any(
+                    token.roman in EXPLICIT_YES for token in tokenize(p.heard)
+                ):
+                    return Reply(f"{pending['prompt']} Haan boliye.", "लिखने के लिए हाँ बोलिए।", "ask",
+                                 actions=pending["options"], status="asked", card=card)
                 self._set_pending(None)
-                return self._run_action(pending["action"])
+                return self._run_action(action)
             return None
         if kind == "choose":
             option = pending.get("new_option")
@@ -750,7 +775,7 @@ class Shop:
         prompt = f"{ref.name} naam ka khata nahi mila. {' ya '.join(names)}?"
         say = f"{name_hi} नाम का खाता नहीं मिला। {' या '.join(names_hi)}?"
         new_option = None
-        if _allows_new_customer(action) or (action.get("type") == "payment" and not action.get("full")):
+        if _allows_new_customer(action):
             new_option = f"Naya khata {ref.name}"
             options.append({"label": new_option, "send": new_option})
             prompt += f" Ya naya khata {ref.name}?"
@@ -964,7 +989,8 @@ class Shop:
                 return counter_batch.review(self, action)
             try:
                 with self._batch_transaction():
-                    saved = save_close(self.ctx, action["rows"], action)
+                    rows = counter_batch.resolve_new_accounts(self, action["rows"])
+                    saved = save_close(self.ctx, rows, action)
                     self.push_undo({"feature": "galla", "label": "Aaj ka hisaab", "close_id": saved["close_id"]})
             except (ValueError, MissingRecord):
                 return Reply("Hisaab badal gaya. Entries phir boliye.", "हिसाब बदल गया। एंट्रियाँ फिर बोलिए।",
@@ -978,7 +1004,7 @@ class Shop:
         self._batch_undo = entries
         try:
             with self._batch_transaction():
-                for row in rows:
+                for row in counter_batch.resolve_new_accounts(self, rows):
                     if row["kind"] == "opening" and opening:
                         if opening["amount_paise"] == row["amount_paise"]:
                             continue
@@ -1899,7 +1925,9 @@ def _bill_payment_status(payments: list[dict]) -> str:
 
 
 def _allows_new_customer(action: dict) -> bool:
-    return "feature" in action or action.get("type") in {"udhaar_bill", "split_bill", "credit", "open_customer_bill"}
+    kind = action.get("type")
+    return ("feature" in action or kind in {"udhaar_bill", "split_bill", "credit", "open_customer_bill"}
+            or (kind == "payment" and not action.get("full")))
 
 
 def _protected_pending(pending: dict | None) -> bool:
