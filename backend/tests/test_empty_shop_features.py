@@ -8,11 +8,11 @@ from app.main import app
 from app.services.shops import create
 
 
-def test_empty_shop_guides_upi_online_and_score_without_demo_data(monkeypatch):
+def test_empty_shop_guides_upi_online_and_score_without_demo_data(monkeypatch, set_app_shop):
     db = Database(":memory:")
     Shop(db)
     counter = Shop(db, create(db, "Empty Test Shop", "Test Owner"))
-    monkeypatch.setattr(app.state, "shop", counter)
+    set_app_shop(counter)
     request = Request({"type": "http", "app": app})
 
     assert not counter.products() and not counter.customers()

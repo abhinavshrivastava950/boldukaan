@@ -14,9 +14,9 @@ from app.main import app
 
 
 @pytest.fixture
-def counter(monkeypatch):
+def counter(monkeypatch, set_app_shop):
     shop = Shop(Database(":memory:"))
-    monkeypatch.setattr(app.state, "shop", shop)
+    set_app_shop(shop)
     return shop
 
 

@@ -12,9 +12,9 @@ from app.main import _configured_public_origin, app
 
 
 @pytest.fixture
-def online(monkeypatch):
+def online(monkeypatch, set_app_shop):
     shop = Shop(Database(":memory:"))
-    monkeypatch.setattr(app.state, "shop", shop)
+    set_app_shop(shop)
     monkeypatch.setenv("PUBLIC_ORIGIN", "https://dukaan.example/")
     yield shop, Request({"type": "http", "app": app, "headers": [(b"host", b"ignored.example")]})
 

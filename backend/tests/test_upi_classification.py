@@ -12,10 +12,10 @@ def _receipt(shop, ref="DEMO0401"):
     return shop.db.one("SELECT id FROM upi_inbox WHERE shop_id = ? AND reference = ?", (shop.shop_id, ref))["id"]
 
 
-def test_sale_and_old_udhaar_allocations_are_read_back_and_do_not_change_khata(monkeypatch):
+def test_sale_and_old_udhaar_allocations_are_read_back_and_do_not_change_khata(monkeypatch, set_app_shop):
     shop = Shop(Database(":memory:"))
     inbox_id = _receipt(shop)
-    monkeypatch.setattr(app.state, "shop", shop)
+    set_app_shop(shop)
     request = Request({"type": "http", "app": app})
     day = shop.ctx.now().astimezone(IST).date()
     ledger_before = len(shop.db.q("SELECT id FROM ledger WHERE shop_id = ?", (shop.shop_id,)))
@@ -38,7 +38,7 @@ def test_sale_and_old_udhaar_allocations_are_read_back_and_do_not_change_khata(m
     assert len(shop.db.q("SELECT id FROM upi_receipt_classifications")) == 4
 
 
-def test_split_requires_exact_amounts_and_explicit_receipt_when_ambiguous(monkeypatch):
+def test_split_requires_exact_amounts_and_explicit_receipt_when_ambiguous(monkeypatch, set_app_shop):
     shop = Shop(Database(":memory:"))
     receipt = _receipt(shop)
     _receipt(shop, "DEMO0402")
@@ -51,7 +51,7 @@ def test_split_requires_exact_amounts_and_explicit_receipt_when_ambiguous(monkey
     assert not shop.db.q("SELECT id FROM upi_receipt_classifications")
     shop.handle(f"UPI {receipt} ₹120 purana udhaar, ₹30 aaj ki sale")
     assert shop.handle("haan")["status"] == "done"
-    monkeypatch.setattr(app.state, "shop", shop)
+    set_app_shop(shop)
     result = _classifications(Request({"type": "http", "app": app}))
     assert (result["sale_paise"], result["old_udhaar_paise"], result["unclassified_paise"]) == (3000, 12000, 15000)
 

@@ -18,3 +18,17 @@ def frozen_clock(monkeypatch):
         if (name == "app" or name.startswith("app.")) and getattr(module, "now", None) is original:
             monkeypatch.setattr(module, "now", lambda: moment)
     return moment
+
+
+@pytest.fixture
+def set_app_shop(monkeypatch):
+    """Point the FastAPI app at a test shop for one test.
+
+    Starlette keeps app.state entries in State._state, not in the instance __dict__,
+    so monkeypatch.setattr (pytest 9.2+) deletes them on undo. Patch the dict instead.
+    """
+    from app.main import app
+
+    def use(shop):
+        monkeypatch.setitem(app.state._state, "shop", shop)
+    return use
