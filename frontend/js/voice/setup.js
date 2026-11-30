@@ -113,6 +113,7 @@ export function mountSetup(dialog, { prefs, voice, pause, create, demo, onComple
       voiceResult = true;
       if (target === controls.transcript) {
         testSucceeded = true;
+        voice.enableWakeAfterMicTest();
         controls.transcript.hidden = false;
         controls.transcript.querySelector('q').textContent = text;
         controls.troubleshoot.open = false;
