@@ -100,7 +100,7 @@ export function estimateCard(estimate, ctx) {
     ESTIMATE_LINES.filter(([key]) => key in lines).map(([key, label, sign]) => {
       const { entries, amount_paise: amount } = lines[key];
       const change = amount == null || (key === 'opening' && !entries.length)
-        ? '—' : `${sign < 0 ? '−' : '+'}${moneyPaise(amount)}`;
+        ? '—' : `${amount ? (sign < 0 ? '−' : '+') : ''}${moneyPaise(amount)}`;
       return h('details', { class: 'galla-detail' },
         h('summary', { 'data-say': spokenAliases(label, LINE_EN[key]) }, h('span', {}, label), h('span', { class: 'num' }, change)),
         entries.length ? dataTable(label, ['Entry', 'Samay', 'Rakam'], entries.map((entry) => [
@@ -223,7 +223,7 @@ function cashBreakdown(value) {
     const { entries, amount_paise } = value.cash_lines[key];
     return h('details', { class: 'galla-detail' },
       h('summary', { 'data-say': spokenAliases(`${label} dekhein`, `show ${LINE_EN[key]}`) },
-        label, h('span', { class: 'num' }, `${sign}${moneyPaise(amount_paise)}`)),
+        label, h('span', { class: 'num' }, `${amount_paise ? sign : ''}${moneyPaise(amount_paise)}`)),
       entries.length ? dataTable(label, ['Entry', 'Samay', 'Rakam'], entries.map((entry) => [
         [entry.id ? `#${entry.id}` : '', entry.note].filter(Boolean).join(' · '),
         entry.created_at ? timeOf(entry.created_at) : '—', moneyPaise(entry.amount_paise),
@@ -236,7 +236,10 @@ function shareClose(record) {
   return [
     `BolDukaan · ${record.business_date} · Close #${record.id}`,
     `Estimated paid sales ${moneyPaise(value.estimated_paid_sales_paise)}`,
-    ...CLOSE_LINES.map(([key, label, sign]) => `${label} ${sign}${moneyPaise(value.cash_lines[key].amount_paise)}`),
+    ...CLOSE_LINES.map(([key, label, sign]) => {
+      const amount = value.cash_lines[key].amount_paise;
+      return `${label} ${amount ? sign : ''}${moneyPaise(amount)}`;
+    }),
     `UPI ki bikri +${moneyPaise(value.sale_paise)}`,
     `Naya udhaar ${moneyPaise(value.udhaar_given_paise)}`,
     `UPI still to classify ${moneyPaise(value.unclassified_paise)}`,
