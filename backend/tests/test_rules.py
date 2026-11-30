@@ -63,8 +63,10 @@ def test_mixed_language_money_fallback_and_confirmation(shop, spoken, locale, an
     ("we received 20 bread today", "en-IN"),
     ("we received 20 bread today", "hi-IN"),
     ("we receive 20 bread today", "en-IN"),
+    ("got 20 bread today", "en-IN"),
     ("वे रिसीव 20 ब्रेड टुडे", "hi-IN"),
     ("आज 20 ब्रेड आए", "hi-IN"),
+    ("आज 20 ब्रेड मिले", "hi-IN"),
 ])
 def test_received_goods_wait_for_confirmation_without_adding_sale_lines(shop, spoken, language):
     bread = next(product for product in shop.products() if product["name"] == "Bread")
@@ -77,12 +79,19 @@ def test_received_goods_wait_for_confirmation_without_adding_sale_lines(shop, sp
     assert shop.product(bread["id"])["stock"] == bread["stock"] + 20
 
 
+def test_mile_with_a_customer_and_an_amount_remains_a_payment(shop):
+    result = shop.handle("सीता से 150 मिले")
+    assert result["intent"] == "record_payment"
+    assert "Sita Devi" in result["reply"]["text"] and "₹150" in result["reply"]["text"]
+    assert result["events"] == [] and result["state"]["pending"]["kind"] == "confirm"
+
+
 @pytest.mark.parametrize(("spoken", "intent"), [
     ("show UPI inbox", "nav.upi"),
     ("how much UPI today", "upi.today"),
     ("latest UPI", "upi.latest"),
     ("did Ramesh’s 500 come", "upi.claim"),
-    ("शो द यूपीआई इनबॉक्स", "upi.inbox"),
+    ("शो द यूपीआई इनबॉक्स", "nav.upi"),
     ("हाउ मच डिड वे रिसीव वा यूपीआई टुडे", "upi.today"),
     ("व्हाट वास द लास्ट यूपीआई पेमेंट", "upi.latest"),
     ("डिड वे रिसीव आईएस 500 वा यूपीआई", "upi.claim"),

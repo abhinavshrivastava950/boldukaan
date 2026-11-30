@@ -25,6 +25,7 @@ from . import ai, counter_batch, features, rules, seed
 from .db import Database, iso, now, parse_iso
 from .fmt import (UNIT_SAY, days_ago_say, days_ago_text, join_en, join_hi, line_amount, money, money_say,
                   qty_label, qty_say, to_paise)
+from .lang.asr import normalize_recognizer_text
 from .lang.langs import rewrite
 from .lang.chatter import split_chatter
 from .lang.clauses import split_clauses
@@ -34,7 +35,7 @@ from .lang.normalize import Token, canonical, tokenize
 from .lang.lexicon import UNIT_KEYS, tags_for
 from .lang.navigation import SCREENS
 from .lang.numbers import read_number
-from .lang.translit import has_devanagari
+from .lang.translit import has_devanagari, transliterate
 from .lang.parse import CustomerRef, ItemReq, Matcher, Parse, parse, parse_normalized, parse_price_answer, pretty_name
 from .lang.parse import rewrite_customer_case
 from .services import InvalidRecord, MissingRecord, analytics, credit, inventory, sales, write_review
@@ -523,6 +524,17 @@ class Shop:
     # The command entry point
     # =====================================================================
     def parse_command(self, text: str, matcher: Matcher, language: str | None = None) -> Parse:
+        parsed = self._parse_command_once(text, matcher, language)
+        if parsed.intent == "unknown" and not parsed.extra.get("clarify_money") and has_devanagari(text):
+            roman = transliterate(rewrite(text, language))
+            if roman != text:
+                retry = self._parse_command_once(roman, matcher, language)
+                if retry.intent != "unknown":
+                    retry.transcript = text
+                    return retry
+        return parsed
+
+    def _parse_command_once(self, text: str, matcher: Matcher, language: str | None) -> Parse:
         normalized = rewrite_customer_case(rewrite(text, language), matcher)
         corrected = correct_inline(normalized, matcher)
         core = parse_normalized(corrected, matcher)
@@ -537,7 +549,8 @@ class Shop:
         tokens = tokenize(corrected)
         words = [token for token in tokens if not token.sep]
         tags = set().union(*(tags_for(token.key) for token in words))
-        utterance = features.Utterance(text if corrected == normalized else corrected,
+        feature_text = text if corrected == normalized and normalize_recognizer_text(text) == text else corrected
+        utterance = features.Utterance(feature_text,
                                        tokens, words, tags, core, matcher, language, normalized=corrected)
         for feature in features.FEATURES:
             claim = feature.detect(utterance)

@@ -2,6 +2,7 @@
 
 import re
 
+from .english_asr import rewrite_english_asr
 
 _AMOUNT = r"(?:₹\s*)?\d[\d,]*(?:\.\d+)?"
 _MEASURE = r"(?:किलो|केजी|किलोग्राम|ग्राम|लीटर|एमएल|पैकेट)"
@@ -18,6 +19,7 @@ _RULES = (
     (r"हाउ मच दोएस (.+) तो", r"\1 का कितना बाकी है"),
     (r"शो कथा", "खाता दिखाओ"),
     (rf"(?:आज )?({_AMOUNT} {_MEASURE}) राइज इन थे स्टॉक", r"स्टॉक में \1 चावल डालो"),
+    (r"(?:अत|एट) (\d+) जी का दल", r"\1 ग्राम दाल"),
 )
 _REPAIRS = tuple((re.compile(pattern), replacement) for pattern, replacement in _RULES)
 
@@ -29,3 +31,7 @@ def repair_hindi_asr(text: str) -> str:
         if match := pattern.fullmatch(phrase):
             return match.expand(replacement)
     return text
+
+
+def normalize_recognizer_text(text: str) -> str:
+    return rewrite_english_asr(repair_hindi_asr(text))
