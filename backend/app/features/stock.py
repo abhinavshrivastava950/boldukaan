@@ -319,7 +319,9 @@ def reorder_groups(db, shop_id, at, resolve_supplier=None):
         group = groups.setdefault(name, {"supplier": name, "items": []})
         if supplier:
             phones[name] = supplier.get("phone")
-        item["suggested_qty"] = round(max(0, item.pop("sold") * 7 / 14 - item["stock"]), 3)
+        item["suggested_qty"] = round(max(
+            1, item["reorder_level"] - item["stock"], item.pop("sold") * 7 / 14 - item["stock"],
+        ), 3)
         group["items"].append(item)
     for name, group in groups.items():
         order = ["Namaste, yeh saamaan bhej dijiye:"]
@@ -395,7 +397,10 @@ def keys(text):
 SACK_KEYS = keys("bori boriyaan boriyan sack sacks बोरी बोरियाँ")
 ARRIVAL_KEYS = keys("aaya aaye aayi aain aae ayi arrived received आया आए आये आई आईं")
 ADD_KEYS = keys("add jod jodo jodiye dal dalo daalo ऐड जोड़ जोड़ो जोड़िए डाल डालो")
-STOCK_LOCATION_KEYS = keys("in into to the mein main me mai mei में मे")
+ASR_ADD_KEYS = keys("at ad एट ऐट एड")
+STOCK_DESTINATION_KEYS = keys("in into to इन इंटू टू")
+STOCK_ARTICLE_KEYS = keys("the थे द")
+STOCK_LOCATION_KEYS = STOCK_DESTINATION_KEYS | STOCK_ARTICLE_KEYS | keys("mein main me mai mei में मे")
 STOCK_OUT_KEYS = keys("khatam khatm samapt finished ख़त्म खत्म ख़तम खतम समाप्त")
 STOCK_OUT_TAIL_KEYS = keys("ho hua gaya gayi gaye hai हो हुआ गया गई गए है")
 RETURN_KEYS = keys("wapas vapas return returned exchange वापस वापिस")
@@ -483,6 +488,20 @@ def parse_stock_add(tokens):
     return split_item(tokens, FILLER_KEYS | verbs | STOCK_KEYS | STOCK_LOCATION_KEYS)
 
 
+def heard_stock_add(tokens):
+    """Accept likely speech substitutions only in 'at <measure> <item> in the stock'."""
+    if len(tokens) < 5 or tokens[0].key not in ASR_ADD_KEYS or tokens[-1].key not in STOCK_KEYS:
+        return None
+    destination = len(tokens) - (3 if tokens[-2].key in STOCK_ARTICLE_KEYS else 2)
+    if tokens[destination].key not in STOCK_DESTINATION_KEYS:
+        return None
+    body = tokens[1:destination]
+    if not (measure := read_measure(body, 0)) or measure[2] >= len(body):
+        return None
+    action = split_item(body, set())
+    return action if action["qty"] is not None and action["item"] else None
+
+
 def report_periods(at):
     today = at.replace(hour=0, minute=0, second=0, microsecond=0)
     week = today - timedelta(days=today.weekday())
@@ -502,8 +521,10 @@ class StockFeature(Feature):
         words = {t.key for t in u.words}
         op = None
         data = {}
-        explicit_receive = bool(words & STOCK_KEYS and words & ADD_KEYS and not words & RETURN_KEYS)
-        if words & keys("mangwana mangana order मँगवाना मंगवाना") and words & keys("kya what क्या"):
+        heard_add = heard_stock_add(u.tokens)
+        explicit_receive = bool(words & STOCK_KEYS and (words & ADD_KEYS or heard_add) and not words & RETURN_KEYS)
+        reorder_list = tuple(t.key for t in u.words) in (name_key("restock list"), name_key("reorder list"))
+        if reorder_list or (words & keys("mangwana mangana order मँगवाना मंगवाना") and words & keys("kya what क्या")):
             if words & keys("customer customers grahak ग्राहक"):
                 return None
             op = "reorder"
@@ -521,7 +542,7 @@ class StockFeature(Feature):
             elif u.tags & {"BILL", "MONEY", "PAYMODE", "UDHAAR", "KHATA", "KITNA"}:
                 op = "clarify_receipt"
             else:
-                op, data = "receive", parse_stock_add(u.tokens)
+                op, data = "receive", heard_add or parse_stock_add(u.tokens)
         elif words & SET_KEYS and words & (STOCK_KEYS | LIMIT_KEYS):
             op = "limit" if words & LIMIT_KEYS else "count"
             tokens = u.tokens

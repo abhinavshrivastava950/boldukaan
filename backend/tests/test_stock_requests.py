@@ -235,6 +235,9 @@ def shelf(shop, name):
 
 @pytest.mark.parametrize(("phrase", "language", "item", "qty", "unit", "op"), [
     ("add 10 kg rice in the stock", None, "Chawal", 10, "kg", "receive"),
+    ("at 10 kg rice in the stock", "en-IN", "Chawal", 10, "kg", "receive"),
+    ("एट 10 केजी राइस इन थे स्टॉक", "hi-IN", "Chawal", 10, "kg", "receive"),
+    ("ad 10 kg rice into stock", None, "Chawal", 10, "kg", "receive"),
     ("stock mein 10 kilo chawal add karo", None, "Chawal", 10, "kg", "receive"),
     ("10 kilo chawal aaya", None, "Chawal", 10, "kg", "receive"),
     ("Maggi khatam", None, "Maggi", 0, "packet", "count"),
@@ -275,6 +278,7 @@ def test_stock_voice_reads_back_then_writes_and_undoes(counter, phrase, language
 
 @pytest.mark.parametrize("phrase", [
     "chawal kitna bacha hai", "चावल कितना बचा है", "how much rice is left",
+    "how much rice in the stock",
     "ચોખા કેટલા બાકી", "ಅಕ್ಕಿ ಎಷ್ಟು ಉಳಿದಿದೆ",
 ])
 def test_stock_voice_query_reads_shelf_without_writing(counter, phrase):
@@ -298,6 +302,30 @@ def test_stock_confirmation_can_be_declined(counter):
     counter.handle("Maggi khatam", source="voice")
     assert counter.handle("nahi", source="voice")["status"] == "done"
     assert shelf(counter, "Maggi")["stock"] == 40
+
+
+@pytest.mark.parametrize("phrase", ["kya mangwana hai", "restock list"])
+def test_restock_drafts_supplier_order_even_without_recent_sales(counter, phrase):
+    row = shelf(counter, "Chawal")
+    at = counter.ctx.now()
+    with counter.db.transaction():
+        counter.db.run(
+            "INSERT INTO suppliers (shop_id, name, phone, created_at) VALUES (?, ?, ?, ?)",
+            (counter.shop_id, "Anaj Depot", "9876543210", iso(at)),
+        )
+        stock.receive_stock(counter.db, counter.shop_id, row["id"], 1, at, supplier="Anaj Depot")
+        stock.adjust_stock(counter.db, counter.shop_id, row["id"], 0, at)
+
+    result = counter.handle(phrase, source="voice")
+    assert result["intent"] == "stock.reorder"
+    assert "Chawal" in result["reply"]["text"]
+    assert "चावल" in result["reply"]["say"]
+    group = next(group for group in result["card"]["groups"] if group["supplier"] == "Anaj Depot")
+    assert group["items"][0]["suggested_qty"] >= row["reorder_level"]
+    url = urlsplit(group["draft"])
+    assert (url.netloc, url.path) == ("wa.me", "/919876543210")
+    assert "Chawal" in parse_qs(url.query)["text"][0]
+    assert not result["events"]
 
 
 def test_customer_return_movements_do_not_mark_uncounted_inventory(counter):
