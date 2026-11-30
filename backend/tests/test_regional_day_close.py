@@ -5,7 +5,7 @@ import pytest
 
 from app.db import Database
 from app.engine import Shop
-from app.lang.langs import close_clause_joiners
+from app.lang.langs import close_clause_joiners, rewrite
 from app.services import credit, shops
 
 
@@ -107,3 +107,9 @@ def test_close_joiners_keep_ambiguous_short_roman_forms_scoped():
     assert "ar" not in automatic
     assert "ar" in close_clause_joiners("mwr-IN")
     assert "mattu" in close_clause_joiners("gu-IN")
+
+
+@pytest.mark.parametrize("code", ("kn", "ta", "te", "bn", "ml"))
+def test_roman_opening_normalizes_currency_without_picker_hint(code):
+    opening = REGIONAL_CLOSE[code][1].split(",", 1)[0]
+    assert rewrite(opening) == "subah 500 rupaye hai"

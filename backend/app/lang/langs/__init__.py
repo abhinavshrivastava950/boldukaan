@@ -44,18 +44,18 @@ def _spellings(word):
         yield tuple(_key(part) for part in romanize(word).split())
 
 
-def _navigation_keys(variants):
+def _variant_keys(variants):
     return {key for spelling in variants.split("|") if spelling for key in _spellings(spelling)}
 
 
 def _navigation_vocabulary(pack):
-    verbs = _navigation_keys(pack.NAVIGATION["show"] + "|" + pack.NAVIGATION["open"])
-    shared_verbs = _navigation_keys("show|open|dikhao|kholo|दिखाओ|खोलो")
+    verbs = _variant_keys(pack.NAVIGATION["show"] + "|" + pack.NAVIGATION["open"])
+    shared_verbs = _variant_keys("show|open|dikhao|kholo|दिखाओ|खोलो")
     result = defaultdict(set)
     for view, (label, _, aliases) in SCREENS.items():
         command = "dukaan online" if view == "online" else view
-        names = _navigation_keys(pack.NAVIGATION.get(view, ""))
-        shared_names = _navigation_keys(f"{view}|{label}|{aliases}")
+        names = _variant_keys(pack.NAVIGATION.get(view, ""))
+        shared_names = _variant_keys(f"{view}|{label}|{aliases}")
         for name in names:
             result[name].add(command)
         for screen_names, actions in ((names, verbs | shared_verbs), (shared_names, verbs)):
@@ -110,6 +110,9 @@ _ITEM_KEYS = {code: {key for variants in pack.ITEM_NAMES.values()
 _CLOSE_WORDS = {code: {key: replacement for replacement, variants in pack.CLOSE_WORDS.items()
                        for spelling in variants.split("|") for key in _spellings(spelling)}
                 for code, pack in PACKS.items()}
+_CLOSE_CURRENCY_KEYS = {
+    code: _variant_keys(pack.WORDS["rupaye"]) for code, pack in PACKS.items()
+}
 _CLOSE_ANCHORS = defaultdict(list)
 for _code, _words in _CLOSE_WORDS.items():
     for _key_tuple, _meaning in _words.items():
@@ -158,6 +161,8 @@ def _close_scope(text, matches, keys):
 def _close_replacement(key, scope, last):
     candidates = set()
     for code, anchors in scope.items():
+        if "subah" in anchors and key in _CLOSE_CURRENCY_KEYS[code]:
+            candidates.add("rupaye")
         word = _CLOSE_WORDS[code].get(key)
         if word is None or (word == "hai" and not last):
             continue
