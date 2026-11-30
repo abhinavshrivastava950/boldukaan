@@ -30,7 +30,7 @@ from ..db import IST, iso
 from ..fmt import money, money_say
 from ..lang.normalize import canonical, tokenize
 from ..lang.numbers import read_number
-from ..lang.parse import Matcher, Parse
+from ..lang.parse import Matcher, Parse, pretty_name
 from ..services import credit, sales
 
 if TYPE_CHECKING:
@@ -1363,7 +1363,7 @@ class UpiFeature(Feature):
             return self._ask_classification_customer(ctx, action)
         return self._confirm_classification(ctx, row, action)
 
-    def _ask_classification_customer(self, ctx: Ctx, action: dict, choices=()) -> Reply:
+    def _ask_classification_customer(self, ctx: Ctx, action: dict, choices=(), suggested_name=None) -> Reply:
         old = action["old_udhaar_paise"]
         customers = ctx.shop.customers()
         options = [{"label": customer["name"], "send": f"UPI khata {customer['id']}"}
@@ -1374,9 +1374,11 @@ class UpiFeature(Feature):
             names = " ya ".join(option["label"] for option in options)
             names_hi = " या ".join(customer["name_hi"] for customer in customers if customer["id"] in choices)
             text, say = f"Kaun se khate mein: {names}?", f"कौन से खाते में: {names_hi}?"
-        elif not customers:
-            text += " Pehle Khata mein grahak jodiye."
-            say += " पहले खाते में ग्राहक जोड़िए।"
+        if suggested_name:
+            label = f"Naya khata {suggested_name}"
+            options.append({"label": label, "send": f"UPI {label}"})
+            text += f" Ya {label}?"
+            say += f" या नया खाता {suggested_name}?"
         reply = ctx.shop.ask(self.name, "classification_customer", text, say,
                              {"proposal": action, "choices": list(choices)}, options)
         reply.card = {"type": "upi.classification", **_classification_amounts(action)}
@@ -1400,22 +1402,30 @@ class UpiFeature(Feature):
             spoken.append(f"{money_say(owner)} अपना पैसा, बिक्री नहीं")
         tail, tail_hi = "", ""
         if old:
-            customer = ctx.shop.customer(action["customer_id"])
-            name = customer["name"]
-            labels.append(f"{money(old)} {name} ke purane udhaar mein jama")
-            spoken.append(f"{money_say(old)} {customer['name_hi']} के पुराने उधार में जमा")
-            if row["ledger_id"] and row["customer_id"] == customer["id"]:
-                # The current posting will be reversed before this replacement.
-                advance = old - max(0, ctx.shop.balance(customer["id"]) + row["old_udhaar_paise"])
-                if advance > 0:
-                    tail = f" {money(advance)} advance jama hoga."
-                    tail_hi = f" {money_say(advance)} एडवांस जमा होगा।"
+            if draft := action.get("upi_customer_draft"):
+                name = draft["name"]
+                labels.append(f"{name} ka naya khata kholkar {money(old)} advance jama")
+                spoken.append(f"{draft['name_hi']} का नया खाता खोलकर {money_say(old)} एडवांस जमा")
             else:
-                action = dict(action, ledger_review=[{"type": "payment", "customer_id": customer["id"], "amount_paise": old}])
-        return ctx.shop.confirm(action, f"{label}: {' aur '.join(labels)} likhun?{tail}",
-                                f"{label_hi}: {' और '.join(spoken)} लिखूँ?{tail_hi}",
-                                card={"type": "upi.classification", "receipt": row, "customer_name": name,
-                                      **_classification_amounts(action)})
+                customer = ctx.shop.customer(action["customer_id"])
+                name = customer["name"]
+                labels.append(f"{money(old)} purane udhaar mein jama")
+                spoken.append(f"{money_say(old)} पुराने उधार में जमा")
+                if row["ledger_id"] and row["customer_id"] == customer["id"]:
+                    # The current posting will be reversed before this replacement.
+                    advance = old - max(0, ctx.shop.balance(customer["id"]) + row["old_udhaar_paise"])
+                    if advance > 0:
+                        tail = f" {money(advance)} advance jama hoga."
+                        tail_hi = f" {money_say(advance)} एडवांस जमा होगा।"
+                else:
+                    action = dict(action, ledger_review=[{"type": "payment", "customer_id": customer["id"], "amount_paise": old}])
+        text = f"{label}: {' aur '.join(labels)} likhun?{tail}"
+        say = f"{label_hi}: {' और '.join(spoken)} लिखूँ?{tail_hi}"
+        card = {"type": "upi.classification", "receipt": row, "customer_name": name, **_classification_amounts(action)}
+        if action.get("customer_id"):
+            return ctx.shop.resolve_customer(Parse("name", 1, ""), dict(action, text=text, say=say, card=card,
+                                                                        ledger_type="payment", amount_paise=old))
+        return ctx.shop.confirm(action, text, say, card=card)
 
     def _bulk_plan(self, ctx: Ctx, batch_id: int) -> dict | None:
         batch = ctx.db.one("SELECT parsed, unread FROM upi_bulk_batches WHERE shop_id = ? AND id = ?", (ctx.shop_id, batch_id))
@@ -1628,22 +1638,30 @@ class UpiFeature(Feature):
             heard = p.transcript or p.heard
             customers = ctx.shop.customers()
             match = re.fullmatch(r"upi khata (\d{1,18})", canonical(heard))
+            new = re.fullmatch(r"(?:(?:upi|यूपीआई) )?(?:naya khata|नया खाता) (.+)", heard.strip(), re.I)
+            matcher = Matcher([], customers)
+            ids, words = matcher.spoken_customer(new[1] if new else heard)
             if match and int(match[1]) in data["choices"]:
                 ids = [int(match[1])]
-            else:
-                ids, _ = Matcher([], customers).spoken_customer(heard)
+            draft = None
             if len(ids) != 1:
-                if not ids and p.intent not in {"unknown", "empty", "confirm", "add_items"}:
+                if not ids and not new and p.intent not in {"unknown", "empty", "confirm", "add_items"}:
                     return None
-                choices = ids or sorted(_customer_candidates(heard, customers)) or data["choices"]
-                return self._ask_classification_customer(ctx, action, choices)
+                if not ids and p.intent != "confirm" and 1 <= len(words) <= 3 and all(token.roman.isalpha() for token in words):
+                    name, name_hi = pretty_name(words), " ".join(token.raw for token in words)
+                    if not new and (suggestions := matcher.customer_suggestions(name_hi)):
+                        return self._ask_classification_customer(ctx, action, suggestions, name)
+                    draft = {"name": name, "name_hi": name_hi}
+                else:
+                    return self._ask_classification_customer(ctx, action, ids or data["choices"])
             row = _classifiable_receipt(ctx, action["inbox_id"])
             if row is None or row["classification_id"] != action["classification_id"]:
                 from ..engine import Reply
 
                 return Reply("Payment ka hisaab badal gaya. Dobara chuniye.",
                              "भुगतान का हिसाब बदल गया। दोबारा चुनिए।", "warn", status="failed")
-            return self._confirm_classification(ctx, row, dict(action, customer_id=ids[0]))
+            next_action = dict(action, upi_customer_draft=draft) if draft else dict(action, customer_id=ids[0])
+            return self._confirm_classification(ctx, row, next_action)
         entry = _inbox_entry(ctx, data["inbox_id"])
         if not entry:
             return None
@@ -1682,29 +1700,36 @@ class UpiFeature(Feature):
         if op == "bulk":
             return self._confirm_bulk(ctx, action["batch_id"], action["plan"])
         if op == "classify":
-            inbox_id = action["inbox_id"]
-            row = _classifiable_receipt(ctx, inbox_id)
-            if row is None or row["classification_id"] != action["classification_id"]:
-                return Reply("Payment ka hisaab badal gaya. Dobara chuniye.",
-                             "भुगतान का हिसाब बदल गया। दोबारा चुनिए।", "warn", status="failed")
-            amounts = _classification_amounts(action)
-            if amounts["old_udhaar_paise"] and not action.get("customer_id"):
-                return self._ask_classification_customer(ctx, action)
-            prior_payment = None
-            if row["ledger_id"]:
-                credit.reverse(ctx, row["ledger_id"], "UPI hisaab badla")
-                prior_payment = {"event_id": row["classification_id"], "customer_id": row["customer_id"],
-                                 "amount_paise": row["old_udhaar_paise"], "reference": row["reference"]}
-            inbox_id = _classification_inbox_id(ctx, row)
-            event_id = upi_classification.append_classification(ctx, inbox_id, **amounts)
-            ledger_id = None
-            if old := amounts["old_udhaar_paise"]:
-                ledger_id = upi_classification.post_payment(ctx, event_id, action["customer_id"], old, row["reference"])
-            ctx.shop.push_undo({"feature": self.name, "op": op, "id": event_id, "label": "UPI hisaab",
-                                "prior_payment": prior_payment})
-            ctx.shop.emit("upi_classified", inbox_id=inbox_id, classification_id=event_id,
-                          ledger_id=ledger_id, **amounts)
-            return Reply("UPI ka hisaab likh liya.", "यूपीआई का हिसाब लिख लिया।")
+            with ctx.db.lock, ctx.db.transaction(savepoint=True):
+                inbox_id = action["inbox_id"]
+                row = _classifiable_receipt(ctx, inbox_id)
+                if row is None or row["classification_id"] != action["classification_id"]:
+                    return Reply("Payment ka hisaab badal gaya. Dobara chuniye.",
+                                 "भुगतान का हिसाब बदल गया। दोबारा चुनिए।", "warn", status="failed")
+                amounts = _classification_amounts(action)
+                customer_id = action.get("customer_id")
+                if amounts["old_udhaar_paise"] and customer_id is None:
+                    if not (draft := action.get("upi_customer_draft")):
+                        return self._ask_classification_customer(ctx, action)
+                    existing, _ = Matcher([], ctx.shop.customers()).spoken_customer(draft["name_hi"])
+                    if existing:
+                        return self._ask_classification_customer(ctx, dict(action, upi_customer_draft=None), existing)
+                    customer_id = credit.add_customer(ctx, draft["name"], draft["name_hi"])
+                prior_payment = None
+                if row["ledger_id"]:
+                    credit.reverse(ctx, row["ledger_id"], "UPI hisaab badla")
+                    prior_payment = {"event_id": row["classification_id"], "customer_id": row["customer_id"],
+                                     "amount_paise": row["old_udhaar_paise"], "reference": row["reference"]}
+                inbox_id = _classification_inbox_id(ctx, row)
+                event_id = upi_classification.append_classification(ctx, inbox_id, **amounts)
+                ledger_id = None
+                if old := amounts["old_udhaar_paise"]:
+                    ledger_id = upi_classification.post_payment(ctx, event_id, customer_id, old, row["reference"])
+                ctx.shop.push_undo({"feature": self.name, "op": op, "id": event_id, "label": "UPI hisaab",
+                                    "prior_payment": prior_payment})
+                ctx.shop.emit("upi_classified", inbox_id=inbox_id, classification_id=event_id,
+                              ledger_id=ledger_id, **amounts)
+                return Reply("UPI ka hisaab likh liya.", "यूपीआई का हिसाब लिख लिया।")
         if op == "id":
             old = shop_payment_details(ctx)
             ctx.db.run("UPDATE shops SET upi_id = ?, upi_name = COALESCE(upi_name, name) WHERE id = ?",
@@ -1752,15 +1777,16 @@ class UpiFeature(Feature):
         from ..engine import Reply
 
         if entry.get("op") == "classify":
-            if upi_classification.reverse_classification(ctx, entry["id"]):
-                for posting in upi_classification.payment_postings(ctx):
-                    if posting["classification_id"] == entry["id"]:
-                        credit.reverse(ctx, posting["ledger_id"], "UPI hisaab undo")
-                if prior := entry.get("prior_payment"):
-                    upi_classification.post_payment(ctx, **prior)
-                ctx.shop.emit("upi_classification_reversed", classification_id=entry["id"])
-                return Reply("UPI ka pichhla hisaab palat diya.", "यूपीआई का पिछला हिसाब पलट दिया।")
-            return super().undo(ctx, entry)
+            with ctx.db.lock, ctx.db.transaction(savepoint=True):
+                if upi_classification.reverse_classification(ctx, entry["id"]):
+                    for posting in upi_classification.payment_postings(ctx):
+                        if posting["classification_id"] == entry["id"]:
+                            credit.reverse(ctx, posting["ledger_id"], "UPI hisaab undo")
+                    if prior := entry.get("prior_payment"):
+                        upi_classification.post_payment(ctx, **prior)
+                    ctx.shop.emit("upi_classification_reversed", classification_id=entry["id"])
+                    return Reply("UPI ka pichhla hisaab palat diya.", "यूपीआई का पिछला हिसाब पलट दिया।")
+                return super().undo(ctx, entry)
         if entry.get("op") == "bulk":
             batch_id = entry["batch_id"]
             rows = ctx.db.q(

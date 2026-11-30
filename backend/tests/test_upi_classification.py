@@ -192,6 +192,49 @@ def test_ambiguous_spoken_amount_needs_an_explicit_receipt():
     assert not shop.db.q("SELECT id FROM upi_receipt_classifications")
 
 
+@pytest.mark.parametrize("stale", [False, True])
+def test_new_customer_is_created_only_after_confirming_a_current_receipt(stale):
+    db = Database(":memory:")
+    shop = Shop(db, create(db, "First-time UPI shop", "Test owner"))
+    receipt = _receipt(shop)
+    ask = shop.handle(f"UPI classify {receipt} old_udhaar")
+    assert "Kiska khata" in ask["reply"]["text"]
+    review = shop.handle("Mohan Sharma", "voice")
+    assert "Mohan Sharma ka naya khata" in review["reply"]["text"]
+    assert "₹150 advance" in review["reply"]["text"]
+    assert not shop.customers()
+    if stale:
+        upi_classification.append_classification(shop.ctx, receipt, 15000, 0)
+    confirmed = shop.handle("haan")
+    if stale:
+        assert confirmed["status"] == "failed"
+        assert not shop.customers()
+        return
+    assert confirmed["status"] == "done"
+    customer = shop.customers()[0]
+    assert customer["name"] == "Mohan Sharma"
+    assert shop.balance(customer["id"]) == -15000
+    assert shop.handle("galat ho gaya")["status"] == "done"
+    assert shop.balance(customer["id"]) == 0
+
+
+def test_new_customer_and_allocation_roll_back_if_payment_fails(monkeypatch):
+    db = Database(":memory:")
+    shop = Shop(db, create(db, "UPI rollback shop", "Test owner"))
+    receipt = _receipt(shop)
+    shop.handle(f"UPI classify {receipt} old_udhaar")
+    shop.handle("Mohan Sharma", "voice")
+
+    def failed_payment(*args):
+        raise RuntimeError("payment write failed")
+
+    monkeypatch.setattr(upi_classification, "post_payment", failed_payment)
+    with pytest.raises(RuntimeError, match="payment write failed"):
+        shop.handle("haan")
+    assert not shop.customers()
+    assert not db.q("SELECT id FROM upi_receipt_classifications")
+
+
 def test_classification_is_shop_scoped_and_booked_receipt_cannot_be_reallocated():
     db = Database(":memory:")
     demo = Shop(db)
