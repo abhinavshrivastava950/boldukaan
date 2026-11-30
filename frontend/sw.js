@@ -8,7 +8,7 @@ const shell = [
   '/js/voice/languages.js', '/js/voice/meter.js', '/js/voice/speech.js', '/js/voice/voice.css',
   '/js/voice/offline.js', '/js/voice/share.js', '/js/voice/icon-192.png', '/js/voice/icon-512.png',
   '/js/voice/reply-sheet.js', '/js/voice/setup.js',
-  '/js/voice/ears.js', '/js/voice/wake.js',
+  '/js/voice/ears.js', '/js/voice/wake.js', '/js/voice/bar.js',
   '/js/voice/router.js',
 ];
 
