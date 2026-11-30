@@ -22,6 +22,8 @@ _RETURN = {pkey(word) for word in ("wapas", "vapas", "return", "returned")}
 _RETURN_VERB = {pkey(word) for word in ("aayi", "aaya", "aaye", "ayi", "kar", "karke", "kiya", "kiye",
                                        "kie", "ki", "liya", "diya", "de", "returned", "return")}
 _EXCHANGE = {pkey(word) for word in ("badle", "karke", "exchange")}
+_TAKEN = tuple(tuple(pkey(word) for word in phrase.split())
+               for phrase in ("le gaya", "le gayi", "le gaye", "le liya", "liya", "li"))
 _THAT_ITEM = {pkey(word) for word in ("voh", "woh", "wo", "vo", "vah", "yeh", "that")}
 _CASH = {pkey(word) for word in ("cash", "nakad", "nakd")}
 _SAME_PRICE = {tuple(pkey(word) for word in phrase.split())
@@ -47,7 +49,7 @@ def _cash_refund(words):
     return amount[0] if amount and amount[0] > 0 and amount[1] == len(payable) else None
 
 
-def _item(tokens, matcher, language) -> ItemReq | None:
+def _item(tokens, matcher, language, *, allow_unlisted=False) -> ItemReq | None:
     parsed = parse(" ".join(token.raw for token in tokens), matcher, language)
     known = [item for item in parsed.items if item.product_id is not None and item.conf == 1]
     if len(known) == 1:
@@ -59,11 +61,25 @@ def _item(tokens, matcher, language) -> ItemReq | None:
     if catalog is None:
         return None
     hits = [product for product in matcher.products.values() if product["name"].casefold() == catalog.name.casefold()]
+    if allow_unlisted and not hits:
+        return (replace(item, product_id=None, name=catalog.name) if item else
+                ItemReq(None, catalog.name, catalog.name_hi))
     if len(hits) != 1:
         return None
     product = hits[0]
     return (replace(item, product_id=product["id"], name=product["name"], conf=1) if item
             else ItemReq(product["id"], product["name"], product["name_hi"]))
+
+
+def _replacement(tokens, matcher, language):
+    if tokens and tokens[0].key in {pkey("mein"), pkey("me")}:
+        tokens = tokens[1:]
+    keys = tuple(token.key for token in tokens)
+    for suffix in _TAKEN:
+        if keys[-len(suffix):] == suffix:
+            tokens = tokens[:-len(suffix)]
+            break
+    return _item(tokens, matcher, language, allow_unlisted=True)
 
 
 def _quantity(tokens) -> dict | None:
@@ -141,10 +157,10 @@ class ReturnsFeature(Feature):
             marker = i if word.key in {pkey("returned"), pkey("return")} else i + 1
             if marker >= len(words) or words[marker].key not in _RETURN_VERB:
                 continue
-            before = words[:i] if i else words[marker + 1:]
             exchange_at = next((j for j in range(i + 1, len(words)) if words[j].key in _EXCHANGE), None)
+            before = words[marker + 1:exchange_at] if i == marker == 0 else words[:i]
             incoming = _item(before, u.m, u.language)
-            outgoing = _item(words[exchange_at + 1:], u.m, u.language) if exchange_at is not None else None
+            outgoing = _replacement(words[exchange_at + 1:], u.m, u.language) if exchange_at is not None else None
             if incoming is None and marker == i and i:
                 after = words[i + 1:exchange_at]
                 if after and after[0].key == pkey("to"):
@@ -155,7 +171,7 @@ class ReturnsFeature(Feature):
                     incoming = replace(incoming, **qty)
             referenced_purchase = any(token.key in _THAT_ITEM for token in before) and bool(u.core.customer or u.core.new_name)
             explicit_return = marker == i or words[marker].key in {pkey("aayi"), pkey("aaya"), pkey("aaye")}
-            if incoming is None and not referenced_purchase and not explicit_return:
+            if incoming is None and not referenced_purchase and not explicit_return and outgoing is None:
                 continue
             stated = None
             if (exchange_at is None and incoming and incoming.value is not None and
@@ -193,6 +209,11 @@ class ReturnsFeature(Feature):
         if action["exchange"] and replacement is None:
             return shop.ask(self.name, "replacement", "Badle mein kaunsa saamaan liya?",
                             "बदले में कौन सा सामान लिया?", action)
+        if replacement and replacement["product_id"] is None:
+            name = replacement["name"]
+            return Reply(f"Badle mein {name} liya. Pehle iska daam rakh dijiye.",
+                         f"बदले में {replacement['name_raw']} लिया। पहले इसका दाम रख दीजिए।",
+                         "ask", status="asked")
         if replacement and replacement["value"] is None:
             product = shop.product(replacement["product_id"])
             return shop.ask(self.name, "quantity", f"Kitna {product['name']} liya?",

@@ -34,6 +34,7 @@ PRODUCTS = [
     ("Lal Mirch", "लाल मिर्च", "packet", 35, 9, 4, None, None, ["mirch", "mirchi", "chilli", "मिर्च", "मिर्ची"]),
     ("Maachis", "माचिस", "piece", 2, 50, 10, None, None, ["machis", "matchbox", "माचिस"]),
     ("Colgate", "कोलगेट", "piece", 55, 8, 3, None, None, ["toothpaste", "manjan", "paste", "कोलगेट", "मंजन"]),
+    ("Gehu", "गेहूँ", "kg", 40, 20, 5, None, None, ["gehun", "wheat", "whole wheat", "गेहूं"]),
 ]
 
 # name, name_hi, phone (None for demo customers, so reminders open WhatsApp

@@ -9,6 +9,10 @@ from app.services import credit, inventory, sales, shops
 
 
 NOW = datetime(2026, 11, 30, 18, tzinfo=IST)
+FOUNDER_EXCHANGES = (
+    "वो शर्मा ने वापस कर दिया उसके बदले गेहूं ले गया",
+    "voh Sharma ne wapas kar diya, uske badle gehu le gaya",
+)
 
 
 @pytest.fixture
@@ -42,7 +46,7 @@ def shelf(shop, products, *names):
 
 
 @pytest.mark.parametrize("phrase", [
-    "voh Sharma ne wapas kar diya, uske badle gehu le gaya",
+    *FOUNDER_EXCHANGES,
     "शर्मा ने वह वापस कर दिया उसके बदले गेहूं ले गया",
     "Sharma Ne vah Wapas kar diya Uske Badle gehun Le Gaya",
 ])
@@ -71,6 +75,50 @@ def test_named_exchange_asks_quantity_then_posts_the_difference_and_one_undo(cou
     assert shop.balance(customer) == 6500
     assert shelf(shop, products, "Surf", "Wheat") == [9, 10]
     assert sales.summary(shop.ctx)["sales_total_paise"] == 6500
+
+
+@pytest.mark.parametrize("phrase", FOUNDER_EXCHANGES)
+def test_founder_exchange_recognizes_whole_wheat_in_demo(phrase):
+    db = Database(":memory:")
+    try:
+        shop = Shop(db)
+        response = shop.handle(phrase)
+        assert response["intent"] == "returns.exchange"
+        assert response["reply"]["text"] == "Kitna Gehu liya?"
+        assert "गेहूँ" in response["reply"]["say"]
+        purchase = shop.handle("do kilo")
+        assert purchase["reply"]["text"] == "Kaunse bill ka saamaan wapas aaya?"
+        assert any("Chawal" in button["label"] for button in purchase["actions"])
+        assert purchase["state"]["bill"]["items"] == []
+    finally:
+        db.conn.close()
+
+
+@pytest.mark.parametrize("phrase", [
+    "Sharma ne 1 Surf wapas kiya uske badle mein 2 kilo gehun liya",
+    "शर्मा ने 1 सर्फ वापस किया उसके बदले में 2 किलो गेहूं ले गया",
+])
+def test_named_return_and_explicit_replacement_quantity_get_one_read_back(counter, phrase):
+    shop, customer, products = counter
+    bill_id = purchase(shop, products["Surf"], 1, "udhaar", customer)
+    reply = shop.handle(phrase)
+    assert reply["card"]["type"] == "returns.review"
+    assert reply["card"]["bill_id"] == bill_id
+    assert reply["card"]["replacement"]["product_id"] == products["Wheat"]
+    assert reply["card"]["replacement"]["qty"] == 2
+    assert shop.balance(customer) == 6500
+
+
+def test_unlisted_replacement_keeps_its_name_without_substituting_flour(counter):
+    shop, customer, products = counter
+    purchase(shop, products["Surf"], 1, "udhaar", customer)
+    shop.db.run("UPDATE products SET archived = 1 WHERE shop_id = ? AND id = ?", (shop.shop_id, products["Wheat"]))
+    inventory.add_product(shop.ctx, name="Aata", name_hi="आटा", unit="kg", price_paise=4500,
+                          aliases=["gehun ka aata"])
+    for phrase in FOUNDER_EXCHANGES:
+        reply = shop.handle(phrase)
+        assert reply["reply"]["text"] == "Badle mein Gehu liya. Pehle iska daam rakh dijiye."
+    assert shop.balance(customer) == 6500
 
 
 def test_two_maggi_return_uses_original_cash_price_and_restores_stock(counter):
