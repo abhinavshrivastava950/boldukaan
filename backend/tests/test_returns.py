@@ -98,6 +98,21 @@ def test_explicit_exchange_offers_review_after_replacement_quantity(counter):
     assert shelf(shop, products, "Surf", "Ariel") == [9, 10]
 
 
+def test_exchange_asks_for_whole_packets_before_quoting_the_replacement(counter):
+    shop, _, products = counter
+    purchase(shop, products["Surf"], 1, "cash")
+    milk = inventory.add_product(shop.ctx, name="Doodh", name_hi="दूध", unit="packet", price_paise=3000,
+                                 opening_stock=10, aliases=["milk"], pack_size=.5, pack_unit="litre")
+    preview = shop.handle("Surf wapas karke 250 ml doodh le gaya")
+    assert "kitne poore packet chahiye?" in preview["reply"]["text"]
+    assert shop.product(milk)["stock"] == 10
+    quote = shop.handle("500 ml")
+    assert quote["card"]["type"] == "returns.review"
+    assert "500 ml Doodh (1 packet)" in quote["reply"]["text"]
+    assert shop.handle("haan")["status"] == "done"
+    assert shop.product(milk)["stock"] == 9
+
+
 @pytest.mark.parametrize("phrase", ["2 Maggi wapas aayi", "दो मैगी वापस आई"])
 def test_no_purchase_allows_stock_only_after_confirmation(counter, phrase):
     shop, _, products = counter

@@ -140,7 +140,7 @@ UNITS: list[tuple[list[str], str, float]] = [
     (["kilo", "kilos", "kg", "kgs", "kilogram", "kilograms", "kilu", "किलो", "केजी"], "kg", 1.0),
     (["gram", "grams", "gm", "gms", "g", "gr", "ग्राम"], "kg", 0.001),
     (["litre", "liter", "litres", "liters", "ltr", "lit", "l", "लीटर"], "litre", 1.0),
-    (["ml", "millilitre", "milliliter", "एमएल"], "litre", 0.001),
+    (["ml", "millilitre", "milliliter", "millilitres", "milliliters", "mili", "milli", "मिली", "मिलीलीटर", "एमएल"], "litre", 0.001),
     (["packet", "packets", "paket", "pack", "pkt", "packat", "pudiya", "पैकेट", "पैकेट्स", "पैकेट्स", "पुड़िया"], "packet", 1.0),
     (["piece", "pieces", "pcs", "pc", "peece", "nag", "पीस", "नग"], "piece", 1.0),
     (["darjan", "dozen", "darjen", "दर्जन"], "piece", 12.0),

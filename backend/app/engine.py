@@ -30,7 +30,7 @@ from .lang.chatter import split_chatter
 from .lang.clauses import split_clauses
 from .lang.corrections import correct_inline, has_checkout_price_correction
 from .lang.normalize import Token, canonical, tokenize
-from .lang.lexicon import tags_for
+from .lang.lexicon import UNIT_KEYS, tags_for
 from .lang.navigation import SCREENS
 from .lang.numbers import read_number
 from .lang.translit import has_devanagari
@@ -40,6 +40,8 @@ from .services.inventory import MAX_PAISE, MAX_QTY
 
 VERSION = "0.1.0"
 ResetMode = Literal["default", "no_bills"]
+MEASURE_UNITS = {"kg", "litre"}
+LARGE_LINE_MEASURE = 50
 _MERGED_RUPEES = re.compile(r"(?<!\w)(?<!\d[.,])([1-9][0-9]*00)([1-9][0-9])(?!\w|[.,]\d)")
 _DEVANAGARI_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
 
@@ -343,6 +345,10 @@ class Shop:
             return p.items[0].name.casefold() != pending["item"]["name"].casefold()
         if pending["kind"] == "amount_choice" and self._selected_amount(p, pending) is not None:
             return False
+        if pending["kind"] == "pack_quantity":
+            pid = pending["product_id"]
+            if p.intent == "add_items" and len(p.items) == 1 and p.items[0].product_id == pid:
+                return False
         action = pending.get("action", {})
         if action.get("type") == "counter_batch":
             if action.get("past_close") and p.intent == "counter_batch" and p.extra.get("close"):
@@ -797,6 +803,8 @@ class Shop:
             p.customer = CustomerRef(**pending["customer"]) if pending["customer"] else None
             p.new_name = CustomerRef(**pending["new_name"]) if pending["new_name"] else None
             return self._with_customer(p, dict(pending["action"], amount_paise=amount))
+        if kind == "pack_quantity":
+            return self._answer_pack_quantity(p, pending)
         if kind == "feature":
             feature = features.get(pending["feature"])
             self._set_pending(None)
@@ -1124,6 +1132,8 @@ class Shop:
         if kind == "counter_batch":
             return self._apply_counter_batch(action)
         if kind == "add_checked":
+            if action.get("open_bill_id", self._bill()["id"]) != self._bill()["id"]:
+                return self._changed_bill_reply()
             items = [ItemReq(**item) for item in action["items"]]
             if action.get("checkout"):
                 p = Parse("checkout_udhaar", 1, "", items=items,
@@ -1133,7 +1143,9 @@ class Shop:
                 return self._start_udhaar_checkout(p, action.get("spoken_amount_paise"))
             return self._add_to_bill(items)
         if kind == "edit_checked":
-            return self._set_line_qty(action["product_id"], action["qty"])
+            if action.get("open_bill_id", self._bill()["id"]) != self._bill()["id"]:
+                return self._changed_bill_reply()
+            return self._set_line_qty(action["product_id"], action["qty"], measured=action.get("measured", False))
         if kind == "set_price":
             return self._apply_price(action)
         if kind in {"udhaar_bill", "split_bill", "paid_bill"}:
@@ -1267,18 +1279,102 @@ class Shop:
             if not prod["price_paise"]:
                 return 1.0
             q = to_paise(v) / prod["price_paise"]
-            return round(q, 4) if pu in ("kg", "litre") else float(max(1, round(q)))
+            return round(q, 4) if pu in MEASURE_UNITS else float(max(1, round(q)))
         if unit is None:
             q = v
-        elif pu in ("kg", "litre"):
-            q = v * factor if unit == pu else v
+        elif unit in MEASURE_UNITS:
+            quantity = v * factor
+            # At the counter, kilo and litre are interchangeable on a measured
+            # item. The scale of a gram or millilitre still applies.
+            if pu in MEASURE_UNITS:
+                q = quantity
+            elif prod["pack_size"] and prod["pack_unit"] in MEASURE_UNITS:
+                return round(quantity / prod["pack_size"], 8)
+            else:
+                return -1.0
+        elif pu in MEASURE_UNITS:
+            q = v
         elif unit in ("packet", "piece"):
             q = v * factor
-        elif prod["pack_size"] and prod["pack_unit"] == unit:
-            q = max(1.0, round(v * factor / prod["pack_size"]))
         else:
             q = v if (factor == 1 and v <= 20) else 1.0
-        return round(q, 3)
+        return round(q, 8 if pu == "packet" else 3)
+
+    @staticmethod
+    def _needs_pack_quantity(item: ItemReq, product: dict, qty: float) -> bool:
+        return product["unit"] == "packet" and (qty > 0 and not float(qty).is_integer()
+                                                or qty < 0 and item.unit in MEASURE_UNITS)
+
+    def _ask_pack_quantity(self, item: ItemReq, product: dict, qty: float, action: dict,
+                           index: int | None = None) -> Reply:
+        name, name_hi = product["name"], product["name_hi"]
+        text, say = f"{name} poore packet mein milta hai.", f"{name_hi} पूरे पैकेट में मिलता है।"
+        basis, pack_size = _line_measure(product)
+        if basis:
+            size, size_hi = _measured_label(pack_size, basis)
+            text, say = f"Ek {name} packet {size} ka hai.", f"{name_hi} का एक पैकेट {size_hi} का है।"
+        if 0 < qty <= MAX_QTY:
+            if basis:
+                label, spoken = _item_quantity_labels(product, qty, measured=True)
+                text += f" Aapne {label} bola."
+                say += f" आपने {spoken} बोला।"
+            else:
+                text += f" Boli hui matra se {qty_label(qty, 'packet')} banta hai."
+                say += f" बताई मात्रा से {qty_say(qty, 'packet')} बनता है।"
+        text += " Kitne poore packet chahiye?"
+        say += " कितने पूरे पैकेट चाहिए?"
+        choices = []
+        if 0 < qty <= MAX_QTY:
+            choices = sorted(count for count in {math.floor(qty), math.ceil(qty)} if 0 < count <= MAX_QTY)
+        options = [{"label": f"{count} packet {name}", "send": f"{count} packet"} for count in choices]
+        options.append({"label": "Nahi", "send": "nahi"})
+        self._set_pending({"kind": "pack_quantity", "product_id": product["id"], "item_index": index,
+                           "action": dict(action, open_bill_id=self._bill()["id"]),
+                           "prompt": text, "say": say, "options": options})
+        return Reply(text, say, "ask", actions=options, status="asked")
+
+    def _whole_pack_answer(self, p: Parse, product_id: int) -> int | None:
+        if p.intent == "add_items" and len(p.items) == 1:
+            item = p.items[0]
+            if item.product_id != product_id or item.value is None:
+                return None
+            count = self._qty_for(item, self.product(product_id))
+        else:
+            tokens = tokenize(p.heard)
+            number = read_number(tokens, 0)
+            if not number:
+                return None
+            count, end = number
+            if end != len(tokens):
+                measure = UNIT_KEYS.get(tokens[end].key)
+                if end + 1 != len(tokens) or not measure:
+                    return None
+                unit, factor = measure
+                count = self._qty_for(ItemReq(product_id, "", value=count, unit=unit, factor=factor),
+                                      self.product(product_id))
+        return int(count) if 0 < count <= MAX_QTY and float(count).is_integer() else None
+
+    def _answer_pack_quantity(self, p: Parse, pending: dict) -> Reply | None:
+        pid = pending["product_id"]
+        count = self._whole_pack_answer(p, pid)
+        if count is None:
+            return None
+        action = pending["action"]
+        self._set_pending(None)
+        if action["open_bill_id"] != self._bill()["id"]:
+            return self._changed_bill_reply()
+        if action["type"] == "edit_checked":
+            action = dict(action, qty=count)
+            return self._check_lines({pid: count}, action) or self._run_action(action)
+        items = [ItemReq(**item) for item in action["items"]]
+        index = pending["item_index"]
+        product = self.product(pid)
+        measured = (items[index].unit in MEASURE_UNITS and product["pack_size"]
+                    and product["pack_unit"] in MEASURE_UNITS)
+        items[index] = replace(items[index], unit=product["pack_unit"] if measured else "packet",
+                               value=count * product["pack_size"] if measured else count, factor=1)
+        action = dict(action, items=[asdict(item) for item in items])
+        return self._check_items(items, action) or self._run_action(action)
 
     def _add_lines(self, items: list[ItemReq]) -> tuple[list[tuple[dict, float]], list[dict]]:
         bill = self._bill()
@@ -1288,7 +1384,7 @@ class Shop:
                 continue
             prod = self.product(item.product_id)
             q = self._qty_for(item, prod)
-            if not 0 < q <= MAX_QTY:
+            if not 0 < q <= MAX_QTY or self._needs_pack_quantity(item, prod, q):
                 continue
             line = next((l for l in bill["lines"] if l["product_id"] == prod["id"]), None)
             if line:
@@ -1313,10 +1409,12 @@ class Shop:
 
     def _check_items(self, items: list[ItemReq], action: dict) -> Reply | None:
         quantities: dict[int, float] = {}
-        for item in items:
+        for index, item in enumerate(items):
             if item.product_id is not None:
                 product = self.product(item.product_id)
                 qty = self._qty_for(item, product)
+                if self._needs_pack_quantity(item, product, qty):
+                    return self._ask_pack_quantity(item, product, qty, action, index)
                 if qty > 0:
                     pid = product["id"]
                     quantities[pid] = round(quantities.get(pid, 0) + qty, 4)
@@ -1327,13 +1425,21 @@ class Shop:
         on_bill = {line["product_id"]: line["qty"] for line in self._bill()["lines"]}
         for pid, qty in quantities.items():
             product = self.product(pid)
+            line_qty = round(qty + (0 if action["type"] == "edit_checked" else on_bill.get(pid, 0)), 4)
+            unit, size = _line_measure(product)
+            if unit and line_qty * size > LARGE_LINE_MEASURE:
+                text, say = _item_quantity_labels(product, line_qty, measured=True)
+                amount = line_amount(line_qty, product["price_paise"])
+                warnings.append((f"{text}, {money(amount)}, bahut zyada hai.",
+                                 f"{say}, {money_say(amount)}, बहुत ज़्यादा है।"))
             for feature in features.FEATURES:
-                warning = feature.line_check(self.ctx, product, round(qty + on_bill.get(pid, 0), 4))
+                warning = feature.line_check(self.ctx, product, line_qty)
                 if warning is not None:
                     warnings.append(warning)
         if warnings:
             text = " ".join(text for text, _ in warnings)
             say = " ".join(say for _, say in warnings)
+            action = dict(action, open_bill_id=self._bill()["id"])
             return self.confirm(action, f"{text} Phir bhi bill banaun?", f"{say} फिर भी बिल बनाऊँ?")
         return None
 
@@ -1344,8 +1450,10 @@ class Shop:
         for pr, q in added:  # "ek Maggi ... aur ek Maggi" is said once in the reply
             prev = merged.get(pr["id"])
             merged[pr["id"]] = (pr, round((prev[1] if prev else 0) + q, 4))
-        parts_en = [f"{qty_label(q, pr['unit'])} {pr['name']}" for pr, q in merged.values()]
-        parts_hi = [f"{qty_say(q, pr['unit'])} {pr['name_hi']}" for pr, q in merged.values()]
+        measured = {item.product_id for item in items if item.unit in MEASURE_UNITS}
+        labels = [_item_quantity_labels(pr, q, measured=pr["id"] in measured) for pr, q in merged.values()]
+        parts_en = [text for text, _ in labels]
+        parts_hi = [say for _, say in labels]
         if added:
             self.push_undo({"type": "add", "open_bill_id": self._bill()["id"],
                             "lines": undo_lines, "label": join_en(parts_en)})
@@ -1394,9 +1502,11 @@ class Shop:
             expected, expected_hi = _price_unit_labels(product["unit"])
             return Reply(f"{item.name} ka daam ek {expected} ke hisaab se boliye.",
                          f"{item.name_raw} का दाम एक {expected_hi} के हिसाब से बोलिए।", "ask", status="asked")
-        if draft and draft.get("unit") in {"kg", "litre"} and draft["unit"] != unit:
-            expected, expected_hi = _price_unit_labels(draft["unit"])
-            if not (unit == "packet" and catalog.get("pack_unit") == draft["unit"]):
+        if draft and draft.get("unit") in MEASURE_UNITS and draft["unit"] != unit:
+            priced_measure = unit in MEASURE_UNITS and unit == draft.get("price_unit")
+            priced_pack = unit == "packet" and catalog.get("pack_unit") in MEASURE_UNITS
+            if not (priced_measure or priced_pack):
+                expected, expected_hi = _price_unit_labels(draft.get("price_unit") or draft["unit"])
                 return Reply(f"Is bill ke liye daam ek {expected} ka boliye.",
                              f"इस बिल के लिए दाम एक {expected_hi} का बोलिए।", "ask", status="asked")
         if len(item.name) > 100 or len(item.name_raw) > 100:
@@ -1415,6 +1525,8 @@ class Shop:
             req = ItemReq(item.product_id, draft["name"], draft["name_hi"], draft.get("value"),
                           draft.get("unit"), draft.get("factor") or 1.0)
             qty = self._qty_for(req, quoted_product)
+            if self._needs_pack_quantity(req, quoted_product, qty):
+                return self.confirm(action, text, say)
             if not 0 < qty <= MAX_QTY:
                 return Reply("Bill mein kitna saamaan jodun?", "बिल में कितना सामान जोड़ूँ?", "ask", status="asked")
             total = line_amount(qty, price)
@@ -1573,18 +1685,23 @@ class Shop:
                          f"बिल में {qty_say(line['qty'], product['unit'])} {product['name_hi']} है। कितना करूँ?",
                          "ask", status="asked")
         qty = self._qty_for(item, product)
+        measured = item.unit in MEASURE_UNITS
+        action = {"type": "edit_checked", "product_id": product["id"], "qty": qty, "measured": measured}
+        if self._needs_pack_quantity(item, product, qty):
+            return self._ask_pack_quantity(item, product, qty, action)
         if item.value is None or not math.isfinite(qty) or qty < 0 or qty > MAX_QTY:
             return Reply("Kitna karun?", "कितना करूँ?", "ask", status="asked")
         if qty > line["qty"]:
-            warning = self._check_lines({product["id"]: qty},
-                                        {"type": "edit_checked", "product_id": product["id"], "qty": qty})
+            warning = self._check_lines({product["id"]: qty}, action)
             if warning is not None:
                 return warning
-        return self._set_line_qty(product["id"], qty)
+        return self._set_line_qty(product["id"], qty, measured=measured)
 
-    def _set_line_qty(self, pid: int, qty: float) -> Reply:
+    def _set_line_qty(self, pid: int, qty: float, *, measured: bool = False) -> Reply:
         bill = self._bill()
-        line = next(line for line in bill["lines"] if line["product_id"] == pid)
+        line = next((line for line in bill["lines"] if line["product_id"] == pid), None)
+        if line is None:
+            return self._changed_bill_reply()
         self.push_undo({"type": "replace", "open_bill_id": bill["id"], "lines": [dict(line)]})
         if qty:
             line["qty"] = qty
@@ -1593,6 +1710,10 @@ class Shop:
         self._save_bill(bill)
         product = self.product(pid)
         total = self._bill_total()
+        if measured and product["unit"] == "packet" and qty:
+            label, speech = _item_quantity_labels(product, qty, measured=True)
+            return Reply(f"{label} ab bill mein hai. Total {money(total)}.",
+                         f"{speech} अब बिल में है। कुल {money_say(total)}।", highlight={"type": "bill"})
         return Reply(f"{product['name']} ab {qty_label(qty, product['unit'])}. Total {money(total)}.",
                      f"{product['name_hi']} अब {qty_say(qty, product['unit'])}। कुल {money_say(total)}।",
                      highlight={"type": "bill"})
@@ -1630,6 +1751,11 @@ class Shop:
                 "corrected_spoken_price": p.extra.get("corrected_spoken_price", False),
                 "spoken_items": [{"product_id": product["id"], "qty": qty} for product, qty in added],
             }
+        measured = {item.product_id for item in p.items if item.unit in MEASURE_UNITS}
+        readback = [_item_quantity_labels(product, qty, measured=True) for product, qty in added
+                    if product["id"] in measured and product["unit"] == "packet" and _line_measure(product)[0]]
+        if readback:
+            price_check["item_readback"] = [join_en([text for text, _ in readback]), join_hi([say for _, say in readback])]
         return self._start_checkout(p, "udhaar_bill", [_payment("udhaar", total)], total, price_check=price_check)
 
     def _do_checkout_paid(self, p: Parse) -> Reply:
@@ -1740,6 +1866,8 @@ class Shop:
         else:
             text = f"{prefix}{money(total)} ka bill band karun? {join_en(english)}."
             say = f"{prefix_hi}{money_say(total)} का बिल बंद करूँ? {join_hi(hindi)}।"
+        if labels := action.get("item_readback"):
+            text, say = f"{labels[0]}. {text}", f"{labels[1]}। {say}"
         if action.get("amount_paise"):
             if customer_id:
                 balance = self.balance(customer_id)
@@ -2111,6 +2239,32 @@ def _subtract_lines(bill: dict, changes: list[dict]) -> None:
 
 def _price_unit_labels(unit: str) -> tuple[str, str]:
     return ("kilo" if unit == "kg" else unit), UNIT_SAY.get(unit, unit)
+
+
+def _line_measure(product: dict) -> tuple[str | None, float]:
+    if product["unit"] in MEASURE_UNITS:
+        return product["unit"], 1
+    if product["pack_size"] and product["pack_unit"] in MEASURE_UNITS:
+        return product["pack_unit"], product["pack_size"]
+    return None, 1
+
+
+def _measured_label(qty: float, unit: str) -> tuple[str, str]:
+    if qty < 1:
+        small_qty = round(qty * 1000, 4)
+        label, spoken = ("ml", "एमएल") if unit == "litre" else ("g", "ग्राम")
+        return qty_label(small_qty, label), qty_say(small_qty, spoken)
+    return qty_label(qty, unit), qty_say(qty, unit)
+
+
+def _item_quantity_labels(product: dict, qty: float, *, measured: bool) -> tuple[str, str]:
+    unit = product["unit"]
+    label, spoken = qty_label(qty, unit), qty_say(qty, unit)
+    basis, size = _line_measure(product)
+    if measured and unit == "packet" and basis:
+        measure, measurement_speech = _measured_label(qty * size, basis)
+        return f"{measure} {product['name']} ({label})", f"{measurement_speech} {product['name_hi']}, यानी {spoken}"
+    return f"{label} {product['name']}", f"{spoken} {product['name_hi']}"
 
 
 def _spoken_price(heard: str) -> float | None:
