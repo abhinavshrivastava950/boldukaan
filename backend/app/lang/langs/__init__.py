@@ -29,8 +29,14 @@ _JOINERS = str.maketrans("", "", "\u200c\u200d")
 _CORE_KEYS = FUNCTION_KEYS | UNIT_KEYS.keys() | UNIT_WORDS.keys() | SCALE_WORDS.keys() | FRACTION_WORDS.keys()
 _SHARED_ROMAN = {"be", "she", "so", "go", "ace", "and", "are", "din", "aam", "aata", "atta", "oil",
                  "taka", "ate", "ari", "dim", "lot", "ten", "bar", "bad", "date", "don", "sol", "nav"}
-_ACTIONS = {"de do", "please", "hatao", "undo", "remind", "chuka diya", "aaj ki bikri", "khata mein likho"}
+_ACTIONS = {"de do", "please", "hatao", "undo", "remind", "chuka diya", "aaj ki bikri", "khata mein likho", "khatam"}
 _YES_NO = {"haan", "nahi"}
+_RS_PREFIX = re.compile(r"(?<!\w)(?:आईएस|आर\s*एस|rs\.?)\s*(?=\d)", re.IGNORECASE)
+_ASR_DRAWER = re.compile(r"(?<!\w)(?:गले में|gale mein)(?=\s+(?:₹\s*)?\d)", re.IGNORECASE)
+_ASR_CREDIT = re.compile(r"(?<!\w)उधर(?=\s+(?:लिख(?:ो|िए|ना)?|लिहा)(?:\s|[,.!?।]|$))|(?<=पुराना )उधर(?=\s)")
+_MARATHI_CONTEXT = re.compile(r"खात्यात|खातं|उधारीवर|(?:उधार|उधर) लिहा|शिल्लक|(?:भरले|भरली|दिले)(?:\W|$)")
+_MARATHI_NAME = re.compile(r"^((?:[\u0900-\u097f]+\s+)?[\u0900-\u097f]{2,}?)(ला|ने|चा|ची|चे)(?=\s)")
+_MARATHI_CASE = {"ला": "ko", "ने": "ne", "चा": "ka", "ची": "ka", "चे": "ka"}
 
 
 def _key(word):
@@ -279,12 +285,15 @@ def rewrite(text: str, language: str | None = None) -> str:
     text = normalize("NFC", text)
     # Digits are handled independently of the language and of adjacent words.
     text = "".join(str(decimal(ch, ch)) for ch in text)
+    text = _ASR_CREDIT.sub("उधार", _ASR_DRAWER.sub("galle mein", _RS_PREFIX.sub("₹", text)))
+    hint = (language or "").replace("_", "-").split("-")[0].lower()
+    if (hint == "mr" or _MARATHI_CONTEXT.search(text)) and re.search(r"\d|उधार|उधारी|खात|बाकी|शिल्लक", text):
+        text = _MARATHI_NAME.sub(lambda match: f"{match[1]} {_MARATHI_CASE[match[2]]}", text)
     matches = list(_WORD.finditer(text))
     keys = [_key(match[0]) for match in matches]
     scripts = [{code for ch in match[0] if (code := script(ch)) and code != "mr"}
                for match in matches]
     close_scope = _close_scope(text, matches, keys)
-    hint = (language or "").replace("_", "-").split("-")[0].lower()
     # Closely related languages can agree on a phrase. Accept ties only where
     # every candidate gives the same result.
     candidates = {_rewrite(text, matches, keys, scripts, code, close_scope)
