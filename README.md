@@ -20,7 +20,7 @@ CI runs on every push to `main` and on pull requests. The core parser and ledger
 </table>
 </div>
 
-**Navigate:** [The close](#one-close-one-review-one-save) · [Why it wins](#why-it-wins) · [Features](#what-makes-boldukaan-different) · [Quickstart](#30-second-quickstart) · [Screenshots](#screenshot-tour) · [Say it like this](#say-it-like-this) · [Architecture](#architecture-and-safeguards) · [Evidence](#evidence) · [Limits](#honest-limits)
+**Navigate:** [The close](#one-close-one-review-one-save) · [What makes it different](#what-makes-boldukaan-different) · [Quickstart](#30-second-quickstart) · [Screenshots](#screenshot-tour) · [Say it like this](#say-it-like-this) · [Architecture](#architecture-and-safeguards) · [Evidence](#evidence) · [Limits](#honest-limits)
 
 ## One close, one review, one save
 
@@ -63,25 +63,10 @@ Phone captures are 390 CSS px at 2x, taken from the running app with synthetic d
 - **"Hey BolDukaan", zero clicks.** The wake word is on by default after the mic test; one black voice capsule sits at the centre of the Counter and docks at the bottom of every other screen. Replies are spoken in Hindi; *haan*, *nahi*, *galat ho gaya* and *ruko* work without the wake word while a reply is open.
 - **Say anything, in any order.** If BolDukaan is asking something and you give a new command, it does the new thing and then asks again.
 - **13 input varieties, mixed in one sentence.** Hindi, Hinglish, English and 10 regional packs including Sindhi and Marwari, with Gujarati, Marwari and Sindhi words mixed into Hinglish.
-- **Kirana units as people say them.** *1 kilo doodh* is 1 litre (2 packets of 500 ml); *paav, aadha, dedh, dhai*; *250 gram ghee* is a quarter litre; *₹20 ka dhaniya* adds a ₹20 line; *ek kilo aloo 30 rupaye* sets the price as it adds the item.
+- **Kirana units as people say them.** *1 kilo doodh* = 1 litre = 2 packets; *paav, aadha, dedh, dhai*; *250 gram ghee* is a quarter litre; *₹20 ka dhaniya* adds a ₹20 line; *ek kilo aloo 30 rupaye* sets the price as it adds the item.
 - **The rest of the counter by voice.** Supplier shortfalls (12 promised, 10 received), returns and exchanges, stock-in, expiry and dead stock, restock lists, change at the counter (*500 diye, bill 340*), *aaya kya?* UPI claim checks, a morning briefing and CSV export for the accountant.
 - **Safeguards before money moves.** Read-back and one *haan*, duplicate warnings, big amounts in words, a check for merged numbers (*₹10,050 or ₹150?*), a unit sanity check, and append-only undo.
 - **No API key, one command.** `docker compose up` runs the whole app; the parser and ledger are local.
-
-## Why it wins
-
-This compares the public README snapshots supplied for review. It is a feature map, not a performance ranking; where a matching README was not available, no claim is made about that project.
-
-| Project | What its public README describes | BolDukaan's verified focus |
-|---|---|---|
-| [BolMunim](https://github.com/omsrajput977/BolMunim) | Voice-first, offline-first shop ledger with read-back; lists Hindi, Hinglish, English, Tamil, Kannada, and Marathi. | One no-bill close ties opening cash, payouts, repayments, drawer count, and UPI classification to a dated record and undo. |
-| VoiceGate | Supplied README describes a Tamil-English voice-entry trust layer that can save, ask, or read an entry back. | Voice operates across the shop ledger: close, khata, stock, suppliers, and UPI. |
-| KarnaSakshi | Supplied README describes private ear-first UPI claims and udhaar, confirmation, and undo history. | BolDukaan reconciles cash and UPI into estimated paid sales at day close. |
-| Vyavahara | No matching public README snapshot was supplied for this comparison. | No comparison claim. |
-| Tula | No matching kirana-product README snapshot was supplied for this comparison. | No comparison claim. |
-| [GallaVoice](https://github.com/U-Gaurav187/GullaVoice) | README describes client-side voice khata, phonetic customer mapping, rate-card checks, and a confirmation gate. | BolDukaan adds a dated close across drawer cash, khata repayments, and classified UPI. |
-| Ledger Whisperers | No matching public README snapshot was supplied for this comparison. | No comparison claim. |
-| Wispr Galla | No matching public README snapshot was supplied for this comparison. | No comparison claim. |
 
 ## Say it like this
 
@@ -145,17 +130,17 @@ Evidence is reported with the environment and scope so parser coverage is not co
 
 | Evidence | Result |
 |---|---|
-| Full test gate | Backend **921 passed**, 2 skipped, 1 known expected gap. CI runs the test gate and a no-key Docker start on pushes to `main` and pull requests. |
-| Phrase evaluations | **185/185 core, 51/51 feature and 640/640 regional + mixed** (all 100%). The regional set covers 10 regional packs plus mixed-language sentences. |
+| Full test gate | Backend **930 passed**, 2 skipped, 1 known expected gap. CI runs the test gate and a no-key Docker start on pushes to `main` and pull requests. |
+| Phrase evaluations | **188/188 core, 51/51 feature and 640/640 regional + mixed** (all 100%). The regional set covers 10 regional packs plus mixed-language sentences. |
 | Independent acceptance | **23/23** checks: the 14 issues from an outside review, real-recognizer transcripts and the money safeguards. |
-| Real-use owner sentences | **41/44** everyday text commands currently meet the expected outcome; this is a parser check, not an audio test. Final count is pending. |
-| Page sync | **92/92** cross-page checks: Home, Galla, Khata, UPI and the spoken summary show the same numbers. |
+| Real-use owner sentences | **44/44** expected outcomes in the owner-sentence check. This is a text check, not an audio test. |
+| Page sync | **92/92** checks on the redesigned UI: Home, Galla, Khata, UPI and the spoken summary show the same numbers. |
 | Real voice in Chrome | One fresh-profile, zero-click run in native Chrome: “Hey BolDukaan, khata kholo” → Khata → ₹200 udhaar review → “haan” → saved → Undo shown. Replies used Google Hindi (`hi-IN`). This is one run, not a reliability rate. |
 | Real voice in Edge | Edge listened, but did not route the WAV command. It did not complete the same flow. |
 | Prerecorded recognizer replay | On an earlier build, **25/25 wake phrases** were detected and both negative sentences were ignored. Full intent-plus-amount outcomes were **28/37**; this replay is not a live-shop accuracy estimate. |
-| Owner-day simulation | **162/183 scheduled turns (88.5%)** across three scripted owner days: UP/Bihar 56/61, Surat 53/61 and Bengaluru 53/61. Two turns were withheld in UP/Bihar and four each in Surat and Bengaluru; each persona passed 2/4 final checks. This is a simulation, not a pilot. |
+| Owner-day simulation | **162/183 scheduled turns (88.5%)**; the final replay failed. UP/Bihar 56/61, Surat 53/61, Bengaluru 53/61; 11 turns failed and 10 confirmations were withheld. Each run ended with Ramesh at ₹100 due, one ₹125 UPI receipt, ₹715 drawer cash (₹30 short), and Aloo stock at 17 kg instead of 18 kg. This is a simulation, not a pilot. |
 
-Parser phrase sets are regression examples, not recognition accuracy in a noisy shop. The recognizer replay uses recorded audio and the owner-day run is scripted simulation; neither is a shopkeeper pilot. The Chrome and Edge results are single-browser runs, not comparative accuracy measurements. The 41/44 real-use sentence count is provisional pending a final rerun.
+Parser phrase sets are regression examples, not recognition accuracy in a noisy shop. The recognizer replay uses recorded audio and the owner-day run is scripted simulation; neither is a shopkeeper pilot. The Chrome and Edge results are single-browser runs, not comparative accuracy measurements. In the owner-day replay, the next-day summary check also failed for all three personas: it expected ₹320 including the unclassified ₹125 receipt, while the app reported ₹195 paid and showed the ₹125 separately.
 
 ## 30-second quickstart
 
@@ -172,7 +157,7 @@ Open [http://localhost:8000](http://localhost:8000). On first run, choose a lang
 - Browser speech recognition depends on browser support and its speech service; it may require internet access. Typed commands remain available. The prerecorded audio result above is not a live-shop accuracy estimate.
 - The demo uses synthetic shop activity. Its balances and close estimates do not represent a live business.
 - Estimated paid sales depend on the entered drawer count, cash rows, and receipt classifications. Unclassified UPI stays visible until a person chooses how to classify it.
-- The latest parser recognizes the two reported mixed-language supplier-shortfall forms and drafts 12 promised / 10 received / 2 pending with the ₹300 bill for review. Speech phrasing still matters; check the proposed supplier, item, quantities, and bill before confirming.
+- The owner-day replay exposed phrase-sensitive return, exchange and supplier flows: a ₹30 return asked for the bill; one Parle-G exchange phrase routed to an empty checkout; mixed-language Sharma Traders shortfall phrases failed to produce a supplier review. Check the proposed person, item, amount and bill before confirming.
 - This is an operational assistant, not accounting, tax, or payment-settlement advice. Owners should check the review card before confirming.
 - Optional integrations may need credentials; core command and ledger flows do not.
 
