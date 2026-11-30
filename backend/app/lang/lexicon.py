@@ -19,7 +19,7 @@ CONCEPTS: dict[str, list[str]] = {
     "BAAKI": ["baaki", "baki", "baqi", "bakaya", "bakaaya", "baqaya", "outstanding", "due",
               "dues", "pending", "balance", "owe", "owes", "बाकी", "बाक़ी", "बकाया", "बैलेंस"],
     "SHOW": ["dikhao", "dikha", "dikhaiye", "dikhana", "show", "open", "dekho", "dekhna",
-             "दिखाओ", "दिखा", "दिखाइए", "देखो"],
+             "दिखाओ", "दिखा", "दिखाइए", "दिखाएं", "दिखाएँ", "दिखाइये", "देखो"],
     "HISAAB": ["hisaab", "hisab", "hishab", "हिसाब"],
     "KITNA": ["kitna", "kitni", "kitne", "kitnaa", "kitney", "how", "much", "कितना", "कितनी", "कितने"],
     # money moving

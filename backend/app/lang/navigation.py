@@ -3,7 +3,7 @@
 from .normalize import Token, pkey, tokenize
 
 SCREENS = {
-    "counter": ("Counter", "काउंटर", "home|wapas|go back|go home"),
+    "counter": ("Counter", "काउंटर", "home|होम|wapas|वापस|go back|go home"),
     "khata": ("Khata", "खाता", "khate|खाता|खाते"),
     "stock": ("Stock", "स्टॉक", "inventory|स्टॉक"),
     "requests": ("Requests", "ग्राहकों की माँग", "customer requests|रिक्वेस्ट"),
@@ -18,11 +18,17 @@ SCREENS = {
 
 _ALIASES = {
     tuple(token.key for token in tokenize(name)): view
-    for view, (label, _, aliases) in SCREENS.items()
-    for name in (view, label, *aliases.split("|"))
+    for view, (label, spoken, aliases) in SCREENS.items()
+    for name in (view, label, spoken, *aliases.split("|"))
+    if name != "बिल"
+}
+_WITH_VERB = _ALIASES | {
+    tuple(token.key for token in tokenize("बिल")): "bills",
+    tuple(token.key for token in tokenize("खाते का हिसाब")): "khata",
 }
 _OPEN = {pkey(token.roman) for phrase in (
-    "show", "open", "dikhao", "dikhaiye", "kholo", "kholiye", "दिखाओ", "दिखाइए", "खोलो", "खोलिए",
+    "show", "open", "dikhao", "dikhaiye", "kholo", "kholiye",
+    "दिखाओ", "दिखाइए", "दिखाएं", "दिखाएँ", "दिखाइये", "खोलो", "खोलिए", "खोलिये",
 ) for token in tokenize(phrase)}
 
 
@@ -33,7 +39,7 @@ def navigation_view(tokens: list[Token]) -> str | None:
     if words in _ALIASES:
         return _ALIASES[words]
     if words[0] in _OPEN:
-        return _ALIASES.get(words[1:])
+        return _WITH_VERB.get(words[1:])
     if words[-1] in _OPEN:
-        return _ALIASES.get(words[:-1])
+        return _WITH_VERB.get(words[:-1])
     return None
