@@ -4,7 +4,7 @@ import { speechLanguages } from './languages.js';
 import { MicMeter } from './meter.js';
 import { browserMicHint, createVoicePanel, flowReviewHint, flowShortcut } from './panel.js';
 import { Speaker, VoiceInput } from './speech.js';
-import { createWakeGate } from './wake.js';
+import { createWakeGate, stripWake } from './wake.js';
 
 export { Speaker };
 
@@ -53,6 +53,7 @@ export function mountVoice(ctx, {
   let handsFree = false;
   let earsActive = false;
   let pendingReply = false;
+  let wakeCue = false;
   let reply = '';
   let flowEnabled = readPreference('boldukaan.voice.flow', '0') === '1';
   let autoSend = readPreference('boldukaan.voice.flowAutoSend', '0') === '1';
@@ -81,11 +82,16 @@ export function mountVoice(ctx, {
       render();
     },
     onFinal(heard) {
-      const { command: phrase, ready } = handsFree && wake ? gate.accept(heard, wake) : { command: heard };
+      const { command: phrase, ready } = handsFree && wake ? gate.accept(heard, wake)
+        : { command: target ? heard : (stripWake(heard, wake) ?? heard) };
       if (ready) {
         transcript = '';
         reply = '';
         onTranscript('', 'final');
+        if (earsActive && speaker.supported && !speaker.muted) {
+          wakeCue = true;
+          speaker.speak(language.startsWith('en') ? 'Go ahead.' : 'बोलिए।');
+        }
         render();
         return;
       }
@@ -177,7 +183,7 @@ export function mountVoice(ctx, {
     sending = true;
     render();
     try {
-      const accepted = await ctx.send(text, { source, language });
+      const accepted = await (ctx.route ?? ctx.send)(text, { source, language });
       if (accepted === false) return false;
       if (field?.value.trim() === text) {
         field.value = '';
@@ -245,6 +251,7 @@ export function mountVoice(ctx, {
   function stop() {
     handsFree = false;
     pendingReply = false;
+    wakeCue = false;
     gate.reset();
     earsActive = false;
     ears.hide();
@@ -302,7 +309,8 @@ export function mountVoice(ctx, {
       meter.stop();
     }
     if (!speaking) {
-      if (pendingReply && handsFree) gate.arm(15000);
+      if (handsFree && (pendingReply || wakeCue)) gate.arm(pendingReply ? 15000 : 10000);
+      wakeCue = false;
       scheduleListening();
     }
     previousSpeakingChange(speaking);
@@ -438,6 +446,13 @@ export function mountVoice(ctx, {
       gate.reset();
       if (asked && handsFree) gate.arm(15000);
       if (earsActive) ears.show();
+      render();
+    },
+    announce(text) {
+      if (!earsActive) return;
+      reply = text;
+      speaker.speak(text);
+      ears.show();
       render();
     },
     sourceFor: dictation.source,

@@ -20,7 +20,7 @@ function pattern(aliases) {
 const siteWake = pattern(words);
 const bhaiyaWake = pattern([...words, 'bhaiya', 'bhayya', 'भैया', 'भइया']);
 
-function strip(text, wake) {
+export function stripWake(text, wake) {
   const prefix = wake === 'bhaiya' ? bhaiyaWake : siteWake;
   const match = text.trimStart().match(prefix);
   return match ? text.trimStart().slice(match[0].length).trim() : null;
@@ -33,10 +33,10 @@ export function createWakeGate(now = () => performance.now()) {
     reset() { until = 0; },
     get armed() { return now() < until; },
     preview(text, wake) {
-      return this.armed || strip(text, wake) !== null;
+      return this.armed || stripWake(text, wake) !== null;
     },
     accept(text, wake) {
-      const command = strip(text, wake);
+      const command = stripWake(text, wake);
       if (command === '') {
         this.arm();
         return { ready: true };

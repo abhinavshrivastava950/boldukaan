@@ -16,6 +16,7 @@ import { createOfflineCommands, newRequestId, registerOfflineShell } from './voi
 import { mountSharedCommand } from './voice/share.js';
 import { mountReplySheet } from './voice/reply-sheet.js';
 import { mountSetup } from './voice/setup.js';
+import { createVoiceRouter } from './voice/router.js';
 import './features/index.js';
 
 const STATUS = {
@@ -114,7 +115,8 @@ const judgeTour = mountTour($('#judge-tour'), {
 });
 const shopControls = createShopControls(changeShop, toast);
 const setupDialog = $('#first-run-assistant');
-const voice = mountVoice({ ...ctx, busy: () => ui.busy, commandField: () => els.input, suspended: () => setupDialog.open }, {
+const voice = mountVoice({ ...ctx, busy: () => ui.busy, route: (...args) => routeVoice(...args),
+  commandField: () => els.input, suspended: () => setupDialog.open }, {
   speaker,
   language: prefs.get('voice.language', ui.lang),
   canUseSpace: () => !document.querySelector('dialog[open]') && !isPopoverOpen(),
@@ -167,6 +169,18 @@ const setup = mountSetup(setupDialog, {
     if (demo) judgeTour.open();
     if (upi) void ctx.send(`Mera UPI ID ${upi} hai`, { source: 'button' });
     void offline.run();
+  },
+});
+let reviewDraft;
+const routeVoice = createVoiceRouter({
+  send: ctx.send,
+  state: ctx.state,
+  busy: () => ui.busy,
+  reviewDraft: () => reviewDraft?.shop === ui.state?.shop?.id
+    && reviewDraft?.prompt === ui.state?.pending?.prompt ? reviewDraft : null,
+  notice(text) {
+    showVoiceNotice(text);
+    voice.announce(text);
   },
 });
 
@@ -232,6 +246,9 @@ function showCommandResult(result, source, language = voice.language) {
   paintResult(result, source);
   const reply = result.reply;
   const asked = result.status === 'asked' && Boolean(result.state?.pending);
+  reviewDraft = asked && result.state.pending.kind === 'confirm'
+    ? { shop: result.state.shop.id, prompt: result.state.pending.prompt, intent: result.intent, heard: result.heard ?? '' }
+    : null;
   const choices = voice.earsActive && asked ? (reply?.actions ?? result.actions ?? []).map(({ label }) => label) : [];
   voice.presentReply([reply?.text, ...choices].filter(Boolean).join(' · '), asked);
   if (result.status === 'asked' && !voice.earsActive) replySheet.open({ focus: true });
@@ -535,6 +552,7 @@ function actionButton(action, primary) {
       type: 'button',
       class: primary ? 'action action--primary' : 'action',
       lang: langOf(action.label),
+      dataset: action.run ? undefined : { voiceCommand: action.send, pendingId: action.pending_id ?? '' },
       onclick: () => (action.run ? action.run() : ctx.send(action.send, { source: 'button', pendingId: action.pending_id })),
     },
     action.label,
@@ -712,7 +730,8 @@ function wire() {
     event.preventDefault();
     const text = els.input.value.trim();
     if (!text || ui.busy) return;
-    const sent = await ctx.send(text, { source: voice.sourceFor(els.input) });
+    const source = voice.sourceFor(els.input);
+    const sent = await (source === 'flow' ? routeVoice : ctx.send)(text, { source });
     if (sent && els.input.value.trim() === text) {
       els.input.value = '';
       voice.clearDraft(els.input);

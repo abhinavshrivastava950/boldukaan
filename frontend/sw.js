@@ -1,5 +1,5 @@
 const prefix = 'boldukaan-shell-';
-const version = prefix + '4';
+const version = prefix + '5';
 const shell = [
   '/', '/index.html', '/share.html', '/manifest.json', '/styles.css', '/css/shell.css',
   '/js/app.js', '/js/api.js', '/js/activity.js', '/js/bill.js', '/js/counter.js',
@@ -9,6 +9,7 @@ const shell = [
   '/js/voice/offline.js', '/js/voice/share.js', '/js/voice/icon-192.png', '/js/voice/icon-512.png',
   '/js/voice/reply-sheet.js', '/js/voice/setup.js',
   '/js/voice/ears.js', '/js/voice/wake.js',
+  '/js/voice/router.js',
 ];
 
 self.addEventListener('install', (event) => {
