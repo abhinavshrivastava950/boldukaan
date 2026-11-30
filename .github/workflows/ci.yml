@@ -26,7 +26,7 @@ jobs:
         run: pip install -r requirements.txt pytest==9.2.0
       - name: Unit and flow tests
         run: python -m pytest -q
-      - name: Core, Devanagari, and typed and en-IN English phrase gates
+      - name: Core, Devanagari, typed and en-IN English, and trilingual phrase gates
         run: python -m app.eval
       - name: Regional language phrases
         run: python -m app.eval tests/phrases_multilang.tsv

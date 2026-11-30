@@ -25,6 +25,7 @@ class Utterance:
     core: Parse
     m: Matcher
     language: str | None = None
+    normalized: str = ""
 
 
 @dataclass
