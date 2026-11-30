@@ -974,15 +974,18 @@ body[data-ears="on"]:has(.ears:not([hidden])) {
   overflow: hidden;
 }
 
-.ears {
+.ears,
+.ears.ears-mode {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: 80;
+  box-sizing: border-box;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   align-content: start;
   gap: clamp(14px, 3vh, 26px) 12px;
+  width: 100%;
   max-width: 100%;
   padding: max(18px, env(safe-area-inset-top)) clamp(16px, 5vw, 48px) max(20px, env(safe-area-inset-bottom));
   overflow-y: auto;
@@ -990,11 +993,49 @@ body[data-ears="on"]:has(.ears:not([hidden])) {
   color: var(--ink);
 }
 
-.ears[hidden] {
+/* Live ears.js renders <header> + .ears-content inside .ears.ears-mode; stack in one full column */
+.ears:has(> header),
+.ears.ears-mode:has(> header) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  grid-template-columns: none;
+  gap: clamp(14px, 2.8vh, 24px);
+}
+
+.ears[hidden],
+.ears.ears-mode[hidden] {
   display: none;
 }
 
-.ears-state {
+.ears.ears-mode > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  width: min(52rem, 100%);
+  min-width: 0;
+}
+
+.ears.ears-mode > header h2 {
+  margin: 0;
+  min-width: 0;
+  font-size: clamp(1.25rem, 3.2vw, 1.85rem);
+  line-height: 1.2;
+}
+
+.ears.ears-mode > .ears-content {
+  display: grid;
+  gap: clamp(12px, 2.5vh, 22px);
+  width: min(52rem, 100%);
+  max-width: min(52rem, 100%);
+  margin-inline: 0;
+  min-width: 0;
+}
+
+.ears-state,
+.ears.ears-mode > .ears-state {
   grid-column: 1;
   grid-row: 1;
   justify-self: start;
@@ -1002,7 +1043,9 @@ body[data-ears="on"]:has(.ears:not([hidden])) {
   align-items: center;
   gap: 10px;
   min-height: 52px;
+  width: fit-content;
   max-width: 100%;
+  margin-block: 0;
   padding: 8px 18px;
   border: 2px solid var(--line-2);
   border-radius: 999px;
@@ -1010,7 +1053,14 @@ body[data-ears="on"]:has(.ears:not([hidden])) {
   color: var(--ink-2);
   font-size: 1.0625rem;
   font-weight: 700;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+}
+
+.ears:has(> header) > .ears-state {
+  grid-column: auto;
+  grid-row: auto;
+  align-self: flex-start;
+  margin-inline-start: max(0px, calc((100% - 52rem) / 2));
 }
 
 .ears-state::before {
@@ -1071,13 +1121,16 @@ body[data-ears="on"]:has(.ears:not([hidden])) {
   background: var(--green);
 }
 
-.ears-exit {
+.ears-exit,
+.ears.ears-mode > header .ears-exit {
   grid-column: 2;
   grid-row: 1;
   justify-self: end;
+  flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 6px;
   min-width: 48px;
   min-height: 52px;
   padding: 10px 18px;
@@ -1087,6 +1140,12 @@ body[data-ears="on"]:has(.ears:not([hidden])) {
   color: var(--ink);
   font-size: 1.0625rem;
   font-weight: 700;
+  white-space: nowrap;
+}
+
+.ears:has(> header) .ears-exit {
+  grid-column: auto;
+  grid-row: auto;
 }
 
 .ears-exit:hover {
@@ -1095,16 +1154,19 @@ body[data-ears="on"]:has(.ears:not([hidden])) {
 }
 
 .ears-heard,
-.ears-reply {
+.ears-reply,
+.ears.ears-mode .ears-heard,
+.ears.ears-mode .ears-reply.ears-answer {
   grid-column: 1 / -1;
   min-width: 0;
   width: min(52rem, 100%);
   justify-self: center;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 /* Support both direct children of .ears and nested wrapper containers */
-.ears-heard {
+.ears-heard,
+.ears.ears-mode .ears-heard {
   padding: clamp(14px, 3vw, 22px);
   border: 1.5px solid var(--voice);
   border-radius: var(--radius);
@@ -1115,7 +1177,8 @@ body[data-ears="on"]:has(.ears:not([hidden])) {
   line-height: 1.3;
 }
 
-.ears-reply {
+.ears-reply,
+.ears.ears-mode .ears-reply.ears-answer {
   padding: clamp(16px, 3.5vw, 26px);
   border: 1.5px solid var(--line-2);
   border-radius: var(--radius-lg);
