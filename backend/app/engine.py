@@ -29,6 +29,7 @@ from .lang.asr import normalize_recognizer_text
 from .lang.langs import rewrite
 from .lang.chatter import split_chatter
 from .lang.clauses import split_clauses
+from .lang.close_answer import parse_close_answer
 from .lang.corrections import correct_inline, has_checkout_price_correction
 from .lang.english import ambiguous_tea_utterance
 from .lang.normalize import Token, canonical, tokenize
@@ -375,6 +376,10 @@ class Shop:
                 return False
         action = pending.get("action", {})
         if action.get("type") == "counter_batch":
+            if action.get("prior_balance_row_id") and parse_close_answer(
+                p.transcript or p.heard, p.extra.get("batch_language")
+            ):
+                return False
             if action.get("past_close") and p.intent == "counter_batch" and p.extra.get("close"):
                 return False
             if action.get("close") and (p.intent.startswith("upi.") or p.intent in {
@@ -388,6 +393,10 @@ class Shop:
                 return False
         if pending["kind"] == "feature":
             question = pending["feature_kind"]
+            if pending["feature"] == "galla" and question == "prior_balance" and parse_close_answer(
+                p.transcript or p.heard, p.extra.get("batch_language")
+            ):
+                return False
             if (question in {"mode", "pay_mode"}
                     and re.fullmatch(r"(?:cash|nakad|nakd|upi|khata|khaata|udhaar)"
                                      r"(?: (?:se|mein|me))?(?: (?:bhara|diya|diye|paid))?", heard)):
@@ -404,6 +413,8 @@ class Shop:
 
     def _respond_in_dialogue(self, p: Parse) -> Reply:
         pending = self._pending()
+        if pending and pending.get("action", {}).get("advances") and counter_batch.says_advance_yes(p.transcript or p.heard):
+            p.intent = "confirm"
         stack = self._suspended_questions()
         if pending and self._is_new_command(p, pending):
             if pending["kind"] != "fallback":
@@ -511,6 +522,9 @@ class Shop:
         readback = {"text": text, "say": say, "card": card, "keys": keys, "explicit": explicit}
         text, say = write_review.append_notes(text, say, notes)
         options = YES_NO
+        if action.get("advances"):
+            options = [dict(option, label="Haan, advance", send="haan, advance")
+                       if option["send"] == "haan" else option for option in options]
         if confirmation_id := action.get("confirmation_id"):
             options = [dict(option, pending_id=confirmation_id) for option in options]
         self._set_pending({"kind": "confirm", "action": action, "prompt": text, "options": options,
@@ -642,7 +656,7 @@ class Shop:
                     p = chain or (Parse("counter_batch", 1, clean, extra=batch) if batch is not None
                                   else self.parse_command(clean, matcher, language))
                 p = self._route_empty_checkout(p, matcher)
-                if batch_pending:
+                if batch_pending or (pending or {}).get("feature_kind") == "prior_balance":
                     p.extra["batch_language"] = language
                 used_ai = False
                 if (p.intent == "unknown" and not p.extra.get("clarify_money")
@@ -873,6 +887,10 @@ class Shop:
 
     def _answer_pending(self, p: Parse, pending: dict) -> Reply | None:
         kind = pending["kind"]
+        if (kind == "feature" and pending["feature"] == "galla" and pending["feature_kind"] == "prior_balance"
+                and parse_close_answer(p.transcript or p.heard, p.extra.get("batch_language"))):
+            self._set_pending(None)
+            return features.get("galla").answer(self.ctx, pending, p)
         if p.intent in ("deny", "cancel", "undo"):
             if pending.get("action", {}).get("close"):
                 from .features.galla import cancel_close
@@ -911,10 +929,15 @@ class Shop:
                 if pending["action"].get("type") == "counter_batch" and not pending["action"]["ready"]:
                     return counter_batch.review(self, pending["action"])
                 action = pending["action"]
+                if action.get("advances") and not counter_batch.says_advance_yes(p.transcript or p.heard):
+                    return Reply(pending["prompt"], pending["say"], "ask", actions=pending["options"],
+                                 status="asked", card=pending.get("card") or pending["write_review"]["card"])
                 reviewed = pending.get("write_review", {})
                 card = reviewed.get("card")
                 keys, _, explicit = write_review.assess(self.ctx, action, card)
                 if set(keys) - set(reviewed.get("keys", [])):
+                    if action.get("close"):
+                        return counter_batch.review(self, action)
                     if action.get("confirmation_id"):
                         action = dict(action, confirmation_id=uuid4().hex)
                         if card and "pending_id" in card:
@@ -1292,6 +1315,11 @@ class Shop:
                     or evidence["statement_only"] != action.get("reviewed_statement_only")
                     or evidence["recorded_rows"] != action.get("reviewed_recorded_rows", {})
                     or evidence["estimated_paid_sales_paise"] is None):
+                return counter_batch.review(self, action)
+            advances = {row_id: outcome["advance_paise"] for row_id, outcome in
+                        counter_batch.repayment_outcomes(self, action["rows"], evidence["recorded_rows"]).items()
+                        if outcome["advance_paise"]}
+            if advances != action.get("advances", {}):
                 return counter_batch.review(self, action)
             try:
                 with self._batch_transaction():

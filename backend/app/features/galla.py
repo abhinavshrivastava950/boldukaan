@@ -7,18 +7,21 @@ from datetime import date, datetime, timedelta
 
 from .. import fmt
 from ..db import IST, iso
+from ..lang.close_answer import parse_close_answer
 from ..lang.lexicon import UNIT_KEYS
 from ..lang.numbers import read_number
-from ..lang.normalize import tokenize
-from ..services import credit, sales
+from ..lang.normalize import pkey, tokenize
+from ..lang.parse import Matcher
+from ..services import InvalidRecord, MissingRecord, credit, sales
 from ..services.inventory import MAX_PAISE
 from . import Feature
-from . import close_today
+from . import close_balances, close_today
+from .close_balances import pending_balances
 from .expenses import PAYMENT_MODES, expense_entries, has_phrase, spoken_amount
-from .upi import close_upi_summary, received_entries
+from .upi import close_upi_summary, link_close_repayment, received_entries
 
 
-SCHEMA = close_today.SCHEMA + """
+SCHEMA = close_today.SCHEMA + close_balances.SCHEMA + """
 CREATE TABLE IF NOT EXISTS drawer_entries (
     id INTEGER PRIMARY KEY,
     shop_id INTEGER NOT NULL REFERENCES shops(id),
@@ -265,6 +268,7 @@ def drawer_report(db, shop_id, at, *, as_of=None):
     }
     if as_of and as_of > at:
         groups["cash_repayments"] = [row for row in groups["cash_repayments"] if not row["reversed"]]
+    groups["cash_repayments"].extend(_pending_repayments(db, shop_id, start, at, "cash"))
     for entry in close_today.cash_additions(db, shop_id, start, at, as_of=as_of):
         groups.setdefault(entry["kind"], []).append(entry)
     lines = {key: {"entries": rows, "amount_paise": sum(row["amount_paise"] for row in rows)}
@@ -307,7 +311,9 @@ def today_summary(ctx, at, drawer, estimate, *, close=None):
         "upi_sales_paise": estimate["upi_paise"] if has_estimate else modes["upi_paise"],
         "unclassified_upi_paise": estimate["unclassified_upi_paise"],
         "udhaar_given_paise": credit_given(ctx.db, ctx.shop_id, start, at),
-        "collected_paise": sum(row["amount_paise"] for row in collected if row["pay_mode"] in ("cash", "upi")),
+        "collected_paise": (sum(row["amount_paise"] for row in collected if row["pay_mode"] in ("cash", "upi"))
+                            + sum(row["amount_paise"] for mode in ("cash", "upi")
+                                  for row in close_balances.receipts(ctx.db, ctx.shop_id, start, at, mode))),
         "expenses_paise": sum(row["amount_paise"] for row in expenses),
         "counted_cash_paise": counted["amount_paise"] if counted else None,
         "expected_cash_paise": (drawer["expected_paise"]
@@ -377,35 +383,70 @@ def _payout_recipient(note, amount):
     return tuple(token.key for token in tokens)
 
 
-def recorded_close_rows(report, rows):
+def _pending_repayments(db, shop_id, start, end, mode):
+    return [{"id": row["id"], "source": "pending_balance", "amount_paise": row["amount_paise"],
+             "customer_id": None, "customer_name": row["customer_name"], "note": row["customer_name"],
+             "created_at": row["effective_at"]}
+            for row in close_balances.receipts(db, shop_id, start, end, mode)]
+
+
+def _person_key(name):
+    return tuple(token.key for token in tokenize(name or "") if not token.sep)
+
+
+def recorded_close_rows(report, rows, upi_repayments=()):
     """Match each spoken row to at most one earlier, still-active ledger or drawer row."""
     sources = {"payout": report["lines"]["payouts"]["entries"],
-               "cash_repayment": report["lines"]["cash_repayments"]["entries"]}
+               "cash_repayment": report["lines"]["cash_repayments"]["entries"],
+               "upi_repayment": upi_repayments}
     matched, used = {}, set()
     for row in rows:
         kind, amount = row["kind"], row["amount_paise"]
         if kind not in sources or amount is None:
             continue
-        key = row["customer_id"] if kind == "cash_repayment" else _payout_recipient(row["note"], amount)
-        if not key:
+        key = _payout_recipient(row["note"], amount) if kind == "payout" else row["customer_id"]
+        names = {_person_key(row["customer_name"]), _person_key(row.get("spoken_customer"))} - {()}
+        if not key and (kind == "payout" or not names):
             continue
         for entry in sources[kind]:
-            identity = kind, entry["id"]
+            identity = kind, entry.get("source"), entry["id"]
             if (identity in used or entry["amount_paise"] != amount
                     or (kind == "payout" and entry["source"] != "drawer")):
                 continue
-            existing = entry["customer_id"] if kind == "cash_repayment" else _payout_recipient(entry["note"], amount)
-            if existing == key:
+            existing = _payout_recipient(entry["note"], amount) if kind == "payout" else entry["customer_id"]
+            same_customer = (_person_key(entry["customer_name"]) in names
+                             if entry.get("source") == "pending_balance" else key is not None and existing == key)
+            if same_customer:
                 matched[str(row["id"])] = entry["id"]
                 used.add(identity)
                 break
     return matched
 
 
+def _recorded_close_rows(ctx, report, rows, cutoff):
+    upi = []
+    if any(row["kind"] == "upi_repayment" for row in rows):
+        start = day_start(cutoff)
+        upi = credit.payment_entries(ctx.db, ctx.shop_id, start, cutoff, pay_mode="upi")
+        if ctx.now() > cutoff:
+            upi = [row for row in upi if not row["reversed"]]
+        upi.extend(_pending_repayments(ctx.db, ctx.shop_id, start, cutoff, "upi"))
+    return recorded_close_rows(report, rows, upi)
+
+
+def close_upi_matches(receipts, row):
+    if row["kind"] != "upi_repayment":
+        return []
+    names = {_person_key(row["customer_name"]), _person_key(row.get("spoken_customer"))} - {()}
+    return [receipt for receipt in receipts if receipt["source"] == "upi_inbox"
+            and receipt["matched"] == "unassigned" and not receipt["classification_id"]
+            and receipt["amount_paise"] == row["amount_paise"] and _person_key(receipt["payer"]) in names]
+
+
 def close_evidence(ctx, day, at, rows=(), cash_checked=(), shortfall=None):
     cutoff = close_cutoff(day, at)
     report = drawer_report(ctx.db, ctx.shop_id, cutoff, as_of=at)
-    recorded = recorded_close_rows(report, rows)
+    recorded = _recorded_close_rows(ctx, report, rows, cutoff)
     count = report["latest_count"]
     source = report["lines"] if rows or not count else count["lines"]
     lines = {key: {"entries": list(source.get(key, {}).get("entries", [])),
@@ -426,7 +467,7 @@ def close_evidence(ctx, day, at, rows=(), cash_checked=(), shortfall=None):
             udhaar += amount
         key = keys.get(kind)
         if not key or (key == "cash_repayments" and
-                       (not (row["customer_id"] or row.get("create_customer"))
+                       (not (row["customer_id"] or row.get("create_customer") or row.get("opening_unknown"))
                         or (kind == "repayment" and row["pay_mode"] != "cash"))):
             continue
         if kind in {"opening", "count"}:
@@ -497,17 +538,40 @@ def save_close(ctx, rows, count_card):
     cutoff = close_cutoff(day, at)
     opening = count_card["opening"]
     report = drawer_report(ctx.db, ctx.shop_id, cutoff, as_of=at)
-    recorded = recorded_close_rows(report, rows)
+    recorded = _recorded_close_rows(ctx, report, rows, cutoff)
     if recorded != count_card.get("reviewed_recorded_rows", {}):
         raise ValueError("Recorded rows changed")
     posted = []
+    opened = set()
+    used_inbox = set()
+    receipts = close_today.day_receipts(ctx, day, at) if any(row["kind"] == "upi_repayment" for row in rows) else []
     for row in sorted(rows, key=lambda row: row["kind"] == "count"):
         kind, amount = row["kind"], row["amount_paise"]
         if str(row["id"]) in recorded or (kind == "opening" and opening and opening["amount_paise"] == amount):
             continue
-        if kind == "cash_repayment":
-            entry_id = credit.record(ctx, row["customer_id"], "payment", amount, row["note"] or "Nakad jama",
-                                     at=cutoff, pay_mode="cash")
+        if kind in {"cash_repayment", "upi_repayment"}:
+            mode = "upi" if kind == "upi_repayment" else "cash"
+            matches = close_upi_matches(receipts, row)
+            if len(matches) > 1 or (matches and matches[0]["id"] in used_inbox):
+                raise ValueError("Ambiguous UPI repayment")
+            inbox_id, ref = (matches[0]["id"], matches[0]["reference"]) if matches else (None, None)
+            if inbox_id is not None:
+                used_inbox.add(inbox_id)
+            if row.get("opening_unknown"):
+                entry_id = close_balances.defer(ctx, day, row, mode, cutoff, inbox_id=inbox_id, reference=ref)
+                posted.append({"id": entry_id, "kind": "pending_balance"})
+                continue
+            customer_id = row["customer_id"]
+            if row.get("prior_balance_paise") is not None and customer_id not in opened:
+                opening_id = credit.record_opening(ctx, customer_id, row["prior_balance_paise"],
+                                                   "Pehle ka udhaar", at=cutoff)
+                if opening_id is not None:
+                    posted.append({"id": opening_id, "kind": "khata_opening"})
+                opened.add(customer_id)
+            entry_id = credit.record(ctx, customer_id, "payment", amount, row["note"] or "Purana udhaar jama",
+                                     at=cutoff, pay_mode=mode, ref=ref)
+            if inbox_id is not None:
+                link_close_repayment(ctx, inbox_id, entry_id)
         else:
             supersedes = opening["id"] if kind == "opening" and opening else None
             entry_id = register_cash(ctx.db, ctx.shop_id, cutoff, kind, amount, row["note"], supersedes=supersedes, as_of=at)
@@ -536,8 +600,10 @@ def undo_close(ctx, close_id):
     current = history[-1]
     for entry in reversed(original["evidence"].get("posted", ())):
         kind, entry_id = entry["kind"], entry["id"]
-        if kind == "cash_repayment":
+        if kind in {"cash_repayment", "upi_repayment", "khata_opening"}:
             reversed_id = credit.reverse(ctx, entry_id, "Din ka hisaab radd")
+        elif kind == "pending_balance":
+            reversed_id = close_balances.cancel(ctx, entry_id)
         elif kind in close_today.CASH_ADDITIONS:
             reversed_id = close_today.reverse_added_cash(ctx.db, ctx.shop_id, entry_id, at)
         else:
@@ -556,6 +622,58 @@ def cancel_close(ctx, action):
                                  previous=action["draft_id"])
 
 
+def _opening_basis(ctx, row):
+    ids, _ = Matcher([], ctx.shop.customers()).spoken_customer(row["customer_name_hi"])
+    if len(ids) > 1:
+        raise InvalidRecord("multiple customers match the pending name")
+    if not ids:
+        return {"customer_id": None, "historical_paise": None, "balance_paise": 0}
+    [customer_id] = ids
+    earlier = [entry for entry in credit.history(ctx, customer_id) if entry["created_at"] <= row["effective_at"]
+               and not entry["reversed"] and entry["type"] != "reversal"]
+    return {"customer_id": customer_id, "historical_paise": sum(entry["delta_paise"] for entry in earlier) if earlier else None,
+            "balance_paise": credit.balance(ctx, customer_id)}
+
+
+def resolve_balance(ctx, pending_id, prior_balance_paise=None):
+    """Draft the missing opening balance for a previously collected receipt."""
+    from ..engine import Reply
+
+    row = close_balances.active_balance(ctx, pending_id)
+    if not row:
+        return Reply("Yeh purana hisaab ab baaki nahi hai.", "यह पुराना हिसाब अब बाकी नहीं है।", "warn", status="failed")
+    collected = row["amount_paise"]
+    if type(prior_balance_paise) is not int or not 0 <= prior_balance_paise <= MAX_PAISE:
+        return ctx.shop.ask(
+            "galla", "prior_balance", f"{fmt.money(collected)} dene se pehle {row['customer_name']} ka kitna baaki tha?",
+            f"{fmt.money_say(collected)} देने से पहले {row['customer_name_hi']} का कितना बाकी था?",
+            {"pending_balance_id": pending_id}, [{"label": "Abhi pata nahi", "send": "abhi pata nahi"}])
+    try:
+        basis = _opening_basis(ctx, row)
+    except InvalidRecord:
+        return Reply("Is naam ke kai khaate hain. Pehle sahi khata milaiye.", "इस नाम के कई खाते हैं। पहले सही खाता मिलाइए।",
+                     "warn", status="failed")
+    historical = basis["historical_paise"]
+    if historical is not None and historical != prior_balance_paise:
+        return Reply(f"Pehle ka {fmt.money(historical)} is khate mein likha hai. Rakam phir milaiye.",
+                     f"इस खाते में पहले का {fmt.money_say(historical)} लिखा है। रकम फिर मिलाइए।", "warn", status="failed")
+    current = basis["balance_paise"] + (prior_balance_paise if historical is None else 0) - collected
+    advance = max(0, collected - max(0, prior_balance_paise))
+    text = (f"{row['customer_name']}: pehle {fmt.money(prior_balance_paise)} baaki, {fmt.money(collected)} jama, "
+            f"{fmt.money(max(0, current))} abhi baaki. Likhun?")
+    say = (f"{row['customer_name_hi']} के पहले {fmt.money_say(prior_balance_paise)} बाकी, {fmt.money_say(collected)} जमा, "
+           f"{fmt.money_say(max(0, current))} अभी बाकी। लिखूँ?")
+    if advance:
+        text += f" {fmt.money(advance)} advance banega. 'Haan, advance' boliye."
+        say += f" {fmt.money_say(advance)} एडवांस बनेगा। 'हाँ एडवांस' बोलिए।"
+    card = {"type": "galla.resolve_balance", "id": pending_id, "prior_balance_paise": prior_balance_paise,
+            "collected_paise": collected, "remaining_paise": max(0, current), "advance_paise": advance}
+    return ctx.shop.confirm({"feature": "galla", "op": "resolve_balance", "pending_balance_id": pending_id,
+                             "prior_balance_paise": prior_balance_paise, "basis": basis,
+                             "advances": {str(pending_id): advance} if advance else {},
+                             "amount_paise": max(collected, prior_balance_paise)}, text, say, card)
+
+
 class GallaFeature(Feature):
     name = "galla"
     schema = SCHEMA
@@ -563,6 +681,20 @@ class GallaFeature(Feature):
 
     def detect(self, u):
         heard = " ".join(token.roman for token in u.tokens if not token.sep)
+        if match := re.fullmatch(r"galla resolve balance ([1-9]\d{0,17})(?: (\d{1,18}))?", heard):
+            return replace(u.core, intent="galla.resolve_balance", confidence=1, extra={
+                "strong": True, "pending_balance_id": int(match[1]),
+                "prior_balance_paise": int(match[2]) if match[2] is not None else None,
+            })
+        words = u.words
+        marker = next((i for i, word in enumerate(words[:4]) if i and word.key == pkey("ka")), None)
+        if marker is not None and len(words) > marker + 2 and words[marker + 1].key == pkey("pehle"):
+            answer = parse_close_answer(" ".join(word.raw for word in words[marker + 1:]), u.language)
+            if answer and answer.kind == "amount":
+                return replace(u.core, intent="galla.resolve_balance", confidence=1, extra={
+                    "strong": True, "customer_name": " ".join(word.raw for word in words[:marker]),
+                    "prior_balance_paise": answer.amount_paise,
+                })
         intent = None
         if heard in {"close yesterday", "kal ka hisaab band karo", "kal ka galla band karo",
                      "kal ka hisaab band karein", "कल का हिसाब बंद करो"}:
@@ -586,6 +718,24 @@ class GallaFeature(Feature):
         return replace(u.core, intent=f"galla.{data['kind']}", confidence=1, extra={**data, "strong": True})
 
     def handle(self, ctx, p):
+        if p.intent == "galla.resolve_balance":
+            amount = p.extra["prior_balance_paise"]
+            if pending_id := p.extra.get("pending_balance_id"):
+                return resolve_balance(ctx, pending_id, amount)
+            from ..engine import Reply
+
+            name = _person_key(p.extra["customer_name"])
+            rows = [row for row in pending_balances(ctx) if name in {
+                _person_key(row["customer_name"]), _person_key(row["customer_name_hi"]),
+            }]
+            if len(rows) == 1:
+                return resolve_balance(ctx, rows[0]["id"], amount)
+            if rows:
+                return Reply("Kaunsi jama entry? Neeche chuniye.", "कौन सी जमा एंट्री? नीचे चुनिए।", "ask",
+                             actions=[{"label": f"{row['close_date']} · {fmt.money(row['collected_paise'])}",
+                                       "send": f"galla resolve balance {row['id']} {amount}"} for row in rows], status="asked")
+            return Reply("Is naam ka pehle ka hisaab abhi baaki nahi hai.",
+                         "इस नाम का पहले का हिसाब अभी बाकी नहीं है।", "warn", status="failed")
         if p.intent == "galla.close":
             return replace(self._close(ctx, p.extra.get("days_ago", 0)), navigate="galla")
         if p.intent == "galla.reconcile":
@@ -740,6 +890,14 @@ class GallaFeature(Feature):
         return ctx.shop.confirm(action, text, say, card)
 
     def answer(self, ctx, pending, p):
+        if pending["feature_kind"] == "prior_balance":
+            from ..engine import Reply
+
+            pending_id = pending["data"]["pending_balance_id"]
+            answer = parse_close_answer(p.transcript or p.heard, p.extra.get("batch_language"))
+            if answer and answer.kind == "unknown":
+                return Reply("Theek hai. Yeh hisaab abhi baaki rahega.", "ठीक है। यह हिसाब अभी बाकी रहेगा।")
+            return resolve_balance(ctx, pending_id, answer.amount_paise if answer else None)
         if "." in p.intent and not p.intent.startswith("galla."):
             return None
         action = {**pending["data"], "amount_paise": spoken_amount(tokenize(p.heard), standalone=True)}
@@ -751,6 +909,24 @@ class GallaFeature(Feature):
         from ..engine import Reply
 
         at, kind = ctx.now(), action["op"]
+        if kind == "resolve_balance":
+            row = close_balances.active_balance(ctx, action["pending_balance_id"])
+            amount = action["prior_balance_paise"]
+            if not row:
+                return resolve_balance(ctx, action["pending_balance_id"], amount)
+            try:
+                basis = _opening_basis(ctx, row)
+                if basis != action["basis"]:
+                    return resolve_balance(ctx, row["id"], amount)
+                customer_id = basis["customer_id"] or credit.add_customer(ctx, row["customer_name"], row["customer_name_hi"])
+                ledger_id = close_balances.resolve(ctx, row, customer_id, amount,
+                                                   add_opening=basis["historical_paise"] is None)
+                if row["inbox_id"] is not None:
+                    link_close_repayment(ctx, row["inbox_id"], ledger_id)
+            except (ValueError, MissingRecord):
+                return Reply("Hisaab badal gaya. Dobara milaiye.", "हिसाब बदल गया। दोबारा मिलाइए।", "warn", status="failed")
+            ctx.shop.push_undo({"feature": "galla", "label": "Pehle ka baaki", "pending_balance_id": row["id"]})
+            return Reply("Pehle ka hisaab aur jama likh diya.", "पहले का हिसाब और जमा लिख दिया।")
         if kind == "close_correction":
             current = close_today.latest_close(ctx.db, ctx.shop_id, action["day"])
             value = action["evidence"]
@@ -787,6 +963,15 @@ class GallaFeature(Feature):
     def undo(self, ctx, entry):
         from ..engine import Reply
 
+        if pending_id := entry.get("pending_balance_id"):
+            try:
+                with ctx.shop._batch_transaction():
+                    close_balances.undo_resolution(ctx, pending_id)
+            except InvalidRecord:
+                ctx.shop.push_undo(entry)
+                return Reply("Hisaab badal gaya. Wapas nahi liya.", "हिसाब बदल गया। वापस नहीं लिया।", "warn", status="failed")
+            return Reply("Pehle ka hisaab wapas liya. Pehle ka baaki phir darj kar sakte hain.",
+                         "पहले का हिसाब वापस लिया। पहले का बाकी फिर दर्ज कर सकते हैं।")
         if entry.get("close_id"):
             try:
                 with ctx.shop._batch_transaction():
@@ -850,7 +1035,7 @@ class GallaFeature(Feature):
                 closing["updated_evidence"] = update["evidence"]
                 live_close = update["evidence"]
         return {**report, "sales_estimate": estimate, "today": today_summary(ctx, at, report, estimate, close=live_close),
-                "close_today": closing}
+                "close_today": closing, "pending_balances": pending_balances(ctx)}
 
 
 FEATURE = GallaFeature()
