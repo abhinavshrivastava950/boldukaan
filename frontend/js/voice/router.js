@@ -213,7 +213,8 @@ export function createVoiceRouter(ctx, root = document) {
         const spokenActions = matchControl(root, step, pending());
         if (spokenActions.length > 1) return report('Is naam ke kai button hain. Poora naam boliye.');
         const command = spokenActions[0]?.dataset.voiceCommand;
-        if (spokenActions.length === 1 && !command) {
+        const spokenNavigation = spokenActions[0]?.dataset.view && navigation.test(key) && !press.test(step);
+        if (spokenActions.length === 1 && !command && !spokenNavigation) {
           spokenActions[0].click();
           await Promise.resolve();
           const finished = await idle();

@@ -241,7 +241,7 @@ async function sendCommand(text, { source = 'text', language = voice.language, i
       throw error;
     }
     clearTimeout(thinkingTimer);
-    showCommandResult(bulkUpi ? { ...result, heard } : result, source, language);
+    showCommandResult(bulkUpi ? { ...result, heard } : result, source);
     return replay || liveResult ? result : true;
   } catch (error) {
     clearTimeout(thinkingTimer);
@@ -267,7 +267,7 @@ function runDeepLink() {
   }
 }
 
-function showCommandResult(result, source, language = voice.language) {
+function showCommandResult(result, source) {
   applyState(result.state, result.reply?.highlight ?? result.highlight);
   if (result.ok && result.reply?.navigate) screen.navigate(result.reply.navigate);
   if (result.ok && result.status === 'done') applyMemoEvents(result.events);
@@ -278,10 +278,10 @@ function showCommandResult(result, source, language = voice.language) {
     ? { shop: result.state.shop.id, prompt: result.state.pending.prompt, intent: result.intent, heard: result.heard ?? '' }
     : null;
   const choices = voice.earsActive && asked ? (reply?.actions ?? result.actions ?? []).map(({ label }) => label) : [];
-  voice.presentReply([reply?.text, ...choices].filter(Boolean).join(' · '), asked);
+  voice.presentReply([reply?.text, ...choices].filter(Boolean).join(' · '), asked,
+    { undoable: result.status === 'done' && result.undo_available === true });
   if (result.status === 'asked' && !voice.earsActive) replySheet.open({ focus: true });
-  const english = speaker.voice?.lang.startsWith('en') || (!speaker.voice && language.startsWith('en'));
-  speaker.speak([english ? reply?.text : (reply?.say || reply?.text), ...choices].filter(Boolean).join('. '));
+  speaker.speak([reply?.say || reply?.text, ...choices].filter(Boolean).join('. '));
 }
 
 async function readBack(path, body) {

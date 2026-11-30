@@ -134,24 +134,44 @@ export class Speaker {
   speak(text) {
     if (!this.supported || this.muted || !text) return;
     this.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = this.voice?.lang.replace('_', '-') || browserSpeechLocale(this.language);
-    if (this.voice) utterance.voice = this.voice;
-    const finished = () => {
+    const voices = this.synth.getVoices();
+    const hindi = voices.filter((voice) => /^hi[-_]in$/i.test(voice.lang));
+    const useHindi = /\p{Script=Devanagari}/u.test(text);
+    const preferred = useHindi
+      ? hindi.find((voice) => /swara|स्वरा|google hindi|google हिन्दी/i.test(voice.name)) ?? hindi[0]
+      : this.voice;
+    const fallback = useHindi ? hindi.find((voice) => voice !== preferred && voice.localService) ?? null : null;
+    const chunks = speechChunks(text);
+    const next = (index, selected = preferred, retry = true) => {
+      if (index === chunks.length) {
+        this.utterance = null;
+        this.onSpeakingChange(false);
+        return;
+      }
+      const utterance = new SpeechSynthesisUtterance(chunks[index]);
+      utterance.lang = selected?.lang.replace('_', '-') || (useHindi ? 'hi-IN' : browserSpeechLocale(this.language));
+      if (selected) utterance.voice = selected;
+      utterance.onend = () => {
+        if (this.utterance === utterance) next(index + 1, selected);
+      };
+      const failed = () => {
+        if (this.utterance !== utterance) return;
+        if (selected && retry) next(index, fallback, false);
+        else next(chunks.length);
+      };
+      utterance.onerror = failed;
+      const starting = this.utterance === null;
+      this.utterance = utterance;
+      if (starting) this.onSpeakingChange(true);
       if (this.utterance !== utterance) return;
-      this.utterance = null;
-      this.onSpeakingChange(false);
+      try {
+        if (this.synth.paused) this.synth.resume();
+        this.synth.speak(utterance);
+      } catch {
+        failed();
+      }
     };
-    utterance.onend = finished;
-    utterance.onerror = finished;
-    if (this.synth.paused) this.synth.resume();
-    this.utterance = utterance;
-    this.onSpeakingChange(true);
-    try {
-      this.synth.speak(utterance);
-    } catch {
-      finished();
-    }
+    next(0);
   }
 
   cancel() {
@@ -160,4 +180,18 @@ export class Speaker {
     this.synth.cancel();
     this.onSpeakingChange(false);
   }
+}
+
+export function speechChunks(text, limit = 180) {
+  const chunks = [];
+  let current = '';
+  for (const word of text.trim().split(/\s+/u)) {
+    const combined = current ? current + ' ' + word : word;
+    if (current && combined.length > limit) {
+      chunks.push(current);
+      current = word;
+    } else current = combined;
+  }
+  if (current) chunks.push(current);
+  return chunks;
 }
