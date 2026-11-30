@@ -21,6 +21,8 @@ UPI milao	upi.reconcile
 galle mein 500 se shuru	galla.opening
 aaj ka galla 500	galla.opening
 galle se 200 doodh wale ko diye	galla.payout
+Sharma Traders said 12 piece Lux, bill Rs 300, lekin das hi aaye.	supplier.report
+Sharma Traders ne 12 piece Lux bole the, Rs 300 ka bill, but only 10 came.	supplier.report
 galle mein 900 hai, hisaab milao	galla.count
 aaj galle mein 4,200 hai	galla.count
 गल्ले में 900 रुपये हैं, हिसाब मिलाओ	galla.count
