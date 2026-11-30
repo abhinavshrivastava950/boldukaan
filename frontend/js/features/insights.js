@@ -112,13 +112,52 @@ registerView({
   render(state, ctx) {
     const drawer = state.features?.galla;
     if (!drawer) return h('p', { class: 'empty' }, 'Galla khul raha hai…');
-    return h('div', { class: 'galla-view' },
+    const today = drawer.today ?? {};
+    const upiToday = state.features?.upi?.today ?? {};
+    const estimated = today.estimate === true;
+    const sales = today.sales_paise ?? state.today?.sales_total_paise ?? 0;
+    const amount = (value) => value == null ? 'Abhi nahi' : moneyPaise(value);
+    const unassigned = Number(upiToday.unassigned_paise) || 0;
+    const closeSummary = h('section', { class: 'card galla-card close-today-summary', id: 'close-today-summary' },
+      h('header', { class: 'card-head close-today-head' },
+        h('h2', { class: 'card-title', id: 'close-today-title' }, 'Aaj ka hisaab band karein',
+          h('span', { class: 'card-title-en', lang: 'en' }, 'Close today')),
+        h('span', { class: 'close-today-basis' }, estimated ? 'Andaaza' : 'Bills ke hisaab se')),
+      h('strong', { class: 'num close-today-sales', 'data-close-sales': true }, amount(sales)),
+      h('p', { class: 'close-today-sales-label', id: 'close-today-sales-label' }, estimated ? 'Estimated paid sales' : 'Billed sales'),
+      h('dl', { class: 'close-today-totals' },
+        h('div', { class: 'close-today-total' }, h('dt', {}, 'Cash sales'), h('dd', { class: 'num' }, amount(today.cash_sales_paise))),
+        h('div', { class: 'close-today-total' }, h('dt', {}, 'UPI sales'), h('dd', { class: 'num' }, amount(today.upi_sales_paise))),
+        h('div', { class: 'close-today-total' }, h('dt', {}, 'Udhaar diya'), h('dd', { class: 'num' }, amount(today.udhaar_given_paise))),
+        h('div', { class: 'close-today-total' }, h('dt', {}, 'Wapas aaya'), h('dd', { class: 'num' }, amount(today.collected_paise))),
+        h('div', { class: 'close-today-total' }, h('dt', {}, 'Kharcha'), h('dd', { class: 'num' }, amount(today.expenses_paise))),
+        h('div', { class: 'close-today-total' }, h('dt', {}, 'Gine hue cash'), h('dd', { class: 'num' }, amount(today.counted_cash_paise))),
+        h('div', { class: 'close-today-total' }, h('dt', {}, 'Cash hona chahiye'), h('dd', { class: 'num' }, amount(today.expected_cash_paise))),
+      ),
+      today.updated_at ? h('p', { class: 'close-today-updated' }, `Updated ${timeOf(today.updated_at)}`) : null,
+    );
+    return h('div', { class: 'galla-view close-today', id: 'close-today', role: 'region',
+      'aria-labelledby': 'close-today-title' },
+      closeSummary,
+      h('section', { class: 'card galla-card close-today-classification', id: 'close-today-classification',
+        'aria-labelledby': 'close-today-classification-title' },
+        h('header', { class: 'card-head' },
+          h('h2', { class: 'card-title', id: 'close-today-classification-title' }, 'UPI payments to classify'),
+          h('strong', { class: 'num' }, moneyPaise(unassigned))),
+        unassigned > 0
+          ? h('button', { class: 'btn', type: 'button', 'data-say': 'Review UPI payments',
+            onclick: () => ctx.navigate('upi') }, 'Review UPI payments')
+          : h('p', { class: 'empty' }, 'Aaj koi UPI payment baaki nahi.'),
+      ),
       h('div', { class: 'galla-actions' },
+        commandButton('Galle ki ginti karein', 'galle mein hisaab milao', ctx),
         commandButton('Din ka hisaab', 'din ka hisaab', ctx),
         commandButton('Pichhle 7 din', 'hafte ka hisaab', ctx),
         commandButton('Kisse paise lene hain?', 'kisse paise lene hain', ctx),
       ),
-      estimateCard(drawer.sales_estimate, ctx),
+      h('div', { class: 'close-today-review', id: 'close-today-review' },
+        estimateCard(drawer.sales_estimate, ctx),
+      ),
       state.today?.bills_count === 0 ? null : drawerCard(drawer, ctx),
       renderExpenses(state.features?.expenses),
     );

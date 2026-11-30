@@ -44,7 +44,10 @@ export function mountSetup(dialog, { prefs, voice, pause, create, demo, onComple
         <p data-setup="flow-status" role="status"></p>
         <p>BolDukaan mein Wispr Flow ka text pehle dikhta hai. Chalane ke liye Run command dabaiye ya Enter dabaiye.</p>
       </div>
-      <button type="button" class="btn btn--primary" data-setup="next">आगे बढ़ें <span lang="en">Continue</span></button>
+      <div class="setup-actions">
+        <button type="button" class="btn" data-setup="try-close" data-say="Try a no-bill close">Try a no-bill close</button>
+        <button type="button" class="btn btn--primary" data-setup="next">आगे बढ़ें <span lang="en">Continue</span></button>
+      </div>
     </section>
     <section class="setup-step" data-setup="shop-step" aria-labelledby="setup-shop-title" hidden>
       <h2 class="card-title" id="setup-shop-title" tabindex="-1"><span lang="hi">अपनी दुकान शुरू करें</span> <span class="card-title-en">Start your shop</span></h2>
@@ -230,6 +233,7 @@ export function mountSetup(dialog, { prefs, voice, pause, create, demo, onComple
   controls['owner-mic'].addEventListener('click', () => record(fields.owner));
   controls.next.addEventListener('click', () => chooseStep(true));
   controls.back.addEventListener('click', () => chooseStep(false));
+  controls['try-close'].addEventListener('click', () => void select(demo));
   controls.close.addEventListener('click', () => dialog.close());
   dialog.addEventListener('cancel', (event) => { if (required || working) event.preventDefault(); });
   dialog.addEventListener('close', stop);

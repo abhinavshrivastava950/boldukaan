@@ -201,6 +201,15 @@
 
   <div id="voice-bubble-root"></div>
   <dialog class="setup-assistant" id="first-run-assistant" aria-labelledby="setup-title"></dialog>
+  <dialog class="ears-mode" id="ears-mode" aria-labelledby="ears-title" data-ears-shell>
+    <header class="ears-mode-head">
+      <h1 id="ears-title">BolDukaan</h1>
+      <button class="btn" type="button" data-ears-exit aria-label="Close ears mode">Close</button>
+    </header>
+    <p class="ears-mode-heard" data-ears-heard aria-live="polite" aria-atomic="true"></p>
+    <p class="ears-mode-reply" data-ears-reply aria-live="polite" aria-atomic="true"></p>
+    <div class="ears-mode-actions" data-ears-actions></div>
+  </dialog>
   <section class="reply-sheet" id="reply-sheet" popover="manual" role="dialog" aria-labelledby="reply-sheet-title" hidden>
     <header class="reply-sheet-header card-head">
       <h2 class="card-title" id="reply-sheet-title" tabindex="-1"><span lang="hi">जवाब</span> <span class="card-title-en">Reply</span></h2>
