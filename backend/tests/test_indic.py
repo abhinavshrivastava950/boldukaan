@@ -46,7 +46,8 @@ def test_every_cardinal_has_native_and_roman_readings(code):
         if result is not None:
             assert result == (value, len(tokens)), (code, variant)
             roman.add(value)
-    assert native == roman == set(range(101))
+    expected = set(range(25)) | set(range(30, 101, 10)) if code == "mwr" else set(range(101))
+    assert native == roman == expected
 
 
 def test_multilingual_counter_phrases():

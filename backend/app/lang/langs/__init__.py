@@ -9,17 +9,18 @@ from ..lexicon import FUNCTION_KEYS, UNIT_KEYS
 from ..navigation import SCREENS
 from ..normalize import pkey
 from ..numbers import FRACTION_WORDS, SCALE_WORDS, UNIT_WORDS
-from . import bn, gu, kn, ml, mr, pa, ta, te
+from . import bn, gu, kn, ml, mr, mwr, pa, sd, ta, te
 
-PACKS = {pack.__name__.rsplit(".", 1)[-1]: pack for pack in (kn, ta, te, mr, bn, gu, pa, ml)}
+PACKS = {pack.__name__.rsplit(".", 1)[-1]: pack for pack in (kn, ta, te, mr, bn, gu, pa, ml, sd, mwr)}
 LANGUAGES = [
-    {"code": f"{code}-IN", "label": label, "name": name, "tts": f"{code}-IN"}
-    for code, label, name in (
-        ("hi", "हिन्दी", "Hindi"), ("en", "English", "English"),
-        ("kn", "ಕನ್ನಡ", "Kannada"), ("ta", "தமிழ்", "Tamil"),
-        ("te", "తెలుగు", "Telugu"), ("mr", "मराठी", "Marathi"),
-        ("bn", "বাংলা", "Bengali"), ("gu", "ગુજરાતી", "Gujarati"),
-        ("pa", "ਪੰਜਾਬੀ", "Punjabi"), ("ml", "മലയാളം", "Malayalam"),
+    {"code": f"{code}-IN", "label": label, "name": name, "tts": tts}
+    for code, label, name, tts in (
+        ("hi", "हिन्दी", "Hindi", "hi-IN"), ("en", "English", "English", "en-IN"),
+        ("kn", "ಕನ್ನಡ", "Kannada", "kn-IN"), ("ta", "தமிழ்", "Tamil", "ta-IN"),
+        ("te", "తెలుగు", "Telugu", "te-IN"), ("mr", "मराठी", "Marathi", "mr-IN"),
+        ("bn", "বাংলা", "Bengali", "bn-IN"), ("gu", "ગુજરાતી", "Gujarati", "gu-IN"),
+        ("pa", "ਪੰਜਾਬੀ", "Punjabi", "pa-IN"), ("ml", "മലയാളം", "Malayalam", "ml-IN"),
+        ("sd", "सिंधी", "Sindhi", "hi-IN"), ("mwr", "मारवाड़ी", "Marwari", "hi-IN"),
     )
 ]
 

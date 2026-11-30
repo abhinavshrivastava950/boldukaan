@@ -535,3 +535,29 @@ khate vikhao	nav.khata					pa
 ഖാതേ തുറക്കൂ	nav.khata					ml
 khata kaanikkoo	nav.khata					ml
 khaate thurakkoo	nav.khata					ml
+
+# Sindhi and Marwari counter commands
+हिकु किलो चांवर ॾियो	add_items	1 kg Chawal				sd
+hik kilo chanwar diyo	add_items	1 kg Chawal				sd
+ॿ पैकेटु लूणु ॾियो	add_items	2 packet Namak				sd
+ba packet loonu diyo	add_items	2 packet Namak				sd
+अधु किलो चांवर ॾियो	add_items	0.5 kg Chawal				sd
+adh kilo chaanwar diyo	add_items	0.5 kg Chawal				sd
+हिकु लीटरु खीरु डियो	add_items	2 packet Doodh				sd
+hik litaru kheeru diyo	add_items	2 packet Doodh				sd
+Ramesh ने पंजाह रुपिया जमा कया	record_payment		Ramesh Kumar	50		sd
+Ramesh ne veeh rupiya jama kaya	record_payment		Ramesh Kumar	20		sd
+खातो खोलियो	nav.khata					sd
+khaato dekhaariyo	nav.khata					sd
+दोय किलो चावळ द्यो	add_items	2 kg Chawal				mwr
+doy kilo chaaval dyo	add_items	2 kg Chawal				mwr
+आधो किलो खांड द्यो	add_items	0.5 kg Cheeni				mwr
+aadho kilo khaand dyo	add_items	0.5 kg Cheeni				mwr
+इग्यारा पैकिट Maggi द्यो	add_items	11 packet Maggi				mwr
+igyara paikit Maggi dyo	add_items	11 packet Maggi				mwr
+Ramesh खातै में लिखो	checkout_udhaar		Ramesh Kumar			mwr
+Ramesh khatai mein likho	checkout_udhaar		Ramesh Kumar			mwr
+Ramesh ने पचास रुपिया जमा कर दियो	record_payment		Ramesh Kumar	50		mwr
+Ramesh ne pachas rupiya chuka diyo	record_payment		Ramesh Kumar	50		mwr
+खातो दिखावो	nav.khata					mwr
+paacho jaavo	nav.counter					mwr

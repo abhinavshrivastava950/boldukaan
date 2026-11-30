@@ -2,8 +2,14 @@ const fallback = [
   ['hi-IN', 'हिन्दी'], ['en-IN', 'English'], ['kn-IN', 'ಕನ್ನಡ'], ['ta-IN', 'தமிழ்'],
   ['te-IN', 'తెలుగు'], ['mr-IN', 'मराठी'], ['bn-IN', 'বাংলা'], ['gu-IN', 'ગુજરાતી'],
   ['pa-IN', 'ਪੰਜਾਬੀ'], ['ml-IN', 'മലയാളം'],
+  ['sd-IN', 'सिंधी'], ['mwr-IN', 'मारवाड़ी'],
 ];
 const labels = new Map(fallback);
+
+// The new packs accept Devanagari, and browser replies are written in Hindi.
+export function browserSpeechLocale(locale) {
+  return ['sd', 'mwr'].includes(locale.toLowerCase().split('-')[0]) ? 'hi-IN' : locale;
+}
 
 export function speechLanguages(languages) {
   if (!Array.isArray(languages)) return fallback;
