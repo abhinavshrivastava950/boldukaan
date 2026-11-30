@@ -55,7 +55,7 @@ export class VoiceInput {
       if (preview) this.handlers.onTranscript(preview);
     };
     rec.onerror = ({ error }) => {
-      if (session.cancelled || error === 'aborted') return;
+      if (session.cancelled) return;
       session.failed = true;
       this.handlers.onError(error);
     };
