@@ -940,7 +940,7 @@ class Shop:
         return Reply("Ye kaam abhi nahi hota.", "यह काम अभी नहीं होता।", "error", status="failed")
 
     def _apply_counter_batch(self, action: dict) -> Reply:
-        from .features.galla import close_evidence, close_message, day_start, reverse_cash, save_confirmed_close
+        from .features.galla import close_evidence, close_message, day_start, reverse_cash, save_close
 
         at = self.ctx.now()
         if action["day"] is not None and action["day"] != day_start(at).date().isoformat():
@@ -955,11 +955,19 @@ class Shop:
             if (evidence["receipts"] != action.get("reviewed_receipts")
                     or evidence["statement_only"] != action.get("reviewed_statement_only")):
                 return counter_batch.review(self, action)
+            try:
+                with self._batch_transaction():
+                    saved = save_close(self.ctx, action["rows"], action)
+                    self.push_undo({"feature": "galla", "label": "Aaj ka hisaab", "close_id": saved["close_id"]})
+            except (ValueError, MissingRecord):
+                return Reply("Hisaab badal gaya. Entries phir boliye.", "हिसाब बदल गया। एंट्रियाँ फिर बोलिए।",
+                             "warn", status="failed")
+            text, say = close_message(saved["evidence"])
+            return Reply(f"Hisaab save kiya. {text}", f"हिसाब लिख दिया। {say}", card=saved)
         rows = sorted(action["rows"], key=lambda row: row["kind"] == "count")
         entries = []
         count = None
         replaced_opening = None
-        saved = None
         self._batch_undo = entries
         try:
             with self._batch_transaction():
@@ -975,8 +983,6 @@ class Shop:
                         raise _AbortBatch(reply)
                     if row["kind"] == "count":
                         count = reply
-                if action.get("close"):
-                    saved = save_confirmed_close(self.ctx, action)
         except _AbortBatch as aborted:
             return aborted.reply
         except (ValueError, MissingRecord):
@@ -988,9 +994,6 @@ class Shop:
                         "has_udhaar": True, "replaced_opening": replaced_opening})
         row_count = len(rows) - int("opening" in kinds and opening is not None and replaced_opening is None)
         text, say = f"{row_count} entries likh di.", f"{row_count} एंट्रियाँ लिख दीं।"
-        if saved:
-            estimate, spoken = close_message(saved["evidence"])
-            return Reply(f"{text} {estimate}", f"{say} {spoken}", card=saved)
         if count:
             return Reply(f"{text} {count.text}", f"{say} {count.say}", card=count.card)
         return Reply(text, say)

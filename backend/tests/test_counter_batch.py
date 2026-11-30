@@ -12,6 +12,8 @@ from app.services import credit, shops
 NOW = datetime(2026, 11, 30, 18, tzinfo=IST)
 DAY_CLOSE = ("Subah ₹500 the, doodh wale ko ₹260 diye, "
              "Ramesh ne ₹150 purana udhaar cash diya, aur ab galle mein ₹4,200 hain")
+FOUNDER_CLOSE = ("Subah 500 the, doodh wale ko 260 diye, "
+                 "Ramesh ne 150 purana udhaar cash diya, aur ab galle mein 4200 hain")
 
 
 @pytest.fixture
@@ -32,7 +34,7 @@ def drawer(shop):
 
 def test_multi_entry_close_reviews_commits_and_undoes_the_whole_day(counter):
     shop, customer_id = counter
-    proposal = shop.handle(DAY_CLOSE, source="flow")
+    proposal = shop.handle(FOUNDER_CLOSE, source="flow")
     card = proposal["card"]
     assert proposal["status"] == "asked" and card["type"] == "galla.close_review" and card["ready"]
     assert card["pending_id"] == proposal["actions"][0]["pending_id"]
@@ -56,7 +58,9 @@ def test_multi_entry_close_reviews_commits_and_undoes_the_whole_day(counter):
     assert [event["type"] for event in saved["events"]] == ["payment_recorded", "drawer_counted"]
     assert shop.handle("haan", request_id="batch-review") == saved
     assert shop.balance(customer_id) == 35000
-    assert len(shop.db.get_kv("undo", [], shop_id=shop.shop_id)) == 1
+    assert shop.db.get_kv("undo", [], shop_id=shop.shop_id) == [
+        {"feature": "galla", "label": "Aaj ka hisaab", "close_id": saved["card"]["close_id"]},
+    ]
     assert shop.handle("galat ho gaya")["status"] == "done"
     assert shop.balance(customer_id) == 50000
     assert drawer(shop)["latest_count"] is None
@@ -83,8 +87,8 @@ def test_batch_failure_rolls_back_earlier_entries_and_events(counter, monkeypatc
     assert proposal["card"]["ready"]
     register_cash = galla.register_cash
 
-    def reject_count(db, shop_id, at, kind, amount_paise, note=""):
-        return None if kind == "count" else register_cash(db, shop_id, at, kind, amount_paise, note)
+    def reject_count(db, shop_id, at, kind, amount_paise, note="", **options):
+        return None if kind == "count" else register_cash(db, shop_id, at, kind, amount_paise, note, **options)
 
     monkeypatch.setattr(galla, "register_cash", reject_count)
     rejected = shop.handle("haan")
@@ -187,7 +191,7 @@ def test_demo_opening_can_be_reused_or_corrected_in_one_confirmation(monkeypatch
     original, = drawer(shop)["lines"]["opening"]["entries"]
     customer_id = next(customer["id"] for customer in shop.customers() if customer["name"] == "Ramesh Kumar")
     balance = shop.balance(customer_id)
-    result = shop.handle(DAY_CLOSE.replace("₹500", f"₹{spoken}"))
+    result = shop.handle(FOUNDER_CLOSE.replace("500", str(spoken)))
     card = result["card"]
     assert card["ready"]
     assert card["row_meta"]["1"]["status"] == ("already_recorded" if spoken == 500 else "correction")
@@ -196,10 +200,12 @@ def test_demo_opening_can_be_reused_or_corrected_in_one_confirmation(monkeypatch
     after, = drawer(shop)["lines"]["opening"]["entries"]
     assert after["amount_paise"] == spoken * 100
     assert (after["id"] == original["id"]) == (spoken == 500)
+    assert after["supersedes_id"] == (None if spoken == 500 else original["id"])
     assert shop.balance(customer_id) == balance - 15000
     assert shop.handle("galat ho gaya")["status"] == "done"
     restored, = drawer(shop)["lines"]["opening"]["entries"]
     assert restored["amount_paise"] == 50000
+    assert restored["id"] == original["id"]
     assert shop.balance(customer_id) == balance
     db.conn.close()
 

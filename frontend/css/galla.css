@@ -92,30 +92,19 @@
   white-space: nowrap;
 }
 
-.galla-close-totals .tile {
-  display: grid;
-  gap: 4px;
-}
-
-.galla-close-rows,
-.galla-close-edit {
+.galla-close-rows {
   display: grid;
   gap: 8px;
+  padding-inline-start: 1.425rem;
 }
 
-.galla-close-edit {
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
-}
-
-.galla-close-edit label {
-  display: grid;
-}
-
-.galla-close-edit input {
+.galla-close-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   min-width: 0;
-  width: 100%;
-  min-height: 44px;
+}
 
 /* ---------- Wave 5: Close Today (Multi-Row Review, Estimate, Unclassified, Record) ---------- */
 
