@@ -126,26 +126,34 @@ function bulkUpload(ctx) {
     'UPI messages dekhein'));
 }
 
-function statementUpload(ctx) {
-  const file = h('input', { type: 'file', name: 'statement', accept: '.csv,text/csv', required: true,
+export function statementUpload(ctx, { csv: sharedCsv = '', onAccepted } = {}) {
+  const file = h('input', { type: 'file', name: 'statement', accept: '.csv,text/csv',
     'data-say': 'स्टेटमेंट फ़ाइल चुनें|UPI statement chuniye|choose statement file|choose UPI statement' });
+  const paste = h('textarea', { name: 'statement-text', rows: 3, maxlength: 250000,
+    'data-say': 'स्टेटमेंट पेस्ट करें|statement paste karein|paste statement' }, sharedCsv);
   const submit = h('button', { type: 'submit', class: 'action action--primary',
     'data-say': 'स्टेटमेंट मिलाएँ|statement milao|reconcile statement' }, 'Statement milao');
   return h('form', { class: 'upi-stack', onsubmit: async (event) => {
     event.preventDefault();
     const statement = file.files[0];
-    if (!statement) return;
-    if (statement.size > 250_000) {
+    if (!statement && !paste.value.trim()) {
+      ctx.toast('CSV file chuniye ya statement paste karein.', 'warn');
+      return;
+    }
+    if (statement?.size > 250_000) {
       ctx.toast('CSV 250 KB se chhoti honi chahiye.', 'warn');
       return;
     }
     submit.disabled = true;
     try {
-      const csv = await statement.text();
+      const csv = statement ? await statement.text() : paste.value;
       await ctx.api('/api/upi/statement', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ csv }),
       });
+      paste.value = '';
+      file.value = '';
       await ctx.send('UPI milao', { source: 'button' });
+      onAccepted?.();
     } catch (error) {
       ctx.toast(error.message, 'error');
     } finally {
@@ -153,11 +161,30 @@ function statementUpload(ctx) {
     }
   } },
   h('label', {}, 'UPI statement CSV', file),
+  h('label', {}, 'Ya CSV paste karein', paste),
   h('div', { class: 'upi-actions' }, submit, command(ctx, 'Sabhi statement dekhein', 'UPI milao',
     { aliases: 'सभी स्टेटमेंट देखें|sabhi statement dekhein|review all statements' })));
 }
 
+function statementPicker(ctx) {
+  return h('details', { class: 'upi-group' },
+    h('summary', { 'data-say': 'स्टेटमेंट डालिए|Statement daaliye|Import statement' }, 'Statement daaliye'), statementUpload(ctx));
+}
+
+function receiptStatus(entry) {
+  const labels = [];
+  if (entry.statement_match) labels.push('Statement se mila');
+  if (entry.classification_id) labels.push('Aapne chuna');
+  if (entry.unclassified_paise > 0 || (entry.unclassified_paise == null && !entry.matched && !entry.classification_id)) {
+    labels.push('Faisla baaki');
+  }
+  if (!labels.length) labels.push('Jama');
+  return h('span', { class: 'upi-actions' }, labels.map((label) => h('small', { class: 'pill' }, label)));
+}
+
 function receiptLabel(entry) {
+  if (entry.source === 'bill_payment') return `Bill ${entry.bill_id}`;
+  if (entry.source === 'ledger') return `Khata jama ${entry.ledger_id}`;
   return typeof entry.id === 'string' ? `Statement ${entry.id.split(':').slice(1).join(' ')}` : `UPI ${entry.id}`;
 }
 
@@ -207,27 +234,26 @@ function receiptActions(row, ctx) {
 
 export function renderCloseUpi(entries, ctx) {
   const receipts = entries ?? [];
-  const rows = receipts.filter((entry) => ['upi_inbox', 'upi_statement'].includes(entry.source)
-    && (entry.matched === 'unassigned' || entry.classification_id));
   const received = receipts.reduce((total, row) => total + row.amount_paise, 0);
-  const unresolved = rows.reduce((total, row) => total + (row.unclassified_paise || 0), 0);
+  const unresolved = receipts.reduce((total, row) => total + (row.unclassified_paise || 0), 0);
   return h('section', { class: 'card upi-stack close-classify', 'aria-label': 'UPI ka hisaab' },
     h('header', { class: 'card-head' }, h('h2', { class: 'card-title' }, 'UPI ka hisaab'),
       entries ? h('span', { class: 'upi-actions' }, 'UPI se aaye', h('strong', { class: 'num upi-total' }, rupees(received))) : null),
     unresolved ? h('p', {}, `${rupees(unresolved)} ka hisaab baaki`) : null,
+    statementPicker(ctx),
     h('details', { class: 'upi-group' },
-      h('summary', { 'data-say': 'यूपीआई मैसेज डालें|UPI messages dalein|import UPI messages' }, 'UPI SMS ya statement daliye'),
-      bulkUpload(ctx), statementUpload(ctx)),
-    rows.length ? h('ul', { class: 'upi-entries' }, rows.map((row) => h('li', {
-      class: 'upi-classify-row', 'data-receipt-id': row.receipt_id,
-    },
-      h('span', {}, h('strong', {}, row.reference || receiptLabel(row)),
-        row.reference ? h('small', {}, receiptLabel(row)) : null,
-        row.classification_id ? h('small', {}, (row.owner_paise ?? row.amount_paise - row.sale_paise - row.old_udhaar_paise) ? 'Apna paisa · bikri nahi'
-          : `${rupees(row.sale_paise)} bikri · ${rupees(row.old_udhaar_paise)} purana udhaar`) : null),
-      h('strong', { class: 'num' }, rupees(row.amount_paise)),
-      receiptActions(row, ctx),
-    ))) : h('p', { class: 'empty' }, 'Naye UPI payment ko yahan bikri ya purane udhaar mein rakhein.'),
+      h('summary', { 'data-say': 'यूपीआई मैसेज डालें|UPI messages dalein|import UPI messages' }, 'UPI SMS daaliye'), bulkUpload(ctx)),
+    receipts.length ? h('ul', { class: 'upi-entries' }, receipts.map((row) => {
+      const editable = ['upi_inbox', 'upi_statement'].includes(row.source) && (row.matched === 'unassigned' || row.classification_id);
+      return h('li', { class: 'upi-classify-row', 'data-receipt-id': row.receipt_id },
+        h('span', {}, h('strong', {}, row.reference || receiptLabel(row)),
+          row.reference ? h('small', {}, receiptLabel(row)) : null,
+          receiptStatus(row),
+          row.classification_id ? h('small', {}, (row.owner_paise ?? row.amount_paise - row.sale_paise - row.old_udhaar_paise) ? 'Apna paisa · bikri nahi'
+            : `${rupees(row.sale_paise)} bikri · ${rupees(row.old_udhaar_paise)} purana udhaar`) : null),
+        h('strong', { class: 'num' }, rupees(row.amount_paise)),
+        editable ? receiptActions(row, ctx) : null);
+    })) : h('p', { class: 'empty' }, 'Naye UPI payment ko yahan bikri ya purane udhaar mein rakhein.'),
   );
 }
 
@@ -259,8 +285,8 @@ function inboxView(state, ctx) {
   const rows = inbox.map((entry) => h('li', {},
     h('span', {}, h('strong', { class: 'num' }, rupees(entry.amount_paise)),
       h('span', {}, entry.payer || entry.vpa || 'Naam nahi hai'),
-      entry.reference ? h('small', {}, entry.reference) : null),
-    entry.matched ? h('span', { class: 'pill' }, 'Jama') : command(ctx, 'Milao', `UPI inbox ${entry.id}`,
+      entry.reference ? h('small', {}, entry.reference) : null, receiptStatus(entry)),
+    entry.matched || entry.classification_id ? null : command(ctx, 'Milao', `UPI inbox ${entry.id}`,
       { aliases: `यूपीआई ${entry.id} मिलाएँ|UPI ${entry.id} milao|match receipt ${entry.id}|milao` }),
   ));
 
@@ -270,7 +296,7 @@ function inboxView(state, ctx) {
     upi?.today ? h('div', { class: 'upi-actions' }, h('strong', { class: 'num upi-total' }, rupees(upi.today.received_paise)),
       command(ctx, 'Aaj ka UPI hisaab', 'aaj UPI se kitna aaya',
         { aliases: 'आज का यूपीआई हिसाब|aaj ka UPI hisaab|today’s UPI total' })) : null,
-    settings, bulkUpload(ctx), statementUpload(ctx),
+    statementPicker(ctx), settings, bulkUpload(ctx),
     rows.length ? h('ul', { class: 'upi-entries' }, rows)
       : h('p', { class: 'empty' }, 'Payment ka SMS yahan paste ya share karein. Bill banana zaroori nahi.'),
   );
