@@ -1,0 +1,1224 @@
+/* BolDukaan design layer, loaded last.
+   Calm, modern, voice-first: one focal point per screen, the black voice capsule.
+   Overrides tokens and the most visible components; feature styles keep working underneath. */
+
+:root:not([data-theme="dark"]) {
+  --paper: #F5F4EF;
+  --paper-2: #ECEAE3;
+  --card: #FFFFFF;
+  --ink: #141414;
+  --ink-2: #2B2B29;
+  --ink-3: #4D4D48;
+  --line: rgba(20, 20, 20, 0.07);
+  --line-2: rgba(20, 20, 20, 0.14);
+  --brand: #0B4F44;
+  --brand-deep: #073A32;
+  --brand-soft: #E5F1ED;
+  --tonal: #EEECE5;
+  --tonal-hover: #E5E2D9;
+  --shadow: 0 1px 2px rgba(20, 20, 20, 0.04), 0 8px 24px -14px rgba(20, 20, 20, 0.14);
+  --shadow-lift: 0 2px 6px rgba(20, 20, 20, 0.06), 0 22px 48px -18px rgba(20, 20, 20, 0.28);
+}
+
+:root {
+  --capsule: #111111;
+  --capsule-2: #222222;
+  --capsule-ink: #FFFFFF;
+  --capsule-muted: rgba(255, 255, 255, 0.66);
+  --capsule-line: rgba(255, 255, 255, 0.12);
+  --radius: 14px;
+  --radius-lg: 24px;
+}
+
+body {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+/* ---------- Header: one calm row ---------- */
+
+.topbar {
+  background: color-mix(in srgb, var(--paper) 90%, transparent);
+  -webkit-backdrop-filter: saturate(1.2) blur(12px);
+  backdrop-filter: saturate(1.2) blur(12px);
+  border-bottom: 1px solid var(--line);
+  box-shadow: none;
+}
+
+.topbar .topbar-inner {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+}
+
+.topbar .brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.topbar .brand-mark {
+  width: 36px;
+  height: 36px;
+  flex: none;
+}
+
+.topbar .brand-mark rect {
+  fill: var(--capsule);
+}
+
+.topbar .brand-text {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.topbar .wordmark {
+  font-size: 1.25rem;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.topbar .wordmark-bol {
+  color: var(--brand);
+}
+
+.topbar .shop-mode-badge {
+  display: none;
+}
+
+.topbar .shop-picker {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 40px;
+  padding: 0 36px 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background-color: var(--tonal);
+  color: var(--ink);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  box-shadow: none;
+}
+
+.topbar .tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.topbar .demo-shop-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.topbar .demo-shop-tools[hidden] {
+  display: none;
+}
+
+.topbar .create-shop-compact,
+.topbar .demo-refresh {
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1.5px solid var(--line-2);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--brand-deep);
+  font-size: 0.9375rem;
+  font-weight: 650;
+  box-shadow: none;
+}
+
+.topbar .demo-freshness span {
+  font-size: 0.875rem;
+  color: var(--ink-3);
+}
+
+.topbar .icon-btn {
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--tonal);
+  color: var(--ink);
+  box-shadow: none;
+}
+
+.topbar .icon-btn:hover {
+  background: var(--tonal-hover);
+}
+
+@media (max-width: 759px) {
+  .topbar .wordmark {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .topbar .create-shop-compact {
+    font-size: 0;
+    padding: 0 14px;
+  }
+
+  .topbar .create-shop-compact::before {
+    content: "+ Dukaan";
+    font-size: 0.9375rem;
+  }
+
+  .topbar .demo-freshness span {
+    display: none;
+  }
+}
+
+/* ---------- Surfaces ---------- */
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+}
+
+.card-title {
+  letter-spacing: -0.01em;
+}
+
+.card-title-en,
+.card-sub {
+  color: var(--ink-3);
+}
+
+.btn {
+  border-radius: 999px;
+}
+
+.btn--primary,
+.btn.btn-no-bill-close {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #FFFFFF;
+}
+
+.btn--primary:hover,
+.btn.btn-no-bill-close:hover {
+  background: var(--brand-deep);
+  border-color: var(--brand-deep);
+}
+
+/* ---------- Counter hero ---------- */
+
+.simple-home .console.card {
+  display: grid;
+  justify-items: center;
+  gap: 18px;
+  padding: clamp(20px, 3.4vw, 36px);
+  text-align: center;
+}
+
+.voice-hero-slot {
+  display: grid;
+  justify-items: center;
+  width: 100%;
+}
+
+.voice-hero-slot:empty {
+  display: none;
+}
+
+.voice-hero-lead {
+  margin: 0 0 4px;
+  font-size: clamp(1.5rem, 3.2vw, 2rem);
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.voice-hero-lead small {
+  display: block;
+  margin-top: 4px;
+  font-size: 1rem;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--ink-3);
+}
+
+.simple-home .dock {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.simple-home .composer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 52px;
+  padding: 4px 4px 4px 18px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--tonal);
+  box-shadow: none;
+}
+
+.simple-home .composer:focus-within {
+  border-color: var(--line-2);
+  background: var(--card);
+}
+
+.simple-home .composer input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: 1.0625rem;
+  color: var(--ink);
+}
+
+.simple-home .composer input:focus {
+  outline: none;
+}
+
+.simple-home .send-btn {
+  min-height: 44px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 650;
+  box-shadow: 0 1px 2px rgba(20, 20, 20, 0.08);
+}
+
+.simple-home .chips-wrap {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+}
+
+.simple-home .chips-label {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  color: var(--ink-3);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.chip {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--ink-2);
+  font-weight: 600;
+  box-shadow: none;
+}
+
+.chip:hover {
+  background: var(--tonal);
+}
+
+/* The 60-second demo invitation: a quiet row, not a box */
+.judge-tour .tour-card,
+.judge-tour > section {
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  text-align: center;
+}
+
+.judge-tour .tour-card h2,
+.judge-tour .tour-card h3 {
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+/* ---------- Today and khata ---------- */
+
+.home-hisaab .home-hisaab-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0;
+  margin: 4px 0 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.home-hisaab .home-hisaab-metric {
+  display: grid;
+  gap: 2px;
+  padding: 4px 12px 4px 0;
+  border: 0;
+  background: none;
+}
+
+.home-hisaab .home-hisaab-metric + .home-hisaab-metric {
+  padding-left: 14px;
+  border-left: 1px solid var(--line);
+}
+
+.home-hisaab .home-hisaab-metric dt {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--ink-3);
+}
+
+.home-hisaab .home-hisaab-metric dt small {
+  font-weight: 500;
+}
+
+.home-hisaab .home-hisaab-metric dd {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(1.75rem, 2.6vw, 2.25rem);
+  line-height: 1.1;
+  color: var(--ink);
+}
+
+.home-hisaab #today-sales-unclassified {
+  font-size: 0.875rem;
+  color: var(--marigold-ink);
+}
+
+.home-hisaab-empty {
+  margin: 4px 0 18px;
+  font-size: 1.0625rem;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+
+#today.is-empty .home-hisaab-metrics {
+  display: none;
+}
+
+@media (max-width: 759px) {
+  .home-hisaab .home-hisaab-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 14px;
+  }
+
+  .home-hisaab .home-hisaab-metric:nth-child(3) {
+    padding-left: 0;
+    border-left: 0;
+  }
+}
+
+.home-hisaab .btn-no-bill-close {
+  width: 100%;
+  min-height: 52px;
+  font-size: 1.0625rem;
+  font-weight: 700;
+}
+
+.khata-list {
+  margin: 0;
+  padding: 0;
+}
+
+.khata-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 2px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.khata-row:last-child {
+  border-bottom: 0;
+}
+
+.khata-row .avatar {
+  display: none;
+}
+
+.khata-row .khata-name {
+  font-size: 1.0625rem;
+  font-weight: 650;
+}
+
+.khata-row .khata-name-hi {
+  color: var(--ink-3);
+}
+
+.khata-row .khata-amount {
+  margin-left: auto;
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  color: var(--marigold-ink);
+}
+
+.khata-row .days {
+  padding: 2px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--tonal);
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  font-weight: 650;
+}
+
+.khata-row .days[data-age="old"] {
+  background: var(--marigold-soft);
+  color: var(--marigold-ink);
+}
+
+.khata-row .days[data-age="stale"] {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.khata-total-value {
+  font-family: var(--font-display);
+  color: var(--marigold-ink);
+}
+
+/* ---------- Navigation ---------- */
+
+.view-nav {
+  border: 0;
+  box-shadow: none;
+}
+
+.view-tab {
+  border: 0;
+  border-radius: 999px;
+  color: var(--ink-2);
+}
+
+.view-tab[aria-current="page"] {
+  background: var(--brand-soft);
+  color: var(--brand-deep);
+  box-shadow: none;
+}
+
+@media (max-width: 759px) {
+  .view-nav {
+    background: color-mix(in srgb, var(--card) 94%, transparent);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+    border-top: 1px solid var(--line);
+  }
+
+  .view-tab[aria-current="page"] {
+    background: none;
+    color: var(--brand-deep);
+  }
+
+  .view-tab[aria-current="page"] .icon {
+    background: var(--brand-soft);
+    border-radius: 999px;
+  }
+}
+
+/* ---------- The voice capsule ---------- */
+
+#voice-bar.voice-bar {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "mic text wake";
+  align-items: center;
+  gap: 4px 10px;
+  width: min(440px, calc(100vw - 24px));
+  min-height: 60px;
+  max-width: none;
+  padding: 6px 8px 6px 6px;
+  border: 1px solid var(--capsule-line);
+  border-radius: 999px;
+  background: var(--capsule);
+  color: var(--capsule-ink);
+  box-shadow: 0 12px 32px -14px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.16);
+  justify-items: stretch;
+  overflow: visible;
+}
+
+#voice-bar.voice-bar > * {
+  display: revert;
+}
+
+#voice-bar .voice-status,
+#voice-bar .voice-transcript,
+#voice-bar .wake-indicator {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* The mic: a white circle, the one obvious thing to press */
+#voice-bar .mic.voice-bar-pill {
+  grid-area: mic;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  min-width: 48px;
+  height: 48px;
+  min-height: 48px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #FFFFFF;
+  color: var(--capsule);
+  box-shadow: none;
+  transition: transform 0.18s var(--ease), background 0.18s var(--ease);
+}
+
+#voice-bar .mic.voice-bar-pill::before,
+#voice-bar .mic.voice-bar-pill::after {
+  content: none;
+  display: none;
+}
+
+#voice-bar .mic.voice-bar-pill:hover {
+  transform: scale(1.04);
+}
+
+#voice-bar .mic-glyph {
+  width: 22px;
+  height: 22px;
+  color: var(--capsule);
+}
+
+#voice-bar .mic-glyph--stop {
+  color: var(--voice);
+}
+
+#voice-bar .mic-halo,
+#voice-bar .mic-ring {
+  display: none;
+}
+
+/* Live transcript, reply and the idle invitation */
+#voice-bar .voice-bar-text {
+  grid-area: text;
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--capsule-ink);
+  text-align: left;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+#voice-bar .voice-bar-text:empty::before {
+  content: "Boliye, ya Hey BolDukaan";
+  font-weight: 500;
+  color: var(--capsule-muted);
+}
+
+/* Level: a quiet line of bars that comes alive while listening */
+#voice-bar .voice-bar-level,
+#voice-bar .voice-bar-wave {
+  grid-area: text;
+  align-self: center;
+  display: block;
+  width: 100%;
+  height: 26px;
+  border: 0;
+  border-radius: 0;
+  background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.9) 0 3px, transparent 3px 8px);
+  -webkit-mask: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
+  mask: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
+  transform: scaleY(calc(0.12 + var(--voice-level, 0) * 0.88));
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s var(--ease), transform 80ms linear;
+}
+
+#voice-bar .voice-bar-level::before,
+#voice-bar .voice-bar-level::after {
+  content: none;
+}
+
+#voice-bar .voice-bar-wave > * {
+  display: none;
+}
+
+/* Hey BolDukaan switch */
+#voice-bar .voice-bar-wake {
+  grid-area: wake;
+  display: flex;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+#voice-bar .wake-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 14px 0 12px;
+  border: 1px solid var(--capsule-line);
+  border-radius: 999px;
+  background: var(--capsule-2);
+  color: var(--capsule-muted);
+  font-size: 0.875rem;
+  font-weight: 650;
+  white-space: nowrap;
+  box-shadow: none;
+}
+
+#voice-bar .wake-toggle::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.35);
+}
+
+#voice-bar .wake-toggle[aria-pressed="true"] {
+  color: var(--capsule-ink);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+#voice-bar .wake-toggle[aria-pressed="true"]::before {
+  background: #34D399;
+  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.22);
+}
+
+#voice-bar #voice-bar-undo {
+  grid-area: wake;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: #FFFFFF;
+  color: var(--capsule);
+  font-weight: 700;
+}
+
+#voice-bar #voice-bar-undo:not([hidden]) ~ .voice-bar-wake {
+  display: none;
+}
+
+/* Active states */
+#voice-bar.voice-bar:is([data-state="wake"], [data-state="listening"], [data-state="heard"]) {
+  border-color: rgba(167, 139, 250, 0.7);
+  box-shadow: 0 0 0 4px rgba(139, 92, 246, 0.22), 0 14px 34px -14px rgba(0, 0, 0, 0.55);
+}
+
+#voice-bar.voice-bar:is([data-state="wake"], [data-state="listening"], [data-state="heard"]) .mic.voice-bar-pill {
+  background: #EDE7FF;
+  box-shadow: 0 0 0 0 rgba(167, 139, 250, 0.55);
+  animation: capsule-pulse 1.6s var(--ease-out) infinite;
+}
+
+#voice-bar.voice-bar[data-state="listening"] .voice-bar-level,
+#voice-bar.voice-bar[data-state="listening"] .voice-bar-wave {
+  opacity: 0.9;
+}
+
+#voice-bar.voice-bar[data-state="listening"] .voice-bar-text:empty {
+  visibility: hidden;
+}
+
+#voice-bar.voice-bar[data-state="thinking"] .voice-bar-text:empty::before {
+  content: "Samajh raha hoon…";
+}
+
+#voice-bar.voice-bar[data-state="speaking"] {
+  border-color: rgba(52, 211, 153, 0.5);
+}
+
+#voice-bar.voice-bar[data-state="error"] {
+  border-color: rgba(248, 113, 113, 0.7);
+}
+
+#voice-bar.voice-bar:is([data-state="reply"], [data-state="speaking"], [data-state="error"]) .voice-bar-text {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+@keyframes capsule-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(167, 139, 250, 0.55); }
+  70% { box-shadow: 0 0 0 12px rgba(167, 139, 250, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(167, 139, 250, 0); }
+}
+
+/* Docked placement: bottom centre on every screen except Counter */
+#voice-bar.voice-bar:not([data-placement="hero"]) {
+  position: fixed;
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  bottom: calc(var(--view-nav-h, 62px) + 10px);
+  z-index: 42;
+}
+
+@media (min-width: 760px) {
+  #voice-bar.voice-bar:not([data-placement="hero"]) {
+    bottom: 20px;
+  }
+}
+
+/* Hero placement: the centre of the Counter screen */
+#voice-bar.voice-bar[data-placement="hero"] {
+  position: relative;
+  left: auto;
+  bottom: auto;
+  transform: none;
+  z-index: 1;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-areas:
+    "wake mic hint"
+    "text text text";
+  width: min(560px, 100%);
+  min-height: 96px;
+  padding: 12px 14px;
+  border-radius: 48px;
+  row-gap: 0;
+}
+
+#voice-bar[data-placement="hero"] .mic.voice-bar-pill {
+  width: 72px;
+  min-width: 72px;
+  height: 72px;
+  min-height: 72px;
+}
+
+#voice-bar[data-placement="hero"] .mic-glyph {
+  width: 30px;
+  height: 30px;
+}
+
+#voice-bar[data-placement="hero"] .voice-bar-wake {
+  justify-self: start;
+}
+
+#voice-bar[data-placement="hero"] .voice-bar-level,
+#voice-bar[data-placement="hero"] .voice-bar-wave {
+  grid-area: 1 / 1 / 2 / 4;
+  height: 40px;
+  z-index: -0;
+}
+
+#voice-bar[data-placement="hero"]::after {
+  content: "Ctrl + Space";
+  grid-area: hint;
+  justify-self: end;
+  padding: 6px 12px;
+  border: 1px solid var(--capsule-line);
+  border-radius: 999px;
+  color: var(--capsule-muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+#voice-bar[data-placement="hero"] .voice-bar-text {
+  font-size: 1.125rem;
+  text-align: center;
+  white-space: normal;
+}
+
+#voice-bar[data-placement="hero"] .voice-bar-text:empty {
+  display: none;
+}
+
+#voice-bar[data-placement="hero"]:not([data-state="idle"]) {
+  border-radius: 32px;
+  row-gap: 12px;
+  padding-bottom: 18px;
+}
+
+#voice-bar[data-placement="hero"]:not([data-state="idle"]) .voice-bar-text:not(:empty) {
+  display: block;
+  padding: 0 8px;
+}
+
+@media (hover: none), (max-width: 759px) {
+  #voice-bar[data-placement="hero"]::after {
+    content: none;
+  }
+
+  #voice-bar.voice-bar[data-placement="hero"] {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    min-height: 88px;
+  }
+
+  #voice-bar[data-placement="hero"] .mic.voice-bar-pill {
+    width: 64px;
+    min-width: 64px;
+    height: 64px;
+    min-height: 64px;
+  }
+}
+
+@media (max-width: 380px) {
+  #voice-bar .wake-toggle {
+    font-size: 0;
+    padding: 0 12px;
+    gap: 0;
+  }
+
+  #voice-bar .wake-toggle::after {
+    content: "Hey";
+    font-size: 0.8125rem;
+    margin-left: 6px;
+  }
+}
+
+/* Keep page content clear of the docked capsule */
+body[data-voice-placement="docked"] #view-root,
+body:has(#voice-bar:not([data-placement="hero"])) #view-root {
+  padding-bottom: calc(var(--view-nav-h, 62px) + 96px);
+}
+
+/* Tour caption: one quiet line above the docked capsule */
+#tour-bar-slot.tour-bar-slot:not(:empty) {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(var(--view-nav-h, 62px) + 84px);
+  z-index: 41;
+  width: min(560px, calc(100vw - 24px));
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--card);
+  box-shadow: var(--shadow-lift);
+}
+
+@media (min-width: 760px) {
+  #tour-bar-slot.tour-bar-slot:not(:empty) {
+    bottom: 96px;
+  }
+}
+
+#tour-bar-slot .tour-card {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+
+/* ---------- Reply sheet: one calm card, one Haan / Nahi pair ---------- */
+
+#reply-sheet.reply-sheet {
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  background: var(--card);
+  box-shadow: var(--shadow-lift);
+}
+
+#reply-sheet .reply-sheet-header {
+  border-bottom: 1px solid var(--line);
+}
+
+#reply-sheet .reply-text {
+  font-size: 1.125rem;
+  line-height: 1.45;
+  color: var(--ink);
+}
+
+#reply-sheet .reply-heard {
+  color: var(--ink-3);
+}
+
+#reply-sheet .reply-actions {
+  gap: 10px;
+  border-top: 1px solid var(--line);
+}
+
+#reply-sheet .reply-actions .btn {
+  min-height: 52px;
+  font-size: 1.0625rem;
+  font-weight: 700;
+  border-radius: 999px;
+}
+
+#reply-sheet .reply-actions .btn:not(.btn--primary) {
+  background: var(--tonal);
+  border-color: transparent;
+  color: var(--ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #voice-bar .mic.voice-bar-pill,
+  #voice-bar .voice-bar-level,
+  #voice-bar .voice-bar-wave {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* ---------- Fixes after the first visual pass ---------- */
+
+/* Header: one row everywhere */
+.topbar .tools {
+  flex-wrap: nowrap !important;
+}
+
+.topbar .brand-text {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center;
+}
+
+@media (max-width: 759px) {
+  #create-shop-btn.create-shop-compact {
+    display: inline-grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0 !important;
+    font-size: 0 !important;
+  }
+
+  #create-shop-btn.create-shop-compact::before {
+    content: "+";
+    font-size: 1.5rem;
+    font-weight: 600;
+    line-height: 1;
+  }
+
+  .topbar .shop-picker {
+    max-width: 58vw;
+  }
+}
+
+/* The typed input and examples stay inside the hero card */
+#dock.dock {
+  position: static !important;
+  inset: auto !important;
+  z-index: auto;
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) !important;
+  grid-template-areas: none !important;
+  justify-items: center;
+  gap: 14px;
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 0 !important;
+  overflow: visible;
+  border: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+}
+
+#dock.dock > * {
+  grid-area: auto !important;
+}
+
+@media (max-width: 759px) {
+  #dock .chips {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    width: 100%;
+    overflow-x: auto;
+    padding: 2px;
+    scrollbar-width: none;
+  }
+
+  #dock .chips::-webkit-scrollbar {
+    display: none;
+  }
+
+  #dock .chip {
+    flex: none;
+  }
+
+  #dock .chips-wrap {
+    width: 100%;
+  }
+}
+
+/* The capsule's parts stay visible in every state (older idle rules hid them) */
+#voice-bar.voice-bar .voice-bar-wake {
+  display: flex !important;
+}
+
+#voice-bar.voice-bar .voice-bar-level {
+  display: block !important;
+}
+
+#voice-bar.voice-bar:not([data-placement="hero"]) .voice-bar-text {
+  display: block !important;
+}
+
+#voice-bar.voice-bar:not([data-placement="hero"]) .voice-bar-text:empty::before {
+  content: "Boliye";
+}
+
+#voice-bar.voice-bar[data-placement="hero"] .voice-bar-text:empty {
+  display: none !important;
+}
+
+#voice-bar.voice-bar[data-placement="hero"] .voice-bar-text:not(:empty) {
+  display: block !important;
+}
+
+#voice-bar.voice-bar[data-placement="hero"]:not([data-state="idle"]) .voice-bar-wake,
+#voice-bar.voice-bar[data-placement="hero"]:not([data-state="idle"])::after {
+  display: none !important;
+}
+
+#voice-bar #voice-bar-undo[hidden] {
+  display: none !important;
+}
+
+/* The hero lead belongs to Counter only */
+#console:not(:has(#voice-bar)) .voice-hero-lead {
+  display: none;
+}
+
+/* Voice settings: a quiet row, not big buttons */
+#voice-root .voice-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 14px auto 0;
+  font-size: 0.9375rem;
+  color: var(--ink-3);
+}
+
+#voice-root .voice-settings label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+}
+
+#voice-root .voice-settings select {
+  min-height: 40px;
+  padding: 0 32px 0 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background-color: var(--card);
+  font-size: 0.9375rem;
+}
+
+#voice-root .voice-settings .btn {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--line-2);
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+#voice-root .voice-settings .wake-indicator {
+  display: none;
+}
+
+/* The 60-second demo invitation: quiet */
+#judge-tour .tour-card,
+#judge-tour > section {
+  padding: 0;
+  font-size: 0.9375rem;
+  color: var(--ink-3);
+}
+
+#judge-tour p {
+  margin: 0 0 10px;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+#judge-tour .tour-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+#judge-tour .btn {
+  min-height: 40px;
+  padding: 0 16px;
+  font-size: 0.9375rem;
+}
+
+/* ---------- Final polish ---------- */
+
+#dock .chips {
+  justify-content: flex-start !important;
+}
+
+@media (min-width: 760px) {
+  #dock .chips {
+    justify-content: center !important;
+  }
+}
+
+#judge-tour .tour-card,
+#judge-tour .tour-card *:not(.btn) {
+  font-size: 0.9375rem !important;
+  line-height: 1.45;
+}
+
+#judge-tour .btn,
+#voice-root .voice-settings .btn {
+  min-height: 40px !important;
+  padding: 0 16px !important;
+  font-size: 0.9375rem !important;
+}
+
+#voice-root .voice-settings select,
+#voice-root .voice-settings label {
+  font-size: 0.9375rem !important;
+}
+
+/* Off the Counter screen, keep only the per-screen hint and input; the docked capsule is the mic */
+.secondary-view #judge-tour,
+.secondary-view #voice-root,
+#console:not(:has(#voice-bar)) #judge-tour {
+  display: none !important;
+}
