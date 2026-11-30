@@ -1,4 +1,5 @@
 from fastapi import Request
+import pytest
 
 from app.db import Database, IST, iso
 from app.engine import Shop
@@ -161,6 +162,34 @@ def test_classification_reuses_payment_duplicate_readback():
     assert shop.balance(customer["id"]) == balance
     shop.handle("nahi")
     assert shop.balance(customer["id"]) == balance
+
+
+@pytest.mark.parametrize(("phrase", "kind", "amount"), [
+    ("ACC8500 apna paisa hai", "owner_paise", 50000),
+    ("500 wala UPI apna paisa hai", "owner_paise", 50000),
+    ("Sita wala UPI bikri nahi", "owner_paise", 50000),
+    ("yeh 500 wala purana udhaar hai", "old_udhaar_paise", 50000),
+    ("ACC8500 aaj ki sale", "sale_paise", 50000),
+    ("ACC8500 ₹150 aaj ki bikri aur ₹350 purana udhaar", "old_udhaar_paise", 35000),
+])
+def test_classification_uses_spoken_amount_reference_or_payer(phrase, kind, amount):
+    shop = Shop(Database(":memory:"))
+    shop.handle("You received ₹500 from Sita. UPI Ref ACC8500")
+    _receipt(shop)
+    review = shop.handle(phrase, "voice")
+    assert review["status"] == "asked"
+    assert review["card"]["type"] == "upi.classification"
+    assert review["card"][kind] == amount
+
+
+def test_ambiguous_spoken_amount_needs_an_explicit_receipt():
+    shop = Shop(Database(":memory:"))
+    _receipt(shop)
+    _receipt(shop, "DEMO0402")
+    choices = shop.handle("150 wala UPI apna paisa hai")
+    assert len(choices["actions"]) == 2
+    assert choices["state"]["pending"] is None
+    assert not shop.db.q("SELECT id FROM upi_receipt_classifications")
 
 
 def test_classification_is_shop_scoped_and_booked_receipt_cannot_be_reallocated():

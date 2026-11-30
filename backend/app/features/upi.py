@@ -306,6 +306,10 @@ def _exact_name(name: str) -> str:
     return " ".join(normalize("NFC", name).casefold().split())
 
 
+def _spoken_name(name: str) -> tuple[str, ...]:
+    return tuple(token.key for token in tokenize(name) if not token.sep)
+
+
 _STATEMENT_COLUMNS = {
     "timestamp": {"timestamp", "transaction date", "transaction time", "date", "date time"},
     "amount": {"amount", "amount inr", "credit amount", "transaction amount"},
@@ -553,6 +557,7 @@ def _recorded_receipts(ctx: Ctx, start: datetime, end: datetime, *,
         return {
             "id": entry["id"], "receipt_id": f"{source}:{entry['id']}", "source": source,
             "reference": reference, "ref": reference, "created_at": at, "amount_paise": entry["amount_paise"],
+            "payer": entry["payer"] if source == "upi_inbox" else None,
             "matched": "khata" if kind == "ledger" or allocated_payment else "bill" if kind == "bill_payment" else "unassigned",
             "bill_id": booked.get("bill_id") if kind == "bill_payment" else None,
             "ledger_id": booked.get("id") if kind == "ledger" else allocated_payment.get("id"),
@@ -675,15 +680,23 @@ def _classifiable_receipt(ctx: Ctx, inbox_id: int | str) -> dict | None:
 
 _ALLOCATION_WORDS = {
     "aaj ki sale": "sale", "aaj ki bikri": "sale", "आज की सेल": "sale", "आज की बिक्री": "sale",
+    "sale": "sale", "bikri": "sale", "बिक्री": "sale", "सेल": "sale",
     "purana udhaar": "old_udhaar", "purana udhar": "old_udhaar", "पुराना उधार": "old_udhaar",
 }
-_OWNER_WORDS = {"apna paisa", "bikri nahi", "apna paisa bikri nahi", "अपना पैसा", "बिक्री नहीं", "owner transfer", "personal transfer"}
+_OWNER_WORDS = {"apna", "apna paisa", "bikri nahi", "bikri nahin", "apna paisa bikri nahi", "अपना", "अपना पैसा",
+                "बिक्री नहीं", "owner transfer", "personal transfer"}
 _ALLOCATION_LABEL = "|".join(_ALLOCATION_WORDS)
 _RECEIPT_ID = r"(?:[1-9][0-9]{0,17}|statement:[1-9][0-9]{0,17}:[1-9][0-9]{0,8})"
 
 
 def _parse_receipt_id(value: str) -> str | int:
     return int(value) if value.isdecimal() else value
+
+
+def _classification_command(receipt_id: str | int, proposal: dict) -> str:
+    kind = proposal["kind"]
+    parts = f" {proposal.get('sale_paise', 0)} {proposal.get('old_udhaar_paise', 0)}" if kind == "split" else ""
+    return f"UPI classify {receipt_id} {kind}{parts}"
 
 
 def _spoken_allocation_paise(text: str) -> int | None:
@@ -706,20 +719,79 @@ def _parse_classification(text: str) -> dict | None:
     if match := re.fullmatch(rf"upi classify ({_RECEIPT_ID}) split ([0-9]{{1,18}}) ([0-9]{{1,18}})", text):
         return {"inbox_id": _parse_receipt_id(match[1]), "kind": "split",
                 "sale_paise": int(match[2]), "old_udhaar_paise": int(match[3])}
-    inbox_id = None
+    text = " ".join(re.sub(r" (?:hai|है)$", "", text).replace("/", " ").split())
+    target = {}
     if match := re.fullmatch(r"(?:upi|यूपीआई) #?(\d{1,18}) (.+)", text):
-        inbox_id, text = int(match[1]), match[2]
+        target, text = {"inbox_id": int(match[1])}, match[2]
     elif match := re.fullmatch(r"(?:upi |यूपीआई )?(?:statement|स्टेटमेंट) (\d{1,18}) (\d{1,9}) (.+)", text):
-        inbox_id, text = f"statement:{int(match[1])}:{int(match[2])}", match[3]
+        target, text = {"inbox_id": f"statement:{int(match[1])}:{int(match[2])}"}, match[3]
+    elif match := re.fullmatch(r"(?:(?:yeh?|यह|ये) )?(.+?) (?:wala|waala|वाला)(?: (?:upi|यूपीआई))? (.+)", text):
+        value, text = match.groups()
+        amount = _spoken_allocation_paise(value)
+        target = {"select_amount_paise": amount} if amount is not None else {"select_payer": value}
+    elif match := re.fullmatch(r"(?:(?:upi )?(?:ref|utr|rrn)[: ]+)?([a-z0-9][a-z0-9-]{3,63}) (.+)", text):
+        ref = match[1]
+        if (len(ref) >= 8 and ref.isdecimal()) or (any(ch.isdigit() for ch in ref) and any(ch.isalpha() for ch in ref)):
+            target, text = {"select_reference": ref.upper()}, match[2]
     if kind := _ALLOCATION_WORDS.get(text):
-        return {"inbox_id": inbox_id, "kind": kind}
+        if target or text not in {"sale", "bikri", "बिक्री", "सेल"}:
+            return {**target, "kind": kind}
     if text in _OWNER_WORDS:
-        return {"inbox_id": inbox_id, "kind": "owner"}
+        return {**target, "kind": "owner"}
     if match := re.fullmatch(rf"(.+?) ({_ALLOCATION_LABEL})[, ]+(?:aur |और )?(.+?) ({_ALLOCATION_LABEL})", text):
         parts = {_ALLOCATION_WORDS[match[2]] + "_paise": _spoken_allocation_paise(match[1]),
                  _ALLOCATION_WORDS[match[4]] + "_paise": _spoken_allocation_paise(match[3])}
-        return {"inbox_id": inbox_id, "kind": "split", **{key: value or 0 for key, value in parts.items()}}
+        return {**target, "kind": "split", **{key: value or 0 for key, value in parts.items()}}
     return None
+
+
+_LATEST_RECEIPT = {
+    "aakhri payment kitna aaya", "akhri payment kitna aaya", "aakhri upi payment kitna aaya",
+    "आखिरी पेमेंट कितना आया", "आख़िरी पेमेंट कितना आया", "आखिरी यूपीआई पेमेंट कितना आया",
+    "आखिरी भुगतान कितना आया", "what was the last upi payment", "how much was the last upi payment",
+    "how much was the last payment", "last upi payment",
+}
+_RECEIPT_QUESTIONS = (
+    r"(?P<payer>.+?) (?:keh raha hai|kah raha hai|keh rahi hai|kah rahi hai|कह रहा है|कह रही है) "
+    r"(?:ki |कि )?(?P<amount>.+?) (?:bheje|bheja|bhej diye|भेजे|भेजा|भेज दिए)[, ]+"
+    r"(?:aaya kya|aaye kya|mila kya|आया क्या|आए क्या|मिला क्या)",
+    r"(?P<payer>.+?) says (?:they |he |she )?sent (?P<amount>.+?)[, ]+(?:did (?:it arrive|we get it|we receive it)|has it arrived)",
+    r"(?:kya |क्या )?(?P<amount>.+?)(?: (?:ka|ke|का|के))? (?:upi|यूपीआई)(?: (?:payment|पेमेंट))? "
+    r"(?:aaya|aaye|aaya kya|aaye kya|aaya hai|आया|आए|आया क्या|आए क्या|आया है)",
+    r"(?:did (?:we|i|you) (?:receive|get)|have we received) (?P<amount>.+?)(?: (?:by|via|on|in))? upi(?: (?:payment|today))?",
+    r"(?:did|has) (?:a |the )?(?P<amount>.+?) upi(?: payment)? (?:come in|arrive|arrived)",
+)
+
+
+def _parse_receipt_question(text: str) -> dict | None:
+    for pattern in _RECEIPT_QUESTIONS:
+        if (match := re.fullmatch(pattern, text)) and (amount := _spoken_allocation_paise(match["amount"])):
+            return {"amount_paise": amount, "payer": match.groupdict().get("payer")}
+    return None
+
+
+def _receipt_time(value: str, today: date) -> tuple[str, str]:
+    stamp = datetime.fromisoformat(value).astimezone(IST)
+    hour = stamp.hour
+    suffix = ("subah", "सुबह") if hour < 12 else ("dopahar", "दोपहर") if hour < 16 else (
+        ("shaam", "शाम") if hour < 20 else ("raat", "रात"))
+    clock = f"{hour % 12 or 12}:{stamp.minute:02}"
+    day = stamp.strftime("%d/%m/%Y") if stamp.date() != today else ""
+    text, say = f"{suffix[0]} {clock} baje", f"{suffix[1]} {clock} बजे"
+    return (f"{day} ko {text}", f"{day} को {say}") if day else (text, say)
+
+
+def _describe_receipt(row: dict, today: date, customer_names: dict) -> tuple[str, str]:
+    clock, clock_hi = _receipt_time(row["created_at"], today)
+    amount = row["amount_paise"]
+    text, say = f"{money(amount)} {clock}", f"{money_say(amount)} {clock_hi}"
+    if payer := row.get("payer") or customer_names.get(row["customer_id"]):
+        text += f", {payer} se"
+        say += f", {payer} से"
+    if reference := row["reference"]:
+        text += f", ref {reference}"
+        say += f", रेफ़रेंस {' '.join(reference)}"
+    return text, say
 
 
 def _known_bulk_refs(ctx: Ctx) -> set[str]:
@@ -994,6 +1066,7 @@ def _webhook(x_upi_webhook_secret: str = Header("")):
 
 class UpiFeature(Feature):
     name = "upi"
+    priority = 78  # Explicit bank-receipt questions precede stock's generic "aaya".
     router = _router
     schema = """
     CREATE TABLE IF NOT EXISTS upi_inbox (
@@ -1093,12 +1166,18 @@ class UpiFeature(Feature):
         if classification := _parse_classification(spoken):
             op = "classify"
             extra.update(classification)
+        elif question := _parse_receipt_question(spoken):
+            op = "claim"
+            extra.update(question)
+        elif spoken in _LATEST_RECEIPT:
+            op = "latest"
         elif match := re.fullmatch(r"upi bulk choose ([0-9]{1,18}) ([0-9]{1,3}) ([0-9]{1,18})", spoken):
             op = "bulk_choose"
             extra.update(zip(("batch_id", "row_id", "customer_id"), map(int, match.groups())))
         elif match := re.fullmatch(r"upi bulk review ([0-9]{1,18})", spoken):
             op, extra["batch_id"] = "bulk", int(match[1])
-        elif spoken in {"aaj upi se kitna aaya", "aaj upi se kitne aaye", "आज यूपीआई से कितना आया", "आज यूपीआई से कितने आए"}:
+        elif (re.fullmatch(r"(?:aaj|आज) (?:upi|यूपीआई)(?: (?:se|से))? (?:kitna aaya|kitne aaye|कितना आया|कितने आए)", spoken)
+              or spoken in {"how much upi came in today", "how much did we receive via upi today", "today's upi total"}):
             op = "today"
         elif match := re.fullmatch(r"(?:(?:mera|मेरी|मेरा|my)\s+)?(?:upi|यूपीआई)\s+(?:id|आईडी|आई डी)\s+(.+?)(?:\s+(?:hai|है|rakho|रखो))?", spoken):
             op = "id"
@@ -1137,6 +1216,8 @@ class UpiFeature(Feature):
             return self._review_bulk(ctx, p.extra["batch_id"])
         if op == "bulk_choose":
             return self._choose_bulk_customer(ctx, p.extra["batch_id"], p.extra["row_id"], p.extra["customer_id"])
+        if op in {"claim", "latest"}:
+            return self._receipt_answer(ctx, p.extra if op == "claim" else None)
         if op == "today":
             today = daily_upi_totals(ctx, ctx.now().date())
             total = today["received_paise"]
@@ -1200,6 +1281,37 @@ class UpiFeature(Feature):
             return Reply(f"{count} UPI payment mil gaye.", f"{count} यूपीआई भुगतान मिल गए।", card=card)
         return None
 
+    def _receipt_answer(self, ctx: Ctx, claim: dict | None) -> Reply:
+        from ..engine import Reply
+
+        now = ctx.now()
+        start = now.replace(hour=0, minute=0, second=0, microsecond=0) if claim else _UPI_EPOCH
+        rows = received_entries(ctx, start, now)
+        names = {customer["id"]: customer["name"] for customer in ctx.shop.customers()}
+        if claim:
+            amount = claim["amount_paise"]
+            rows = [row for row in rows if row["amount_paise"] == amount]
+            if not rows:
+                return Reply(f"Nahi mila. Aaj {money(amount)} ka koi UPI nahi aaya.",
+                             f"नहीं मिला। आज {money_say(amount)} का कोई यूपीआई नहीं आया।")
+        elif not rows:
+            return Reply("Abhi koi UPI payment nahi mila.", "अभी कोई यूपीआई भुगतान नहीं मिला।")
+        else:
+            rows = [row for row in rows if row["created_at"] == rows[-1]["created_at"]]
+        details = [_describe_receipt(row, now.date(), names) for row in rows]
+        if len(rows) > 1:
+            text, say = zip(*details)
+            return Reply(f"{len(rows)} UPI payments mile. " + "; ".join(text) + ".",
+                         f"{len(rows)} यूपीआई भुगतान मिले। " + "। ".join(say) + "।")
+        text, say = details[0]
+        if claim and (payer := claim["payer"]):
+            recorded_payer = rows[0].get("payer") or names.get(rows[0]["customer_id"], "")
+            if _spoken_name(recorded_payer) != _spoken_name(payer):
+                return Reply(f"{text} aaya. {payer.title()} ke naam se pakka nahi hua.",
+                             f"{say} आया। {payer.title()} के नाम से पक्का नहीं हुआ।")
+        intro, intro_hi = ("Haan,", "हाँ,") if claim else ("Aakhri UPI:", "आख़िरी यूपीआई:")
+        return Reply(f"{intro} {text} aaya.", f"{intro_hi} {say} आया।")
+
     def _empty_bill(self) -> Reply:
         from ..engine import Reply
 
@@ -1211,11 +1323,26 @@ class UpiFeature(Feature):
         inbox_id = proposal.get("inbox_id")
         if inbox_id is None:
             now = ctx.now()
-            start = now.replace(hour=0, minute=0, second=0, microsecond=0)
-            pending = [row for row in received_entries(ctx, start, now) if row["unclassified_paise"]]
+            ref = proposal.get("select_reference")
+            amount = proposal.get("select_amount_paise")
+            payer = _spoken_name(proposal.get("select_payer", ""))
+            start = _UPI_EPOCH if ref else now.replace(hour=0, minute=0, second=0, microsecond=0)
+            selected = ref or amount is not None or payer
+            pending = [row for row in received_entries(ctx, start, now)
+                       if row["source"] in {"upi_inbox", "upi_statement"}
+                       and (row["matched"] == "unassigned" or row["classification_id"])
+                       and (selected or row["unclassified_paise"])
+                       and (not ref or (row["reference"] or "").upper() == ref)
+                       and (amount is None or row["amount_paise"] == amount)
+                       and (not payer or _spoken_name(row.get("payer") or "") == payer)]
+            if selected and not pending:
+                return Reply("Is pehchaan ka UPI payment nahi mila. Rakam ya reference phir boliye.",
+                             "इस पहचान का यूपीआई भुगतान नहीं मिला। रकम या रेफ़रेंस फिर बोलिए।", "warn", status="failed")
             if len(pending) != 1:
                 return Reply("UPI payment ka number boliye, ya galla mein payment chuniye.",
-                             "यूपीआई भुगतान का नंबर बोलिए, या गल्ले में भुगतान चुनिए।", "ask", status="asked")
+                             "यूपीआई भुगतान का नंबर बोलिए, या गल्ले में भुगतान चुनिए।", "ask", status="asked",
+                             actions=[{"label": f"{money(row['amount_paise'])} · {row['reference'] or row['id']}",
+                                       "send": _classification_command(row["id"], proposal)} for row in pending])
             inbox_id = pending[0]["id"]
         row = _classifiable_receipt(ctx, inbox_id)
         if row is None:

@@ -48,6 +48,8 @@ def ledger_entries(action: dict) -> list[dict]:
         return [dict(row, type="credit") for row in action["rows"]]
     if feature == "upi" and op == "payment":
         return [dict(action, type="payment")]
+    if feature == "upi" and op == "classify" and action.get("old_udhaar_paise"):
+        return [dict(action, type="payment", amount_paise=action["old_udhaar_paise"])]
     if feature == "upi" and op == "bulk":
         return [dict(row, type="payment") for row in action["plan"]["rows"] if not row["needs_choice"]]
     if action.get("ledger_type") in {"credit", "payment"}:
@@ -118,6 +120,14 @@ def assess(ctx, action: dict, card: dict | None = None) -> tuple[list[str], list
                     SELECT 1 FROM bill_payments p WHERE p.shop_id = b.shop_id AND p.bill_id = b.id AND p.mode = 'udhaar'
                   ) ORDER BY b.created_at DESC, b.id DESC LIMIT 1""",
                 (ctx.shop_id, bill["customer_id"], bill["total_paise"], *cutoff)), "bill")
+    if action.get("feature") == "returns" and action.get("customer_id") and card and card.get("returned_paise"):
+        duplicate(ctx.db.one("""SELECT r.id, r.created_at FROM counter_returns r
+            JOIN bills b ON b.shop_id = r.shop_id AND b.id = r.source_bill_id
+            WHERE r.shop_id = ? AND b.customer_id = ? AND r.amount_paise = ? AND r.mode = ?
+              AND r.reverses_id IS NULL AND r.created_at BETWEEN ? AND ? AND NOT EXISTS (
+                SELECT 1 FROM counter_returns x WHERE x.shop_id = r.shop_id AND x.reverses_id = r.id
+              ) ORDER BY r.created_at DESC, r.id DESC LIMIT 1""",
+            (ctx.shop_id, action["customer_id"], card["returned_paise"], card["mode"], *cutoff)), "return")
     for entry in ledger_entries(action):
         cid, amount, kind = entry.get("customer_id"), entry.get("amount_paise"), entry["type"]
         if not cid or type(amount) is not int or amount <= 0:
@@ -127,15 +137,19 @@ def assess(ctx, action: dict, card: dict | None = None) -> tuple[list[str], list
             "SELECT 1 FROM ledger WHERE shop_id = ? AND ref = ? AND reversed = 0", (ctx.shop_id, ref)
         ):
             continue
+        prior_ledger = ((card or {}).get("receipt") or {}).get("ledger_id") if action.get("op") == "classify" else None
         duplicate(ctx.db.one("""SELECT id, created_at FROM ledger
             WHERE shop_id = ? AND customer_id = ? AND type = ? AND amount_paise = ?
+              AND (type != 'payment' OR COALESCE(pay_mode, 'cash') != 'udhaar')
+              AND (? IS NULL OR id != ?)
               AND reversed = 0 AND created_at BETWEEN ? AND ? ORDER BY created_at DESC, id DESC LIMIT 1""",
-            (ctx.shop_id, cid, kind, amount, *cutoff)), "ledger")
+            (ctx.shop_id, cid, kind, amount, prior_ledger, prior_ledger, *cutoff)), "ledger")
         if kind == "credit" and (age := oldest_due_days(ctx, cid, at)) > OVERDUE_DAYS:
             customer = ctx.shop.customer(cid)
             add(f"overdue:{cid}:{age}", f"{customer['name']} ka {age} din purana udhaar baaki hai. Phir bhi likhun?",
                 f"{customer['name_hi']} का {age} दिन पुराना उधार बाकी है। फिर भी लिखूँ?")
-        if kind == "payment" and action.get("type") != "payment" and action.get("op") != "payment":
+        if (kind == "payment" and action.get("type") != "payment" and action.get("op") != "payment"
+                and (action.get("op") != "classify" or action.get("ledger_review"))):
             advance = amount - max(0, ctx.shop.balance(cid))
             if advance > 0:
                 add(f"advance:{cid}:{advance}", f"{ctx.shop.customer(cid)['name']} ke {money(advance)} advance jama honge.",

@@ -1,5 +1,7 @@
 from datetime import date, datetime
 
+from app.db import Database, iso
+from app.engine import Shop
 from app.features.score import MissionProgress, ScoreEvent, calculate_score
 
 
@@ -65,3 +67,14 @@ def test_reminder_rewards_the_next_payment_from_that_customer_once():
     assert next_day.today_points == 0
     assert next_day.current_streak == 1
     assert calculate_score(events, today=date(2026, 12, 2)).current_streak == 0
+
+
+def test_return_adjustment_does_not_reward_a_reminder():
+    shop = Shop(Database(":memory:"))
+    cid = shop.customers()[0]["id"]
+    shop.emit("reminder_sent", customer_id=cid)
+    at = iso(shop.ctx.now())
+    shop.db.run("INSERT INTO ledger (shop_id, customer_id, type, amount_paise, delta_paise, pay_mode, note, created_at)"
+                " VALUES (?, ?, 'payment', 100, -100, 'udhaar', 'Return adjustment', ?)", (shop.shop_id, cid, at))
+    missions = {mission["key"]: mission for mission in shop.state()["features"]["score"]["today"]}
+    assert missions["reminder_repaid"]["progress"] == 0
