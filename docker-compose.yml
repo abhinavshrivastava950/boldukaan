@@ -12,6 +12,7 @@ services:
       - OPENAI_BASE_URL=${OPENAI_BASE_URL:-https://api.openai.com/v1}
       - UPI_WEBHOOK_SECRET=${UPI_WEBHOOK_SECRET:-}
       - PUBLIC_ORIGIN=${PUBLIC_ORIGIN:-}
+      - BOLDUKAAN_VISITOR_DEMOS=${BOLDUKAAN_VISITOR_DEMOS:-0}
     volumes:
       - shop-data:/data
     restart: unless-stopped
