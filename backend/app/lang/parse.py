@@ -231,6 +231,12 @@ def _find_customer(tokens: list[Token], m: Matcher,
     return None, set()
 
 
+_NAME_BOUNDARIES = {t.key for t in tokenize(
+    "kal aaj parso abhi subah shaam raat today yesterday now saaman samaan maal cheez कल परसों शाम रात सामान चीज़"
+)}
+_SENT_PAYMENT = {t.key for t in tokenize("bheje bheja भेजे भेजा")}
+
+
 def _find_new_name(tokens: list[Token], m: Matcher, *, amount_prefix: bool) -> tuple[CustomerRef | None, set[int]]:
     """Find a stated name before a case marker or at the start of a money command."""
     markers = {i for i, t in enumerate(tokens) if tags_for(t.key) & {"KA", "KO", "NE", "SE"}}
@@ -253,6 +259,7 @@ def _find_new_name(tokens: list[Token], m: Matcher, *, amount_prefix: bool) -> t
                 continue
             if (
                 t.key in FUNCTION_KEYS
+                or t.key in _NAME_BOUNDARIES
                 or t.key in UNIT_KEYS
                 or is_numberish(t)
                 or m.product_at(tokens, j, allow_verbish=True, fuzzy=False)
@@ -752,6 +759,7 @@ def parse_normalized(text: str, m: Matcher) -> Parse:
     if amount is not None and not has_qty and (
         "STRONG_PAY" in tags
         or ("NE" in tags and "PAY_VERB" in tags)
+        or ({"NE", "DIGITAL"} <= tags and bool(only & _SENT_PAYMENT))
         or ("SE" in tags and "GOT" in tags)
         or ("PAY_VERB" in tags and "MONEY" in tags and not tags & {"UDHAAR", "KHATA"})
         or ((customer or new_name) and "PAY_VERB" in tags and not tags & {"UDHAAR", "KHATA", "KO"})
@@ -759,6 +767,8 @@ def parse_normalized(text: str, m: Matcher) -> Parse:
         needs_name()
         if customer or p.new_name:
             p.pay_mode = "upi" if "DIGITAL" in tags else "cash"
+            if words and words[0].key == pkey("kal"):
+                p.extra["payment_day_note"] = "kal"
             return done("record_payment", 0.9 * (customer.conf if customer else 0.7))
     if amount is not None and not has_qty and tags & {"UDHAAR", "KHATA", "NAAM"}:
         needs_name()
