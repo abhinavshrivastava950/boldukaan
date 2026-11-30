@@ -1,4 +1,4 @@
-import { registerCard, registerView } from '../registry.js';
+import { registerCard, registerView, renderCard } from '../registry.js';
 import { formatQty, h } from '../ui.js';
 import { commandButton, dataTable, drawerCard, estimateCard, moneyPaise, timeOf } from './galla.js';
 import { renderExpenses } from './expenses.js';
@@ -11,6 +11,51 @@ const formatQuantity = (qty, unit) => `${formatQty(qty)} ${unit}`;
 function breakdown(title, rows) {
   return dataTable(title, ['Hisaab', 'Rakam'], rows.map(([label, amount]) => [label, moneyPaise(amount)]));
 }
+
+const CLOSE_KINDS = new Set(['opening', 'payout', 'cash_repayment', 'count', 'owner_cash', 'supplier_refund']);
+const CLOSE_LABELS = { opening: 'Shuru ki rakam', payout: 'Galle se diye', cash_repayment: 'Nakad khata jama',
+  count: 'Cash gina', owner_cash: 'Maalik ne cash liya', supplier_refund: 'Supplier se refund' };
+
+function closeReview(card, ctx) {
+  const rows = card.rows ?? card.entries ?? [];
+  const ordinal = ['pehli', 'dusri', 'teesri', 'chauthi', 'paanchvi', 'chhathi'];
+  return h('section', { class: 'card galla-card close-review', 'data-card-type': 'galla.close_review' },
+    h('h2', { class: 'card-title' }, 'Aaj ka close check karein'),
+    h('div', { class: 'close-rows' }, rows.filter((row) => CLOSE_KINDS.has(row.kind)).map((row) => h('div', {
+      class: 'close-row', 'data-kind': row.kind,
+    },
+      h('label', { class: 'close-row-label', for: `close-row-${row.id}` }, CLOSE_LABELS[row.kind]),
+      h('input', { class: 'close-row-amount', id: `close-row-${row.id}`, type: 'number', inputmode: 'decimal', min: '0', step: '0.01',
+        value: row.amount_paise == null ? '' : (row.amount_paise / 100).toFixed(2), 'data-say': `Entry ${row.id} ki rakam|Amount for entry ${row.id}`,
+        onchange: (event) => {
+          const next = event.currentTarget.value.trim();
+          if (next) void ctx.send(`${ordinal[row.id - 1] ?? `entry ${row.id}`} entry ${next} karo`, { source: 'text', pendingId: card.pending_id });
+        } }),
+      h('input', { class: 'close-row-note', value: [row.note, row.customer_name].filter(Boolean).join(' · '),
+        'aria-label': `Entry ${row.id} ka note`, 'data-say': `Entry ${row.id} ka note|Note for entry ${row.id}`,
+        onchange: (event) => {
+          const next = event.currentTarget.value.trim();
+          const previous = [row.note, row.customer_name].filter(Boolean).join(' · ');
+          if (next && next !== previous) void ctx.send(`${previous} nahi ${next}`, { source: 'text', pendingId: card.pending_id });
+        } }),
+    ))),
+    card.pending_id ? h('p', { class: 'close-review-pending' }, 'Sab entries check karke “haan” boliye.') : null,
+  );
+}
+
+function closeRecord(card) {
+  return h('section', { class: 'card galla-card close-record', 'data-card-type': 'galla.close_saved' },
+    h('h2', { class: 'card-title' }, 'Aaj ka close save ho gaya'),
+    h('p', { class: 'close-record-date' }, card.date ?? card.closed_at ?? ''),
+    h('div', { class: 'close-record-lines' }, (card.rows ?? card.entries ?? []).map((row) =>
+      h('p', {}, `${CLOSE_LABELS[row.kind] ?? row.kind}: ${moneyPaise(row.amount_paise)}`))),
+    h('p', { class: 'close-record-evidence' }, card.evidence ?? ''),
+    h('div', { class: 'close-record-correction' }, card.correction ?? ''),
+  );
+}
+
+registerCard('galla.close_review', closeReview);
+registerCard('galla.close_saved', closeRecord);
 
 registerCard('insights.day', (card, ctx) => {
   const rows = [
@@ -119,13 +164,20 @@ registerView({
     const sales = today.sales_paise ?? state.today?.sales_total_paise ?? 0;
     const amount = (value) => value == null ? 'Abhi nahi' : moneyPaise(value);
     const unassigned = Number(upiToday.unassigned_paise) || 0;
-    const closeSummary = h('section', { class: 'card galla-card close-today-summary', id: 'close-today-summary' },
+    const closeState = drawer.close_today ?? {};
+    const closeSummary = h('section', { class: 'card galla-card close-today-summary close-estimate', id: 'close-today-summary' },
       h('header', { class: 'card-head close-today-head' },
         h('h2', { class: 'card-title', id: 'close-today-title' }, 'Aaj ka hisaab band karein',
           h('span', { class: 'card-title-en', lang: 'en' }, 'Close today')),
         h('span', { class: 'close-today-basis' }, estimated ? 'Andaaza' : 'Bills ke hisaab se')),
-      h('strong', { class: 'num close-today-sales', 'data-close-sales': true }, amount(sales)),
-      h('p', { class: 'close-today-sales-label', id: 'close-today-sales-label' }, estimated ? 'Estimated paid sales' : 'Billed sales'),
+      h('p', { class: 'close-estimate-label' }, 'Estimated paid sales'),
+      h('strong', { class: 'num close-today-sales close-estimate-amount', 'data-close-sales': true }, amount(sales)),
+      estimated ? h('small', { class: 'pill' }, 'Andaaza') : null,
+      unassigned ? h('p', { class: 'close-unclassified' }, 'Still to classify: ',
+        h('strong', { class: 'num close-unclassified-amount' }, moneyPaise(unassigned))) : null,
+      (today.counted_cash_paise == null || today.expected_cash_paise == null) ? h('ul', { class: 'close-missing' },
+        today.counted_cash_paise == null ? h('li', {}, 'Aaj ka cash count abhi baaki hai.') : null,
+        today.expected_cash_paise == null ? h('li', {}, 'Cash ka expected total abhi nahi mila.') : null) : null,
       h('dl', { class: 'close-today-totals' },
         h('div', { class: 'close-today-total' }, h('dt', {}, 'Cash sales'), h('dd', { class: 'num' }, amount(today.cash_sales_paise))),
         h('div', { class: 'close-today-total' }, h('dt', {}, 'UPI sales'), h('dd', { class: 'num' }, amount(today.upi_sales_paise))),
@@ -146,7 +198,7 @@ registerView({
           h('h2', { class: 'card-title', id: 'close-today-classification-title' }, 'UPI payments to classify'),
           h('strong', { class: 'num' }, moneyPaise(unassigned))),
         unassigned > 0
-          ? h('button', { class: 'btn', type: 'button', 'data-say': 'Review UPI payments',
+          ? h('button', { class: 'btn', type: 'button', 'data-say': 'Review UPI payments|UPI payments dekhein',
             onclick: () => ctx.navigate('upi') }, 'Review UPI payments')
           : h('p', { class: 'empty' }, 'Aaj koi UPI payment baaki nahi.'),
       ),
@@ -156,8 +208,12 @@ registerView({
         commandButton('Pichhle 7 din', 'hafte ka hisaab', ctx),
         commandButton('Kisse paise lene hain?', 'kisse paise lene hain', ctx),
       ),
-      h('div', { class: 'close-today-review close-review', id: 'close-today-review' },
-        estimateCard(drawer.sales_estimate, ctx),
+      h('div', { class: 'close-today-review', id: 'close-today-review' },
+        closeState.record ? renderCard({ type: 'galla.close_saved', ...closeState.record }, ctx) : null,
+        closeState.draft ? renderCard({ type: 'galla.close_review', ...closeState.draft }, ctx) : null,
+        closeState.card?.type ? renderCard(closeState.card, ctx) : closeState.type ? renderCard(closeState, ctx) : null,
+        !closeState.record && !closeState.draft && !closeState.card && !closeState.type ? h('section', { class: 'card galla-card close-review' },
+          estimateCard(drawer.sales_estimate, ctx)) : null,
         renderCloseUpi(drawer.sales_estimate?.lines?.upi_received?.entries, ctx),
       ),
       state.today?.bills_count === 0 ? null : drawerCard(drawer, ctx),

@@ -18,7 +18,8 @@ export function dataTable(label, headers, rows) {
 }
 
 export function commandButton(label, command, ctx) {
-  return h('button', { class: 'btn', type: 'button', onclick: () => ctx.send(command, { source: 'button' }) }, label);
+  return h('button', { class: 'btn', type: 'button', 'data-say': `${label}|${command}`,
+    onclick: () => ctx.send(command, { source: 'button' }) }, label);
 }
 
 const DRAWER_LINES = {

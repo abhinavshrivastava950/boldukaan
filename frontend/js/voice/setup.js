@@ -82,6 +82,8 @@ export function mountSetup(dialog, { prefs, voice, pause, create, demo, onComple
 
   const controls = Object.fromEntries(Array.from(dialog.querySelectorAll('[data-setup]'),
     (node) => [node.dataset.setup, node]));
+  controls['try-close'].classList.add('btn-no-bill-close');
+  controls['try-close'].dataset.say = 'Aaj ka close shuru karein|Try a no-bill close';
   const fieldset = controls.form.querySelector('fieldset');
   const fields = controls.form.elements;
   let required = prefs.get(completeKey, '') !== '1';
@@ -181,7 +183,7 @@ export function mountSetup(dialog, { prefs, voice, pause, create, demo, onComple
     controls.language.value = options.some(([code]) => code === voice.language) ? voice.language : options[0][0];
   }
 
-  async function select(action, upi = '') {
+  async function select(action, upi = '', tryClose = false) {
     if (working) return;
     working = true;
     stop();
@@ -198,7 +200,7 @@ export function mountSetup(dialog, { prefs, voice, pause, create, demo, onComple
       controls.form.reset();
       draftNames = draftKey = null;
       dialog.close();
-      onComplete({ demo: action === demo, upi });
+      onComplete({ demo: action === demo, upi, tryClose });
     } catch {
       controls['shop-status'].textContent = 'दुकान नहीं खुली। Internet check karke dobara try karein.';
     } finally {
@@ -233,7 +235,7 @@ export function mountSetup(dialog, { prefs, voice, pause, create, demo, onComple
   controls['owner-mic'].addEventListener('click', () => record(fields.owner));
   controls.next.addEventListener('click', () => chooseStep(true));
   controls.back.addEventListener('click', () => chooseStep(false));
-  controls['try-close'].addEventListener('click', () => void select(demo));
+  controls['try-close'].addEventListener('click', () => void select(demo, '', true));
   controls.close.addEventListener('click', () => dialog.close());
   dialog.addEventListener('cancel', (event) => { if (required || working) event.preventDefault(); });
   dialog.addEventListener('close', stop);

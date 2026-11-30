@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import pytest
 
 
-@pytest.mark.parametrize("source", ["flow", "share", "offline"])
+@pytest.mark.parametrize("source", ["flow", "share", "offline", "link"])
 def test_command_route_passes_new_sources(source, monkeypatch, tmp_path):
     monkeypatch.setenv("BOLDUKAAN_DB", str(tmp_path / "source-test.db"))
     from app import main

@@ -20,6 +20,10 @@
   color: var(--ink);
 }
 
+.ears-state[data-state="listening"], .ears-state[data-state="thinking"], .ears-state[data-state="speaking"], .ears-state[data-state="asking"] {
+  min-height: 1.5em;
+}
+
 .ears-mode header {
   display: flex;
   flex-wrap: wrap;

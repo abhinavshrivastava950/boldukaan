@@ -54,6 +54,16 @@ const TONES = {
   error: { icon: 'error', label: 'Problem' },
 };
 
+const deepLink = (() => {
+  const url = new URL(window.location.href);
+  const say = url.searchParams.get('say')?.trim() ?? '';
+  const view = url.searchParams.get('view')?.trim() ?? '';
+  const language = url.searchParams.get('lang')?.trim() ?? '';
+  if (say || view) window.history.replaceState(window.history.state, '', `${url.pathname}${url.hash}`);
+  return { say, view, language };
+})();
+let deepLinkHandled = false;
+
 const els = {
   shopName: $('#shop-name'),
   shopMode: $('#shop-mode'),
@@ -164,11 +174,15 @@ const setup = mountSetup(setupDialog, {
     return demoShop && await changeShop(`/api/shops/${demoShop.id}/select`, undefined,
       'Demo dukaan nahi khuli.', { allowReload: false });
   },
-  onComplete({ demo, upi }) {
+  onComplete({ demo, upi, tryClose }) {
     voice.dismissIntro();
-    if (demo) judgeTour.open();
+    if (tryClose && demo) {
+      void resetDemo({ forTour: true }).then(async (state) => {
+        if (state) { screen.navigate('galla'); await sendCommand('close today', { source: 'button' }); runDeepLink(); }
+      });
+    } else if (demo) judgeTour.open();
     if (upi) void ctx.send(`Mera UPI ID ${upi} hai`, { source: 'button' });
-    void offline.run();
+    if (!tryClose) void offline.run().then(runDeepLink);
   },
 });
 let reviewDraft;
@@ -236,6 +250,16 @@ async function sendCommand(text, { source = 'text', language = voice.language, i
     voice.onIdle();
     if (!replay) void offline.run();
     showTranscript('');
+  }
+}
+
+function runDeepLink() {
+  if (deepLinkHandled || !ui.state || setup.required) return;
+  deepLinkHandled = true;
+  if (deepLink.view) screen.navigate(deepLink.view);
+  if (deepLink.say) {
+    const language = /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i.test(deepLink.language) ? deepLink.language : voice.language;
+    void sendCommand(deepLink.say, { source: 'link', language, liveResult: true });
   }
 }
 
@@ -721,6 +745,10 @@ function toast(text, tone = 'ok') {
 /* ------------------------------------------------------------------ */
 
 function wire() {
+  $('#home-close-today').addEventListener('click', () => {
+    screen.navigate('galla');
+    void sendCommand('close today', { source: 'button' });
+  });
   els.createShopBtn.addEventListener('click', async () => {
     screen.navigate('settings');
     await shopControls.openCreate();
@@ -794,6 +822,6 @@ if (setup.required) {
   setup.show();
   void endpoints.config().then(applyConfig).catch(() => {});
 } else {
-  loadEverything().then(offline.run);
+  loadEverything().then(() => offline.run()).then(runDeepLink);
 }
 void registerOfflineShell();
