@@ -10,7 +10,7 @@ import { updateSalesChart } from './sales-chart.js';
 import { renderTodayPayments } from './today.js';
 import { createShopControls } from './shops.js';
 import { prefs, ui } from './state.js';
-import { $, errorText, h, icon, langOf, replay, safeUrl, setLang } from './ui.js';
+import { $, errorText, h, icon, langOf, replay, safeUrl, setLang, spokenAliases } from './ui.js';
 import { mountVoice, Speaker } from './voice/index.js';
 import { createOfflineCommands, newRequestId, registerOfflineShell } from './voice/offline.js';
 import { mountSharedCommand } from './voice/share.js';
@@ -120,6 +120,8 @@ const voice = mountVoice({ ...ctx, busy: () => ui.busy, commandField: () => els.
   canUseSpace: () => !document.querySelector('dialog[open]') && !isPopoverOpen(),
   onListening(listening) {
     els.mic.setAttribute('aria-pressed', String(listening));
+    els.mic.dataset.say = listening ? 'माइक बंद करें|mic band karein|stop microphone'
+      : 'माइक चालू करें|mic chalu karein|speak a command|start microphone';
     document.body.toggleAttribute('data-listening', listening);
     if (listening) clearVoiceNotice();
     else if (!ui.busy) showTranscript('');
@@ -465,11 +467,13 @@ function paintReply({ tone = 'idle', heard = '', filtered = [], text = '', inten
   els.replyMeta.hidden = meta.length === 0;
 
   // When choosing between people, no option is pushed as the default.
-  const controls = buttons.map((action, index) => actionButton(action, index === 0 && !choose));
+  const controls = buttons.map((action, index) => actionButton(action, index === 0 && !choose, choose ? index : null));
   const href = link && safeUrl(link.url);
   if (href) {
     // A real link opened by the click itself, so popup blockers leave it alone.
-    controls.push(h('a', { class: 'reply-link', href, target: '_blank', rel: 'noopener noreferrer' }, icon('chat'), link.label || 'Open'));
+    controls.push(h('a', { class: 'reply-link', href, target: '_blank', rel: 'noopener noreferrer',
+      'data-say': spokenAliases(link.label, 'जवाब का लिंक खोलें', 'jawab ka link kholein', 'open reply link'),
+    }, icon('chat'), link.label || 'Open'));
   }
   els.replyActions.replaceChildren(...controls);
   els.replyActions.hidden = controls.length === 0;
@@ -525,13 +529,26 @@ function mergeButtons(actions = [], options = []) {
   return buttons;
 }
 
-function actionButton(action, primary) {
+const REPLY_SAY = new Map([
+  ['haan', ['हाँ', 'haan', 'yes', 'confirm']],
+  ['nahi', ['नहीं', 'nahi', 'no', 'decline']],
+]);
+const CHOICE_SAY = [
+  ['पहला वाला', 'pehla wala', 'first option'],
+  ['दूसरा वाला', 'doosra wala', 'second option'],
+  ['तीसरा वाला', 'teesra wala', 'third option'],
+];
+
+function actionButton(action, primary, choice) {
+  const ordinal = choice ?? (/^[1-3]$/.test(action.send) ? Number(action.send) - 1 : null);
   return h(
     'button',
     {
       type: 'button',
       class: primary ? 'action action--primary' : 'action',
       lang: langOf(action.label),
+      'data-say': spokenAliases(action.label, ...(REPLY_SAY.get(action.send) ?? []), ...(CHOICE_SAY[ordinal] ?? []),
+        `${action.label} चुनें`, `choose ${action.label}`),
       onclick: () => (action.run ? action.run() : ctx.send(action.send, { source: 'button', pendingId: action.pending_id })),
     },
     action.label,
@@ -594,6 +611,9 @@ function setMuted(muted) {
   els.muteBtn.setAttribute('aria-pressed', String(muted));
   els.muteBtn.setAttribute('aria-label', label);
   els.muteBtn.title = label;
+  els.muteBtn.dataset.say = muted
+    ? 'आवाज़ चालू करें|awaaz chalu karein|unmute spoken replies'
+    : 'आवाज़ बंद करें|awaaz band karein|mute spoken replies';
 }
 
 function applyState(state, highlight = null) {
@@ -673,13 +693,16 @@ function renderSettings() {
     settingsCard = h('section', { class: 'card', 'aria-labelledby': 'settings-title' },
       h('header', { class: 'card-head' }, h('h1', { class: 'card-title', id: 'settings-title' }, 'Settings')),
       h('dl', { class: 'config' }),
-      h('button', { type: 'button', class: 'btn', onclick: () => setup.show() }, 'दुकान सेटअप · Shop setup'),
+      h('button', { type: 'button', class: 'btn', 'data-say': 'दुकान सेटअप|dukaan setup|shop setup',
+        onclick: () => setup.show() }, 'दुकान सेटअप · Shop setup'),
       h('button', {
-        type: 'button', class: 'btn', onclick: () => ctx.send('purani khata daalni hai', { source: 'button' }),
+        type: 'button', class: 'btn', 'data-say': 'पुराना खाता जोड़ें|purana khata jodein|import old khata',
+        onclick: () => ctx.send('purani khata daalni hai', { source: 'button' }),
       }, 'Purani khata ki photo'),
       h('p', { class: 'pop-note' }, 'Tap the mic or hold ', h('kbd', {}, 'Ctrl + Space'),
         '. Open Voice options to use Wispr Flow mode.'),
-      h('button', { type: 'button', class: 'btn btn--danger', 'data-demo-reset': true, onclick: resetDemo }, 'Reset demo'),
+      h('button', { type: 'button', class: 'btn btn--danger', 'data-demo-reset': true,
+        'data-say': 'डेमो फिर शुरू करें|demo phir shuru karein|reset demo', onclick: resetDemo }, 'Reset demo'),
       shopControls.settings,
     );
   }

@@ -1,5 +1,5 @@
 import { registerCard } from '../registry.js';
-import { formatMoney, h } from '../ui.js';
+import { formatMoney, h, spokenAliases } from '../ui.js';
 
 const clock = new Intl.DateTimeFormat('en-IN', {
   hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata',
@@ -17,19 +17,21 @@ export function dataTable(label, headers, rows) {
   );
 }
 
-export function commandButton(label, command, ctx) {
-  return h('button', { class: 'btn', type: 'button', onclick: () => ctx.send(command, { source: 'button' }) }, label);
+export function commandButton(label, command, ctx, english) {
+  return h('button', { class: 'btn', type: 'button', 'data-say': spokenAliases(label, command, english),
+    onclick: () => ctx.send(command, { source: 'button' }) }, label);
 }
 
 const DRAWER_LINES = {
-  opening: 'Shuru ki rakam',
-  cash_sales: 'Nakad bikri',
-  cash_repayments: 'Nakad jama',
-  payouts: 'Galle se diye',
+  opening: ['Shuru ki rakam', 'opening cash'],
+  cash_sales: ['Nakad bikri', 'cash sales'],
+  cash_repayments: ['Nakad jama', 'cash repayments'],
+  payouts: ['Galle se diye', 'cash paid out'],
 };
 
 function entryLabel(key, entry, ctx) {
-  if (key === 'cash_sales') return commandButton(`Bill ${entry.bill_id}`, `bill number ${entry.bill_id} dikhao`, ctx);
+  if (key === 'cash_sales') return commandButton(`Bill ${entry.bill_id}`, `bill number ${entry.bill_id} dikhao`, ctx,
+    `show bill ${entry.bill_id}`);
   if (key === 'cash_repayments') return `${entry.note || 'Khata jama'} · #${entry.id}`;
   if (key === 'payouts' && entry.source === 'expense') return `Kharcha ${entry.category.replace('_', ' ')} · #${entry.id}`;
   if (key === 'opening') return `Shuruat · #${entry.id}`;
@@ -37,11 +39,11 @@ function entryLabel(key, entry, ctx) {
 }
 
 export function drawerLines(lines, ctx) {
-  return Object.entries(DRAWER_LINES).map(([key, label]) => {
+  return Object.entries(DRAWER_LINES).map(([key, [label, english]]) => {
     const line = lines[key];
     const total = moneyPaise(key === 'payouts' ? -line.amount_paise : line.amount_paise);
     return h('details', { class: 'galla-detail' },
-      h('summary', {}, h('span', {}, label), h('span', { class: 'num' }, total)),
+      h('summary', { 'data-say': spokenAliases(label, english) }, h('span', {}, label), h('span', { class: 'num' }, total)),
       line.entries.length ? dataTable(label, ['Entry', 'Samay', 'Rakam'], line.entries.map((entry) => [
         entryLabel(key, entry, ctx), timeOf(entry.created_at), moneyPaise(entry.amount_paise),
       ])) : h('p', { class: 'empty' }, 'Koi entry nahi.'),
@@ -50,18 +52,19 @@ export function drawerLines(lines, ctx) {
 }
 
 const ESTIMATE_LINES = [
-  ['counted', 'Gine hue nakad', 1],
-  ['opening', 'Shuru ki rakam', -1],
-  ['payouts', 'Galle se diye', 1],
-  ['cash_repayments', 'Nakad khata jama', -1],
-  ['upi_received', 'UPI se aaye', 1],
-  ['upi_repayments', 'UPI khata jama', -1],
+  ['counted', 'Gine hue nakad', 1, 'counted cash'],
+  ['opening', 'Shuru ki rakam', -1, 'opening cash'],
+  ['payouts', 'Galle se diye', 1, 'cash paid out'],
+  ['cash_repayments', 'Nakad khata jama', -1, 'cash khata payments'],
+  ['upi_received', 'UPI se aaye', 1, 'UPI received'],
+  ['upi_repayments', 'UPI khata jama', -1, 'UPI khata payments'],
 ];
 
 function estimateEntry(key, entry, ctx) {
   if (key === 'counted') return entry.id ? `Ginti #${entry.id}` : 'Abhi ki ginti';
   if (entry.source === 'upi_inbox') {
-    return commandButton(entry.reference || `UPI receipt #${entry.id}`, `UPI inbox ${entry.id}`, ctx);
+    return commandButton(entry.reference || `UPI receipt #${entry.id}`, `UPI inbox ${entry.id}`, ctx,
+      `show UPI receipt ${entry.id}`);
   }
   if (entry.source === 'bill_payment') return entryLabel('cash_sales', entry, ctx);
   if (key === 'upi_repayments' || entry.source === 'ledger') return `Khata jama · #${entry.id}`;
@@ -77,12 +80,12 @@ export function estimateCard(estimate, ctx) {
       total == null ? null : h('strong', { class: 'num galla-estimate-total' }, moneyPaise(total))),
     total == null ? h('p', { class: 'empty' }, missing) : null,
     h('p', {}, `Nakad ${cash == null ? '—' : moneyPaise(cash)} · UPI ${moneyPaise(upi)}`),
-    ESTIMATE_LINES.map(([key, label, sign]) => {
+    ESTIMATE_LINES.map(([key, label, sign, english]) => {
       const { entries, amount_paise: amount } = lines[key];
       const change = amount == null || (key === 'opening' && !entries.length)
         ? '—' : `${sign < 0 ? '−' : '+'}${moneyPaise(amount)}`;
       return h('details', { class: 'galla-detail' },
-        h('summary', {}, h('span', {}, label), h('span', { class: 'num' }, change)),
+        h('summary', { 'data-say': spokenAliases(label, english) }, h('span', {}, label), h('span', { class: 'num' }, change)),
         entries.length ? dataTable(label, ['Entry', 'Samay', 'Rakam'], entries.map((entry) => [
           estimateEntry(key, entry, ctx), timeOf(entry.created_at), moneyPaise(entry.amount_paise),
         ])) : h('p', { class: 'empty' }, 'Koi entry nahi.'),
@@ -106,7 +109,8 @@ export function drawerCard(drawer, ctx) {
     counting ? h('p', {}, `Gine ${moneyPaise(drawer.counted_paise)} · ${countLabel(drawer.difference_paise)}`) : null,
     drawerLines(drawer.lines, ctx),
     !counting && last ? h('details', { class: 'galla-detail' },
-      h('summary', {}, h('span', {}, `Aakhiri ginti · ${timeOf(last.created_at)}`), countLabel(last.difference_paise)),
+      h('summary', { 'data-say': 'आख़िरी गिनती|aakhiri ginti|last cash count' },
+        h('span', {}, `Aakhiri ginti · ${timeOf(last.created_at)}`), countLabel(last.difference_paise)),
       h('p', {}, `Gine ${moneyPaise(last.amount_paise)} · Hisaab ${moneyPaise(last.expected_paise)}`),
       drawerLines(last.lines, ctx),
     ) : null,

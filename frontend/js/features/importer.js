@@ -1,5 +1,5 @@
 import { registerCard } from '../registry.js';
-import { formatMoney, h, rupees } from '../ui.js';
+import { formatMoney, h, rupees, spokenAliases } from '../ui.js';
 
 const entryPattern = /^(.*?)\s+((?:₹\s*)?\p{Nd}[\p{Nd},]*(?:\.\p{Nd}{1,2})?)(?:\s*(?:rupees|rupaye|रुपये))?$/iu;
 
@@ -20,11 +20,14 @@ function openImporter(card, ctx) {
   const form = h('form', { class: 'importer' });
   const editor = h('fieldset', { class: 'importer-fields' });
   const status = h('p', { role: 'status', class: 'importer-status' });
-  const bulk = h('textarea', { rows: 2, maxlength: '4000', placeholder: 'Ramesh 450, Sita 120', autocomplete: 'off' });
+  const bulk = h('textarea', { rows: 2, maxlength: '4000', placeholder: 'Ramesh 450, Sita 120', autocomplete: 'off',
+    'data-say': 'पुरानी रकम लिखें|purani rakam likhein|type old balances' });
   const body = h('tbody');
   const customers = card.customers;
-  const addButton = h('button', { type: 'button', class: 'btn', onclick: () => addRows([{}], true) }, 'Add row');
-  const submit = h('button', { type: 'submit', class: 'btn' }, 'Sab theek hai, likh do');
+  const addButton = h('button', { type: 'button', class: 'btn', 'data-say': 'नई पंक्ति जोड़ें|nayi row jodein|add row',
+    onclick: () => addRows([{}], true) }, 'Add row');
+  const submit = h('button', { type: 'submit', class: 'btn',
+    'data-say': 'सब ठीक है लिख दो|sab theek hai likh do|save reviewed balances' }, 'Sab theek hai, likh do');
   const rows = [];
 
   function updateButtons() {
@@ -39,13 +42,18 @@ function openImporter(card, ctx) {
   }
 
   function createRow(draft) {
-    const name = h('input', { type: 'text', maxlength: 100, value: draft.name ?? '', required: true });
+    const name = h('input', { type: 'text', maxlength: 100, value: draft.name ?? '', required: true,
+      'data-say': 'बही का नाम|bahi ka naam|notebook name' });
     const amount = h('input', {
       type: 'text', maxlength: 40, inputmode: 'decimal', value: draft.amount_rupees ?? '', required: true,
+      'data-say': 'बही की रकम|bahi ki rakam|notebook amount',
     });
-    const match = h('select', { required: true },
-      new Option('Choose account', ''), new Option('New customer', 'new'),
-      ...customers.map((customer) => new Option(customer.name, customer.id)));
+    const match = h('select', { required: true, 'data-say': 'खाता चुनें|khata chunein|choose account' },
+      h('option', { value: '', 'data-say': 'खाता चुनें|khata chunein|choose account' }, 'Choose account'),
+      h('option', { value: 'new', 'data-say': 'नया ग्राहक|naya grahak|new customer' }, 'New customer'),
+      ...customers.map((customer) => h('option', { value: customer.id,
+        'data-say': spokenAliases(customer.name, `${customer.name} चुनें`, `choose ${customer.name}`),
+      }, customer.name)));
     const key = customerKey(name.value);
     const exact = customers.filter((customer) => key && [customer.name, customer.name_hi]
       .some((value) => customerKey(value) === key));
@@ -56,6 +64,7 @@ function openImporter(card, ctx) {
     const cell = (label, input) => h('td', {}, h('label', {}, h('span', { class: 'importer-mobile-label' }, label), input));
     const removeButton = h('button', {
       type: 'button', class: 'btn', 'aria-label': 'Remove this row', onclick: () => remove(row),
+      'data-say': 'पंक्ति हटाएँ|row hatayein|remove this row',
     }, 'Remove');
     row.element = h('tr', {}, cell('Notebook name', name), cell('Amount (₹)', amount), cell('Khata account', match),
       h('td', {}, removeButton));
@@ -79,7 +88,8 @@ function openImporter(card, ctx) {
     return true;
   }
 
-  const addDictated = h('button', { type: 'button', class: 'btn', onclick: () => {
+  const addDictated = h('button', { type: 'button', class: 'btn',
+    'data-say': 'जाँच की लिस्ट में जोड़ें|jaanch ki list mein jodein|add to review table', onclick: () => {
     const drafts = dictatedRows(bulk.value);
     if (drafts.length && addRows(drafts)) {
       bulk.value = '';
@@ -113,9 +123,9 @@ function openImporter(card, ctx) {
     }
   }
 
-  const photoInput = (label, capture) => h('label', { class: 'importer-photo' }, label,
+  const photoInput = (label, say, capture) => h('label', { class: 'importer-photo' }, label,
     h('input', {
-      type: 'file', accept: 'image/*', capture, disabled: !card.photo_enabled, onchange: extract,
+      type: 'file', accept: 'image/*', capture, disabled: !card.photo_enabled, onchange: extract, 'data-say': say,
     }));
   const headings = ['Notebook name', 'Amount (₹)', 'Khata account', ''];
   editor.append(
@@ -123,7 +133,8 @@ function openImporter(card, ctx) {
     h('p', {}, card.photo_enabled
       ? 'Photo reading sends the image to the configured AI provider. Check its results against your notebook.'
       : 'Photo reading: key not set. Type or dictate your balances below.'),
-    h('div', { class: 'importer-actions' }, photoInput('Choose a photo'), photoInput('Use camera', 'environment')),
+    h('div', { class: 'importer-actions' }, photoInput('Choose a photo', 'फ़ोटो चुनें|photo chunein|choose a photo'),
+      photoInput('Use camera', 'कैमरा खोलें|camera kholein|use camera', 'environment')),
     h('label', {}, 'Type or dictate rows', bulk),
     addDictated,
     h('table', { class: 'table importer-table' },

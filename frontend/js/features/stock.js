@@ -1,5 +1,5 @@
 import { registerCard, registerView } from '../registry.js';
-import { formatMoney, formatWhen, h, rupees, safeUrl } from '../ui.js';
+import { formatMoney, formatWhen, h, rupees, safeUrl, spokenAliases } from '../ui.js';
 import { renderRequests } from './requests.js';
 
 const amount = (paise) => paise == null ? '—' : formatMoney(rupees(paise));
@@ -19,16 +19,18 @@ function table(headers, rows) {
         : h('td', {}, cell)))))));
 }
 
-function orderLink(url) {
+function orderLink(url, supplier) {
   const href = url && safeUrl(url);
-  return href ? h('a', { class: 'btn', href, target: '_blank', rel: 'noopener noreferrer' }, 'WhatsApp order') : null;
+  return href ? h('a', { class: 'btn', href, target: '_blank', rel: 'noopener noreferrer',
+    'data-say': spokenAliases(`${supplier} का ऑर्डर`, `${supplier} ka order`, `order from ${supplier}`, 'WhatsApp order'),
+  }, 'WhatsApp order') : null;
 }
 
 function reorder(groups, hasProducts = true) {
   if (!hasProducts) return h('p', { class: 'empty' }, 'Saamaan jodne ke baad kam stock yahan dikhega.');
   if (!groups.length) return h('p', { class: 'empty' }, 'Abhi mangwane ki zarurat nahi hai.');
   return groups.map(group => h('section', { class: 'inventory-group' },
-    h('header', { class: 'inventory-group-head' }, h('h3', {}, group.supplier), orderLink(group.draft)),
+    h('header', { class: 'inventory-group-head' }, h('h3', {}, group.supplier), orderLink(group.draft, group.supplier)),
     table(['Saamaan', 'Bacha', 'Limit', 'Mangwana'], group.items.map(item => [
       item.name, quantity(item.stock, item.unit), quantity(item.reorder_level, item.unit),
       quantity(item.suggested_qty, item.unit),
@@ -61,10 +63,14 @@ registerView({
     const { products = [], purchases = [], reorder: groups = [] } = state.features?.stock ?? {};
     return h('div', { class: 'inventory-view' },
       h('div', { class: 'inventory-actions' },
-        h('button', { type: 'button', class: 'btn', onclick: () => ctx.send('kal kya mangwana hai', { source: 'button' }) }, 'Mangwane ki list'),
-        h('button', { type: 'button', class: 'btn', onclick: () => ctx.send('is hafte kitna kamaya', { source: 'button' }) }, 'Hafte ka munafa'),
-        h('button', { type: 'button', class: 'btn', onclick: () => ctx.send('sabse zyada kya bik raha hai', { source: 'button' }) }, 'Sabse zyada bika'),
-        h('button', { type: 'button', class: 'btn', onclick: () => ctx.send('is hafte vs pichhle hafte', { source: 'button' }) }, 'Hafte ki tulna')),
+        h('button', { type: 'button', class: 'btn', 'data-say': 'मँगवाने की लिस्ट|mangwane ki list|reorder list',
+          onclick: () => ctx.send('kal kya mangwana hai', { source: 'button' }) }, 'Mangwane ki list'),
+        h('button', { type: 'button', class: 'btn', 'data-say': 'हफ़्ते का मुनाफ़ा|hafte ka munafa|weekly profit',
+          onclick: () => ctx.send('is hafte kitna kamaya', { source: 'button' }) }, 'Hafte ka munafa'),
+        h('button', { type: 'button', class: 'btn', 'data-say': 'सबसे ज़्यादा बिका|sabse zyada bika|best sellers',
+          onclick: () => ctx.send('sabse zyada kya bik raha hai', { source: 'button' }) }, 'Sabse zyada bika'),
+        h('button', { type: 'button', class: 'btn', 'data-say': 'हफ़्ते की तुलना|hafte ki tulna|compare weeks',
+          onclick: () => ctx.send('is hafte vs pichhle hafte', { source: 'button' }) }, 'Hafte ki tulna')),
       card('Stock ki list', stockList(products)),
       card('Mangwane ki list', reorder(groups, products.length > 0)),
       card('Recent khareed', purchaseHistory(purchases)),

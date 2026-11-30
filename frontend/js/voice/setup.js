@@ -1,5 +1,5 @@
 import { insertDictation, watchDictation } from './dictation.js';
-import { speechLanguages } from './languages.js';
+import { speechLanguageOption, speechLanguages } from './languages.js';
 import { flowShortcut } from './panel.js';
 import { VoiceInput } from './speech.js';
 
@@ -18,33 +18,33 @@ export function mountSetup(dialog, { prefs, voice, pause, create, demo, onComple
   dialog.innerHTML = `
     <header class="card-head setup-heading">
       <h1 class="card-title" id="setup-title" tabindex="-1"><span lang="hi">नमस्ते!</span> BolDukaan</h1>
-      <button type="button" class="btn" data-setup="close" aria-label="Close setup">×</button>
+      <button type="button" class="btn" data-setup="close" aria-label="Close setup" data-say="सेटअप बंद करें|setup band karein|close setup">×</button>
     </header>
     <section class="setup-step" data-setup="test-step" aria-labelledby="setup-test-title">
       <h2 class="card-title" id="setup-test-title"><span lang="hi">भाषा और माइक</span> <span class="card-title-en">Language and mic</span></h2>
       <label><span lang="hi">बोलने की भाषा</span> <span class="card-title-en">Speech language</span>
-        <select data-setup="language"></select>
+        <select data-setup="language" data-say="भाषा चुनें|bhasha chunein|choose language"></select>
       </label>
       <p lang="hi">बोलिए: “नमस्ते”। ब्राउज़र पूछे तो माइक की अनुमति दें।</p>
       <div class="setup-actions">
-        <button type="button" class="btn btn--primary" data-setup="test">माइक जाँचें <span lang="en">Test mic</span></button>
-        <button type="button" class="btn" data-setup="flow">Wispr Flow आज़माएँ</button>
+        <button type="button" class="btn btn--primary" data-setup="test" data-say="माइक जाँचें|mic jaanchein|test mic">माइक जाँचें <span lang="en">Test mic</span></button>
+        <button type="button" class="btn" data-setup="flow" data-say="विस्पर फ्लो आज़माएँ|wispr flow azmayein|try Wispr Flow">Wispr Flow आज़माएँ</button>
       </div>
       <p data-setup="transcript" class="setup-transcript" hidden><strong lang="hi">सुना</strong> <q></q></p>
       <p data-setup="mic-status" role="status"></p>
       <details class="setup-help" data-setup="troubleshoot">
-        <summary>माइक नहीं चला? <span lang="en">Mic help</span></summary>
+        <summary data-say="माइक की मदद|mic ki madad|mic help">माइक नहीं चला? <span lang="en">Mic help</span></summary>
         <p>Browser ke site settings mein Microphone → Allow chuniye. Chrome ya Edge mein internet ke saath phir try karein. Aap type bhi kar sakte hain.</p>
       </details>
       <div class="setup-step" data-setup="flow-test" hidden>
         <p>` + flowShortcut + `</p>
         <label><span lang="hi">यहाँ “नमस्ते” बोलिए</span>
-          <input type="text" data-setup="flow-input" autocomplete="off" maxlength="100">
+          <input type="text" data-setup="flow-input" autocomplete="off" maxlength="100" data-say="फ़्लो टेस्ट लिखें|flow test likhein|Flow test field">
         </label>
         <p data-setup="flow-status" role="status"></p>
         <p>BolDukaan mein Wispr Flow ka text pehle dikhta hai. Chalane ke liye Run command dabaiye ya Enter dabaiye.</p>
       </div>
-      <button type="button" class="btn btn--primary" data-setup="next">आगे बढ़ें <span lang="en">Continue</span></button>
+      <button type="button" class="btn btn--primary" data-setup="next" data-say="आगे बढ़ें|aage badhein|continue|next">आगे बढ़ें <span lang="en">Continue</span></button>
     </section>
     <section class="setup-step" data-setup="shop-step" aria-labelledby="setup-shop-title" hidden>
       <h2 class="card-title" id="setup-shop-title" tabindex="-1"><span lang="hi">अपनी दुकान शुरू करें</span> <span class="card-title-en">Start your shop</span></h2>
@@ -53,28 +53,28 @@ export function mountSetup(dialog, { prefs, voice, pause, create, demo, onComple
         <fieldset class="setup-step">
           <div class="setup-name">
             <label><span lang="hi">दुकान का नाम</span> <span class="card-title-en">Shop name</span>
-              <input type="text" name="name" required maxlength="100" autocomplete="organization">
+              <input type="text" name="name" required maxlength="100" autocomplete="organization" data-say="दुकान का नाम लिखें|dukaan ka naam likhein|shop name field">
             </label>
-            <button class="btn" type="button" data-setup="shop-mic" aria-label="Dictate shop name">बोलें</button>
+            <button class="btn" type="button" data-setup="shop-mic" aria-label="Dictate shop name" data-say="दुकान का नाम बोलें|dukaan ka naam bolein|dictate shop name">बोलें</button>
           </div>
           <div class="setup-name">
             <label><span lang="hi">मालिक का नाम</span> <span class="card-title-en">Owner name</span>
-              <input type="text" name="owner" required maxlength="100" autocomplete="name">
+              <input type="text" name="owner" required maxlength="100" autocomplete="name" data-say="मालिक का नाम लिखें|maalik ka naam likhein|owner name field">
             </label>
-            <button class="btn" type="button" data-setup="owner-mic" aria-label="Dictate owner name">बोलें</button>
+            <button class="btn" type="button" data-setup="owner-mic" aria-label="Dictate owner name" data-say="मालिक का नाम बोलें|maalik ka naam bolein|dictate owner name">बोलें</button>
           </div>
           <label><span lang="hi">UPI ID (वैकल्पिक)</span> <span class="card-title-en">Optional</span>
-            <input type="text" name="upi" maxlength="192" inputmode="email" autocomplete="off" spellcheck="false">
+            <input type="text" name="upi" maxlength="192" inputmode="email" autocomplete="off" spellcheck="false" data-say="यूपीआई आईडी लिखें|UPI ID likhein|UPI ID field">
           </label>
           <div class="setup-actions">
-            <button type="submit" class="btn btn--primary">अपनी दुकान शुरू करें</button>
-            <button type="button" class="btn" data-setup="demo">डेमो दुकान देखिए</button>
+            <button type="submit" class="btn btn--primary" data-say="अपनी दुकान शुरू करें|apni dukaan shuru karein|start my shop">अपनी दुकान शुरू करें</button>
+            <button type="button" class="btn" data-setup="demo" data-say="डेमो दुकान देखिए|demo dukaan dekhiye|open demo shop">डेमो दुकान देखिए</button>
           </div>
         </fieldset>
       </form>
       <p data-setup="shop-status" role="status"></p>
       <p>Demo dukaan mein namoona data aur chhota tour hai.</p>
-      <button type="button" class="btn" data-setup="back">वापस <span lang="en">Back</span></button>
+      <button type="button" class="btn" data-setup="back" data-say="वापस|wapas|back">वापस <span lang="en">Back</span></button>
     </section>`;
 
   const controls = Object.fromEntries(Array.from(dialog.querySelectorAll('[data-setup]'),
@@ -174,7 +174,7 @@ export function mountSetup(dialog, { prefs, voice, pause, create, demo, onComple
   function setLanguages(list = languages) {
     languages = list;
     const options = speechLanguages(list);
-    controls.language.replaceChildren(...options.map(([code, label]) => new Option(label, code)));
+    controls.language.replaceChildren(...options.map(speechLanguageOption));
     controls.language.value = options.some(([code]) => code === voice.language) ? voice.language : options[0][0];
   }
 

@@ -166,8 +166,9 @@ export function mountTour(root, { send, reset, state, reply, dismissReply }) {
     draw(true);
   }
 
-  function button(label, onclick, primary = false) {
-    return h('button', { class: primary ? 'btn btn--primary' : 'btn', type: 'button', onclick, disabled: busy }, label);
+  function button(label, say, onclick, primary = false) {
+    return h('button', { class: primary ? 'btn btn--primary' : 'btn', type: 'button', 'data-say': say,
+      onclick, disabled: busy }, label);
   }
 
   function draw(moveFocus = false) {
@@ -178,7 +179,7 @@ export function mountTour(root, { send, reset, state, reply, dismissReply }) {
       const launch = button([
         h('span', { lang: 'hi' }, 'देखिए कैसे चलता है'),
         h('span', { class: 'tour-english', lang: 'en' }, 'Take the 60-second tour'),
-      ], () => show('intro'));
+      ], 'देखिए कैसे चलता है|dekhiye kaise chalta hai|take the tour|take the 60-second tour', () => show('intro'));
       launch.classList.add('tour-launch');
       root.replaceChildren(launch);
       if (moveFocus) launch.focus();
@@ -192,11 +193,14 @@ export function mountTour(root, { send, reset, state, reply, dismissReply }) {
       ? 'Closed with zero itemised bills. The counter reply shows the full breakdown.'
       : 'This resets the demo shop. Each button sends a line to the counter, so you can follow along without a mic.');
     const controls = view === 'intro'
-      ? [button('Start fresh demo', begin, true), button('Cancel', () => show('welcome'))]
+      ? [button('Start fresh demo', 'नया डेमो शुरू करें|naya demo shuru karein|start fresh demo', begin, true),
+        button('Cancel', 'रद्द करें|radd karein|cancel', () => show('welcome'))]
       : view === 'done'
-        ? [button('Restart tour', () => show('intro'), true), button('Done', () => show('welcome'))]
-        : [button(pending ? 'Confirm · Haan' : 'Run this line', run, true),
-          button(message ? 'Restart tour' : 'Exit tour', () => show(message ? 'intro' : 'welcome'))];
+        ? [button('Restart tour', 'टूर फिर शुरू करें|tour phir shuru karein|restart tour', () => show('intro'), true),
+          button('Done', 'हो गया|ho gaya|done', () => show('welcome'))]
+        : [button(pending ? 'Confirm · Haan' : 'Run this line', pending ? 'हाँ|haan|yes|confirm' : 'यह बात चलाएँ|yeh baat chalayein|run this line', run, true),
+          message ? button('Restart tour', 'टूर फिर शुरू करें|tour phir shuru karein|restart tour', () => show('intro'))
+            : button('Exit tour', 'टूर बंद करें|tour band karein|exit tour', () => show('welcome'))];
     root.replaceChildren(h('section', { class: 'tour-card', 'aria-labelledby': 'judge-tour-title', 'aria-busy': busy },
       h('header', { class: 'tour-head' }, title,
         step ? h('p', { class: 'tour-progress' }, `Step ${index + 1} of ${steps.length}`) : null),

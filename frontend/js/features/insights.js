@@ -1,5 +1,5 @@
 import { registerCard, registerView } from '../registry.js';
-import { formatQty, h } from '../ui.js';
+import { formatQty, h, spokenAliases } from '../ui.js';
 import { commandButton, dataTable, drawerCard, estimateCard, moneyPaise, timeOf } from './galla.js';
 import { renderExpenses } from './expenses.js';
 
@@ -32,16 +32,18 @@ registerCard('insights.day', (card, ctx) => {
         h('span', {}, `Aaj · ${timeOf(card.end)} tak`)),
       breakdown('Bikri aur jama', rows),
       card.bill_ids.length ? h('details', { class: 'galla-detail' },
-        h('summary', {}, `${card.bill_count} bill`),
-        h('div', { class: 'galla-actions' }, card.bill_ids.map((id) => commandButton(`Bill ${id}`, `bill number ${id} dikhao`, ctx))),
+        h('summary', { 'data-say': 'आज के बिल|aaj ke bill|today’s bills' }, `${card.bill_count} bill`),
+        h('div', { class: 'galla-actions' }, card.bill_ids.map((id) =>
+          commandButton(`Bill ${id}`, `bill number ${id} dikhao`, ctx, `show bill ${id}`))),
       ) : h('p', { class: 'empty' }, 'Aaj koi bill nahi bana.'),
       card.top_items.length ? h('details', { class: 'galla-detail' },
-        h('summary', {}, 'Sabse zyada bike'),
+        h('summary', { 'data-say': 'सबसे ज़्यादा बिके|sabse zyada bike|top sellers' }, 'Sabse zyada bike'),
         dataTable('Sabse zyada bike', ['Samaan', 'Kitna', 'Bikri'], card.top_items.map((item) => [
           item.name, formatQuantity(item.qty, item.unit), moneyPaise(item.sales_paise),
         ])),
       ) : null,
-      h('details', { class: 'galla-detail' }, h('summary', {}, `Stock kam · ${card.low_stock.length}`),
+      h('details', { class: 'galla-detail' },
+        h('summary', { 'data-say': 'कम स्टॉक|stock kam|low stock' }, `Stock kam · ${card.low_stock.length}`),
         card.low_stock.length ? dataTable('Kam stock', ['Samaan', 'Bacha'], card.low_stock.map((item) => [
           item.name, formatQuantity(item.stock, item.unit),
         ])) : h('p', { class: 'empty' }, 'Kisi cheez ka stock kam nahi hai.'),
@@ -54,6 +56,7 @@ registerCard('insights.day', (card, ctx) => {
 
 registerCard('insights.week', (card, ctx) => {
   const dateLabel = new Intl.DateTimeFormat('hi-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
+  const englishDate = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
   return h('section', { class: 'card galla-card' },
     h('header', { class: 'card-head' }, h('h2', { class: 'card-title' }, 'पिछले 7 दिन · 7-day sales')),
     card.closed_days ? h('p', {}, `${card.closed_days} din ki andaazi bikri `,
@@ -61,11 +64,13 @@ registerCard('insights.week', (card, ctx) => {
     card.days.map((day) => {
       const estimate = day.sales_estimate;
       const closed = estimate.total_paise != null;
-      const label = dateLabel.format(new Date(`${day.date}T00:00:00+05:30`));
+      const date = new Date(`${day.date}T00:00:00+05:30`);
+      const label = dateLabel.format(date);
       const status = closed ? `Andaaza ${moneyPaise(estimate.total_paise)}`
         : day.bill_count ? `Bill ${moneyPaise(day.billed_paise)}` : 'Galla baaki';
       return h('details', { class: 'galla-detail' },
-        h('summary', {}, h('span', {}, label), h('span', { class: 'num' }, status)),
+        h('summary', { 'data-say': spokenAliases(label, `show ${englishDate.format(date)}`) },
+          h('span', {}, label), h('span', { class: 'num' }, status)),
         breakdown(label, [
           ['Udhaar diya', day.udhaar_given_paise], ['Udhaar jama', day.collected_paise],
           ...(day.bill_count && !closed ? [['Bill · Nakad', day.billed_cash_paise]] : []),
@@ -86,12 +91,14 @@ registerCard('insights.bill', ({ bill, lines, payments, ledger, stock }) =>
       line.name, formatQuantity(line.qty, line.unit), moneyPaise(line.line_paise),
     ])),
     payments.length ? breakdown('Kaise chukaya', payments.map((entry) => [MODE[entry.mode], entry.amount_paise])) : null,
-    ledger.length ? h('details', { class: 'galla-detail' }, h('summary', {}, 'Khata ki entries'),
+    ledger.length ? h('details', { class: 'galla-detail' },
+      h('summary', { 'data-say': 'खाते की एंट्री|khata ki entries|khata entries' }, 'Khata ki entries'),
       dataTable('Khata ki entries', ['Entry', 'Kaam', 'Rakam'], ledger.map((entry) => [
         `#${entry.id}`, TYPE[entry.type], moneyPaise(entry.delta_paise),
       ])),
     ) : null,
-    stock.length ? h('details', { class: 'galla-detail' }, h('summary', {}, 'Stock ki entries'),
+    stock.length ? h('details', { class: 'galla-detail' },
+      h('summary', { 'data-say': 'स्टॉक की एंट्री|stock ki entries|stock entries' }, 'Stock ki entries'),
       dataTable('Stock ki entries', ['Samaan', 'Kaam', 'Kitna'], stock.map((entry) => [
         entry.name, TYPE[entry.type], formatQuantity(entry.qty, entry.unit),
       ])),
@@ -114,9 +121,9 @@ registerView({
     if (!drawer) return h('p', { class: 'empty' }, 'Galla khul raha hai…');
     return h('div', { class: 'galla-view' },
       h('div', { class: 'galla-actions' },
-        commandButton('Din ka hisaab', 'din ka hisaab', ctx),
-        commandButton('Pichhle 7 din', 'hafte ka hisaab', ctx),
-        commandButton('Kisse paise lene hain?', 'kisse paise lene hain', ctx),
+        commandButton('Din ka hisaab', 'din ka hisaab', ctx, 'day summary'),
+        commandButton('Pichhle 7 din', 'hafte ka hisaab', ctx, 'last seven days'),
+        commandButton('Kisse paise lene hain?', 'kisse paise lene hain', ctx, 'outstanding balances'),
       ),
       estimateCard(drawer.sales_estimate, ctx),
       state.today?.bills_count === 0 ? null : drawerCard(drawer, ctx),

@@ -10,21 +10,21 @@ export const flowShortcut = android
 export function createVoicePanel(settingsRoot, bubbleRoot) {
   settingsRoot.innerHTML = `
     <div class="voice-settings">
-      <label>Speech language <select data-voice="language"></select></label>
-      <button class="btn" type="button" data-voice="open" aria-expanded="false">Voice options</button>
+      <label>Speech language <select data-voice="language" data-say="बोलने की भाषा|bolne ki bhasha|speech language"></select></label>
+      <button class="btn" type="button" data-voice="open" aria-expanded="false" data-say="आवाज़ के विकल्प|awaaz ke vikalp|voice options">Voice options</button>
     </div>
     <div class="voice-intro card" data-voice="intro" hidden>
       <strong>Speak with BolDukaan</strong>
       <p>${browserMicHint} Tap Ctrl + Space to start or stop. Browser speech recognition needs internet.</p>
       <p>Turn on Wispr Flow mode in Voice options to dictate into the command field. Review the text, then choose Run command or press Enter.</p>
-      <button type="button" class="btn" data-voice="dismiss">Got it</button>
+      <button type="button" class="btn" data-voice="dismiss" data-say="समझ गए|samajh gaye|got it">Got it</button>
     </div>`;
 
   bubbleRoot.innerHTML = `
     <section class="voice-bubble" aria-label="Voice options" data-voice="bubble" popover="manual" hidden>
       <header class="voice-bubble-head">
         <strong>BolDukaan voice</strong>
-        <button type="button" data-voice="close" aria-label="Close voice options">×</button>
+        <button type="button" data-voice="close" aria-label="Close voice options" data-say="आवाज़ के विकल्प बंद करें|awaaz ke vikalp band karein|close voice options">×</button>
       </header>
       <p class="voice-bubble-status" data-voice="status" role="status"></p>
       <div class="voice-level" data-voice="meter" aria-hidden="true" hidden></div>
@@ -33,27 +33,29 @@ export function createVoicePanel(settingsRoot, bubbleRoot) {
         <span class="pill voice-flow-chip">Wispr Flow dictation</span>
         <p data-voice="review-hint">Check what we heard</p>
         <p class="voice-bubble-transcript" data-voice="preview"></p>
-        <button type="button" class="btn btn--primary" data-voice="use">Run command</button>
-        <button type="button" class="btn" data-voice="edit">Edit</button>
+        <button type="button" class="btn btn--primary" data-voice="use" data-say="कमांड चलाएँ|command chalayein|run command">Run command</button>
+        <button type="button" class="btn" data-voice="edit" data-say="बात बदलें|baat badlein|edit command|edit">Edit</button>
       </div>
       <label class="voice-draft" data-voice="draft-label" hidden>Command
-        <input type="text" data-voice="draft" maxlength="500" autocomplete="off" enterkeyhint="send">
+        <input type="text" data-voice="draft" maxlength="500" autocomplete="off" enterkeyhint="send" data-say="कमांड लिखें|command likhein|command field">
       </label>
       <div class="voice-bubble-actions">
-        <button class="btn btn--primary" type="button" data-voice="mic">Start mic</button>
-        <button class="btn" type="button" data-voice="hands" aria-pressed="false">Hands-free</button>
+        <button class="btn btn--primary" type="button" data-voice="mic" data-say="वॉइस माइक चालू करें|voice mic chalu karein|start mic">Start mic</button>
+        <button class="btn" type="button" data-voice="hands" aria-pressed="false" data-say="बिना हाथ लगाए|bina haath lagaye|hands-free">Hands-free</button>
       </div>
       <label class="voice-wake">Wake word
-        <select data-voice="wake">
-          <option value="">None</option><option>BolDukaan</option><option>bhaiya</option>
+        <select data-voice="wake" data-say="जगाने का शब्द|jagane ka shabd|wake word">
+          <option value="" data-say="कोई नहीं|koi nahi|none">None</option>
+          <option data-say="बोल दुकान|BolDukaan">BolDukaan</option>
+          <option data-say="भैया|bhaiya|brother">bhaiya</option>
         </select>
       </label>
-      <label class="voice-flow-toggle"><input type="checkbox" data-voice="flow"> Wispr Flow</label>
+      <label class="voice-flow-toggle"><input type="checkbox" data-voice="flow" data-say="विस्पर फ्लो बदलें|wispr flow badlein|toggle Wispr Flow"> Wispr Flow</label>
       <label class="voice-flow-toggle" data-voice="auto-label" hidden>
-        <input type="checkbox" data-voice="auto"> Automatically run Wispr Flow commands after a pause
+        <input type="checkbox" data-voice="auto" data-say="फ्लो अपने आप चलाएँ|flow apne aap chalayein|automatically run Wispr Flow commands"> Automatically run Wispr Flow commands after a pause
       </label>
       <details data-voice="help">
-        <summary>Use with Wispr Flow</summary>
+        <summary data-say="विस्पर फ्लो की मदद|wispr flow ki madad|use with Wispr Flow">Use with Wispr Flow</summary>
         <p>${browserMicHint} Open Wispr Flow mode in Voice options to dictate with the Wispr Flow app.</p>
         <p>Windows: focus a text field and hold Ctrl + Win, or use your configured shortcut.</p>
         <p>Android: focus a text field and tap the Flow bubble.</p>

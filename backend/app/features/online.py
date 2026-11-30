@@ -110,7 +110,8 @@ def _payment_section(uri: str | None, label: str, *, demo: bool = False) -> str:
         return ""
     return (f'<section class="public-section public-payment"><h2>{escape(label)}</h2>'
             f'<img class="public-qr" src="{escape(qr_image(uri), quote=True)}" alt="UPI QR" width="160" height="160">'
-            f'<a class="public-button" href="{escape(uri, quote=True)}">{escape(label)}</a></section>')
+            f'<a class="public-button" href="{escape(uri, quote=True)}"'
+            f' data-say="यूपीआई से भुगतान करें|UPI se pay karein|pay by UPI">{escape(label)}</a></section>')
 
 
 @public_router.get("/dukaan/{slug}", response_class=HTMLResponse)
@@ -121,13 +122,15 @@ def _storefront(request: Request, slug: str):
         catalog = _catalog(db, shop["id"])
     title = shop["name"]
     rows = "".join(
-        f'<label class="public-item"><input type="checkbox" name="item" value="{row["id"]}">'
+        f'<label class="public-item"><input type="checkbox" name="item" value="{row["id"]}"'
+        f' data-say="{escape(row["name"].replace("|", " "), quote=True)} चुनें|select {escape(row["name"].replace("|", " "), quote=True)}">'
         f'<span><strong>{escape(row["name"])}</strong><small>{escape(qty_label(row["stock"], row["unit"]))} stock mein</small></span>'
         f'<span>{money(row["price_paise"])} / {escape(row["unit"])}</span></label>' for row in catalog
     )
     order_url = escape(_shop_path(slug) + "/order", quote=True)
     order = (f'<form action="{order_url}" method="get">{rows}'
-             '<button class="public-button" type="submit">WhatsApp par order karein</button></form>') if rows else '<p>Abhi order ke liye koi saamaan listed nahi hai. Baad mein phir dekhein.</p>'
+             '<button class="public-button" type="submit" data-say="व्हाट्सऐप पर ऑर्डर करें|WhatsApp par order karein|order on WhatsApp">'
+             'WhatsApp par order karein</button></form>') if rows else '<p>Abhi order ke liye koi saamaan listed nahi hai. Baad mein phir dekhein.</p>'
     body = (f'<header class="public-heading"><h1>{escape(title)}</h1></header>'
             f'<section class="public-section"><h2>Stock mein</h2>{order}</section>'
             + _payment_section(_pay_url(shop), "UPI se pay karein", demo=bool(shop["is_demo"])))

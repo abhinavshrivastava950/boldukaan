@@ -1,5 +1,5 @@
 import { registerCard, registerPanel, registerView } from '../registry.js';
-import { formatWhen, h, safeUrl } from '../ui.js';
+import { formatWhen, h, safeUrl, spokenAliases } from '../ui.js';
 
 function requestRows(entries, ready) {
   if (!entries.length) return h('p', { class: 'empty' }, ready ? 'Abhi kisi ka saamaan nahi aaya.'
@@ -10,7 +10,10 @@ function requestRows(entries, ready) {
       h('div', {},
         h('strong', {}, entry.item_name),
         h('span', { class: 'request-details' }, entry.customer_name, ' · ', formatWhen(entry.created_at))),
-      ready && href ? h('a', { class: 'btn', href, target: '_blank', rel: 'noopener noreferrer' }, 'WhatsApp draft') : null);
+      ready && href ? h('a', { class: 'btn', href, target: '_blank', rel: 'noopener noreferrer',
+        'data-say': spokenAliases(`${entry.customer_name} को खबर दें`, `${entry.customer_name} ko khabar dein`,
+          `notify ${entry.customer_name}`, 'WhatsApp draft'),
+      }, 'WhatsApp draft') : null);
   }));
 }
 
@@ -41,7 +44,8 @@ registerPanel({
       h('header', { class: 'card-head' },
         h('h2', { class: 'card-title' }, 'Grahakon ka saamaan aa gaya'),
         h('span', { class: 'pill num' }, String(count))),
-      h('button', { type: 'button', class: 'btn', onclick: () => ctx.navigate('requests') }, 'Requests dekhein'));
+      h('button', { type: 'button', class: 'btn', 'data-say': 'ग्राहकों की माँग देखें|grahakon ki maang dekhein|view requests',
+        onclick: () => ctx.navigate('requests') }, 'Requests dekhein'));
   },
 });
 
