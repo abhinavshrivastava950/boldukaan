@@ -1277,11 +1277,14 @@ class UpiFeature(Feature):
             name = customer["name"]
             labels.append(f"{money(old)} {name} ke purane udhaar mein jama")
             spoken.append(f"{money_say(old)} {customer['name_hi']} के पुराने उधार में जमा")
-            advance = old - max(0, ctx.shop.balance(customer["id"]) +
-                                (row["old_udhaar_paise"] if row["customer_id"] == customer["id"] else 0))
-            if advance > 0:
-                tail = f" {money(advance)} advance jama hoga."
-                tail_hi = f" {money_say(advance)} एडवांस जमा होगा।"
+            if row["ledger_id"] and row["customer_id"] == customer["id"]:
+                # The current posting will be reversed before this replacement.
+                advance = old - max(0, ctx.shop.balance(customer["id"]) + row["old_udhaar_paise"])
+                if advance > 0:
+                    tail = f" {money(advance)} advance jama hoga."
+                    tail_hi = f" {money_say(advance)} एडवांस जमा होगा।"
+            else:
+                action = dict(action, ledger_review=[{"type": "payment", "customer_id": customer["id"], "amount_paise": old}])
         return ctx.shop.confirm(action, f"{label}: {' aur '.join(labels)} likhun?{tail}",
                                 f"{label_hi}: {' और '.join(spoken)} लिखूँ?{tail_hi}",
                                 card={"type": "upi.classification", "receipt": row, "customer_name": name,
