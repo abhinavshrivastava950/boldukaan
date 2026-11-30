@@ -174,7 +174,9 @@ def test_classification_reuses_payment_duplicate_readback():
 ])
 def test_classification_uses_spoken_amount_reference_or_payer(phrase, kind, amount):
     shop = Shop(Database(":memory:"))
-    shop.handle("You received ₹500 from Sita. UPI Ref ACC8500")
+    incoming = shop.handle("You received ₹500 from Sita. UPI Ref ACC8500")
+    if incoming["status"] == "asked":
+        shop.handle("nahi")  # Keep the receipt while dismissing the separate inbox-match proposal.
     _receipt(shop)
     review = shop.handle(phrase, "voice")
     assert review["status"] == "asked"
