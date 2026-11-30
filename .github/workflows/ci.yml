@@ -50,6 +50,27 @@ jobs:
       - name: Voice router and wake word tests
         run: node --test frontend/tests/*.test.mjs
 
+  mobile-e2e:
+    name: Mobile first-close journey (Chrome)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CHROME_PATH: google-chrome
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install backend
+        run: python -m pip install -r backend/requirements.txt
+      - name: Run first-close flow at 390x844
+        run: node tests/e2e/phase5-hisaab.mjs
+
   docker:
     name: Docker image starts with no keys
     runs-on: ubuntu-latest
