@@ -250,6 +250,20 @@ Writes through REST follow the same validation as voice and accept an
 
 ### 6.1 Screen-facing contracts (_binding_)
 
+**Multi-entry review** — a single utterance with several drawer or khata entries
+returns an asked reply with `card.type = "galla.batch"`. The review is also
+available at `state.pending.card`. The card has `rows`, `ready`, `problems`,
+and `unresolved` (unrecognized clauses). Each row has a stable, 1-based `id`,
+`kind` (`opening`, `payout`, `repayment`, `credit`, or `count`), `label`,
+`amount_paise`, `note`, `pay_mode`, `customer_id`, `customer_name`, and
+`missing`. Rows that still need a customer may include `customers` with the
+suggested full names. Amounts and customer IDs can be null while a review is
+incomplete. If a count needs an opening float, the engine adds a row for it.
+Use the confirmation action's `pending_id` for taps. Confirmation writes the
+reviewed entries in one transaction, recording the count after its inputs.
+The closing reply uses the usual `galla.count` card. One undo reverses the
+entire batch.
+
 The screen builds against these shapes; the backend owner implements them.
 Money is always `*_paise` (integers).
 
