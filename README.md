@@ -51,8 +51,8 @@ The animation above is one close, from the spoken sentence to the saved record. 
 </div>
 
 <p align="center">
-  <img src="docs/img/close-review-wide.png" width="100%" alt="Close review on a 1440 pixel desktop screen"><br>
-  <sub><b>Desktop</b> · the same close review at 1440px</sub>
+  <img src="docs/img/home-wide.png" width="100%" alt="BolDukaan Counter on a 1440 pixel desktop screen with the voice capsule at the centre"><br>
+  <sub><b>Desktop</b> · the Counter at 1440px, the mic at the centre</sub>
 </p>
 
 Phone captures are 390 CSS px at 2x, taken from the running app with synthetic demo data.
