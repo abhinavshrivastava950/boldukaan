@@ -205,7 +205,7 @@ function receiptActions(row, ctx) {
     receiptSplit(row, ctx));
 }
 
-export function renderCloseUpi(entries, ctx) {
+export function renderCloseUpi(entries, ctx, { includeImports = true } = {}) {
   const receipts = entries ?? [];
   const rows = receipts.filter((entry) => ['upi_inbox', 'upi_statement'].includes(entry.source)
     && (entry.matched === 'unassigned' || entry.classification_id));
@@ -215,9 +215,9 @@ export function renderCloseUpi(entries, ctx) {
     h('header', { class: 'card-head' }, h('h2', { class: 'card-title' }, 'UPI ka hisaab'),
       entries ? h('span', { class: 'upi-actions' }, 'UPI se aaye', h('strong', { class: 'num upi-total' }, rupees(received))) : null),
     unresolved ? h('p', {}, `${rupees(unresolved)} ka hisaab baaki`) : null,
-    h('details', { class: 'upi-group' },
+    includeImports ? h('details', { class: 'upi-group' },
       h('summary', { 'data-say': 'यूपीआई मैसेज डालें|UPI messages dalein|import UPI messages' }, 'UPI SMS ya statement daliye'),
-      bulkUpload(ctx), statementUpload(ctx)),
+      bulkUpload(ctx), statementUpload(ctx)) : null,
     rows.length ? h('ul', { class: 'upi-entries' }, rows.map((row) => h('li', {
       class: 'upi-classify-row', 'data-receipt-id': row.receipt_id,
     },
