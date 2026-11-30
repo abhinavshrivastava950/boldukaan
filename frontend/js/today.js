@@ -1,7 +1,8 @@
-import { $, replay, rupees, setMoney } from './ui.js';
+import { $, formatMoney, replay, rupees, setMoney } from './ui.js';
 
 const sales = $('#today-sales');
 const salesLabel = $('#today-sales-label');
+const unclassifiedUpi = $('#today-sales-unclassified');
 const cash = $('#today-cash');
 const upi = $('#today-upi');
 const udhaar = $('#today-udhaar');
@@ -12,6 +13,9 @@ export function renderToday({ today, features }, flashAll, firstPaint) {
   const estimatedSales = closedByEstimate && Number.isInteger(gallaToday.sales_paise);
   renderAmount(sales, estimatedSales ? gallaToday.sales_paise : today?.sales_total_paise, flashAll, firstPaint);
   salesLabel.textContent = closedByEstimate ? 'Bikri (close se)' : 'Sales';
+  const unclassified = gallaToday?.unclassified_upi_paise;
+  unclassifiedUpi.hidden = !Number.isInteger(unclassified) || unclassified <= 0;
+  unclassifiedUpi.textContent = unclassifiedUpi.hidden ? '' : `${formatMoney(rupees(unclassified))} UPI baaki`;
   renderAmount(udhaar, today?.udhaar_given_paise, flashAll, firstPaint);
   renderTodayPayments(today, null, gallaToday, features?.upi?.today);
 }

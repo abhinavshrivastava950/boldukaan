@@ -10,6 +10,7 @@ const els = {
   drawerClose: $('#drawer-close'),
 };
 let drawerRequest = 0;
+let drawerCustomerId = null;
 const ENTRY_TYPES = {
   credit: { label: 'Udhaar', sign: '+' },
   payment: { label: 'Jama', sign: '−' },
@@ -64,6 +65,7 @@ export function renderKhata(khata, focusId, ctx, firstPaint) {
 
 export function clearCustomerDrawer() {
   drawerRequest++;
+  drawerCustomerId = null;
   if (els.drawer.open) els.drawer.close();
   renderDrawerHead({ name: 'Khata' });
   els.drawerBody.replaceChildren();
@@ -80,19 +82,28 @@ function daysChip(days) {
 
 async function openCustomer(id, ctx) {
   if (ctx.state()?.shop?.locked) return;
-  const request = ++drawerRequest;
+  drawerCustomerId = id;
   const known = ctx.state()?.khata?.customers?.find((customer) => customer.id === id);
   renderDrawerHead(known ?? { name: 'Khata' });
   els.drawerBody.replaceChildren(h('p', { class: 'drawer-status' }, 'Khata khul raha hai…'));
   if (!els.drawer.open) els.drawer.showModal();
+  await refreshCustomerDrawer(ctx);
+}
 
+export async function refreshCustomerDrawer(ctx) {
+  const id = drawerCustomerId;
+  if (id == null || !els.drawer.open || ctx.state()?.shop?.locked) return;
+  const request = ++drawerRequest;
+  els.drawer.setAttribute('aria-busy', 'true');
   try {
     const detail = await ctx.api(`/api/customers/${encodeURIComponent(id)}`);
-    if (request === drawerRequest) renderCustomer(detail);
+    if (request === drawerRequest && drawerCustomerId === id && els.drawer.open) renderCustomer(detail);
   } catch (error) {
-    if (request === drawerRequest) {
+    if (request === drawerRequest && drawerCustomerId === id && els.drawer.open) {
       els.drawerBody.replaceChildren(h('p', { class: 'drawer-status' }, `Khata nahi khul paaya. ${errorText(error)}`));
     }
+  } finally {
+    if (request === drawerRequest) els.drawer.removeAttribute('aria-busy');
   }
 }
 
@@ -175,6 +186,12 @@ function renderCustomer({ customer, entries = [] }) {
 
 export function wireKhata() {
   els.drawerClose.addEventListener('click', () => els.drawer.close());
+  els.drawer.addEventListener('close', () => {
+    if (els.drawer.open) return;
+    drawerRequest++;
+    drawerCustomerId = null;
+    els.drawer.removeAttribute('aria-busy');
+  });
   els.drawer.addEventListener('click', (event) => {
     if (event.target === els.drawer) els.drawer.close();
   });
