@@ -1,16 +1,16 @@
-﻿# BolDukaan
+# BolDukaan
 
 <p align="center">
   <img src="docs/readme/hero.svg" alt="BolDukaan: say the close, review every row, save with one confirmation" width="100%">
 </p>
 
-**Close the day by voice: review the cash and khata rows, say â€œhaanâ€ once, and keep a dated record.**
+**Close the day by voice: review the cash and khata rows, say “haan” once, and keep a dated record.**
 
 [![CI](https://github.com/abhinavshrivastava950/boldukaan/actions/workflows/ci.yml/badge.svg)](https://github.com/abhinavshrivastava950/boldukaan/actions/workflows/ci.yml) [![Docker Compose](https://img.shields.io/badge/Docker-Compose%20up-2496ED?logo=docker&logoColor=white)](docker-compose.yml) [![No API key](https://img.shields.io/badge/Core-0%20API%20keys-16875B)](.env.example) [![13 input varieties](https://img.shields.io/badge/Parser-13%20input%20varieties-6C5CE7)](docs/languages.md) [![MIT License](https://img.shields.io/badge/License-MIT-222222)](LICENSE)
 
 CI runs on every push. The core parser and ledger run without API keys. Use browser speech input where available, type a command, or dictate with Wispr Flow.
 
-**Navigate:** [The close](#one-close-one-review-one-save) Â· [Try it](#30-second-quickstart) Â· [Screenshots](#390px-screenshot-tour) Â· [Voice commands](#verified-mixed-language-commands) Â· [Architecture](#architecture-and-safeguards) Â· [Evidence](#evidence) Â· [Limits](#honest-limits)
+**Navigate:** [The close](#one-close-one-review-one-save) · [Try it](#30-second-quickstart) · [Screenshots](#390px-screenshot-tour) · [Voice commands](#verified-mixed-language-commands) · [Architecture](#architecture-and-safeguards) · [Evidence](#evidence) · [Limits](#honest-limits)
 
 ## One close, one review, one save
 
@@ -29,11 +29,11 @@ BolDukaan drafts four editable rows. Check them, correct anything that is wrong,
 The screenshots below use a fresh **no-bills** demo on **2026-11-30**. To reproduce the same numbers:
 
 1. Start the no-bills demo tour.
-2. Add two synthetic UPI messages: `You received â‚¹350.00. UPI Ref: DEMO3501` and `You received â‚¹150.00. UPI Ref: DEMO1510`.
+2. Add two synthetic UPI messages: `You received ₹350.00. UPI Ref: DEMO3501` and `You received ₹150.00. UPI Ref: DEMO1510`.
 3. Classify DEMO3501 as today's sale and confirm. Leave DEMO1510 unclassified.
 4. Say the close sentence above, review the four rows, then say **haan** once.
 
-Expected record: opening cash â‚¹500; payout â‚¹260; Ramesh's cash repayment â‚¹150; drawer count â‚¹4,200; **â‚¹4,420 estimated paid sales**; **â‚¹150 UPI still to classify**; zero itemised bills. The estimate is the cash reconciliation plus the classified â‚¹350 UPI sale. The unclassified â‚¹150 is shown separately. These amounts are demo data, not a forecast or a claim about a real shop.
+Expected record: opening cash ₹500; payout ₹260; Ramesh's cash repayment ₹150; drawer count ₹4,200; **₹4,420 estimated paid sales**; **₹150 UPI still to classify**; zero itemised bills. The estimate is the cash reconciliation plus the classified ₹350 UPI sale. The unclassified ₹150 is shown separately. These amounts are demo data, not a forecast or a claim about a real shop.
 
 ## 390px screenshot tour
 
@@ -42,9 +42,9 @@ Each portrait capture is a 390 CSS-pixel viewport at 2x image resolution. The wi
 | Screen | Capture and caption |
 |---|---|
 | Home | <img src="docs/img/home.png" width="260" alt="BolDukaan home screen at 390 pixels"> First screen before opening the no-bills tour. |
-| UPI receipts | <img src="docs/img/upi-classify.png" width="260" alt="Two synthetic UPI receipts, one classified and one pending"> DEMO3501 is â‚¹350 and classified as a sale; DEMO1510 is â‚¹150 and remains pending. |
-| Close review | <img src="docs/img/close-review.png" width="260" alt="Four editable close rows awaiting confirmation"> Opening â‚¹500, payout â‚¹260, Ramesh repayment â‚¹150, and count â‚¹4,200 are still under review. |
-| Saved close | <img src="docs/img/close-saved.png" width="260" alt="Dated close with estimated paid sales and unclassified UPI"> The saved record shows the â‚¹4,420 estimate and â‚¹150 pending UPI. |
+| UPI receipts | <img src="docs/img/upi-classify.png" width="260" alt="Two synthetic UPI receipts, one classified and one pending"> DEMO3501 is ₹350 and classified as a sale; DEMO1510 is ₹150 and remains pending. |
+| Close review | <img src="docs/img/close-review.png" width="260" alt="Four editable close rows awaiting confirmation"> Opening ₹500, payout ₹260, Ramesh repayment ₹150, and count ₹4,200 are still under review. |
+| Saved close | <img src="docs/img/close-saved.png" width="260" alt="Dated close with estimated paid sales and unclassified UPI"> The saved record shows the ₹4,420 estimate and ₹150 pending UPI. |
 | Ears mode | <img src="docs/img/ears-mode.png" width="260" alt="Large spoken reply and confirmation controls in ears mode"> Large reply text and visible Haan/Nahi controls. |
 | Wide review | <img src="docs/img/close-review-wide.png" width="520" alt="Close review on a wide desktop screen"> Same four-row review at 1440px. |
 
@@ -54,8 +54,8 @@ These exact transcripts come from `MIXED_CLOSE` in the regional day-close regres
 
 | Exact transcript | Verified review result |
 |---|---|
-| `Subah 500 cash the, àª¦à«‚àª§àªµàª¾àª³àª¾àª¨à«‡ 260 rupees àª†àªªà«àª¯àª¾, Ramesh à¤¨à¥‡ 150 purana udhaar cash àªšà«‚àª•àªµà«àª¯àª¾, aur àª¹àªµà«‡ àª—àª²à«àª²àª¾àª®àª¾àª‚ 4200 rupees àª›à«‡.` | Opening â‚¹500; payout â‚¹260; Ramesh cash repayment â‚¹150; count â‚¹4,200. No write before confirmation. |
-| `àª¸àªµàª¾àª°à«‡ 500 rupees àª¹àª¤àª¾, doodh wale ko 260 cash diye, Ramesh ne àªœà«‚àª¨àª¾ àª‰àª§àª¾àª°àª¨àª¾ 150 cash à¤šà¥à¤•à¤¾ à¤¦à¤¿à¤¯à¥‹, aur ab galle mein 4200 cash hain.` | Same four rows, same amounts, Ramesh resolved as the customer; no write before confirmation. |
+| `Subah 500 cash the, દૂધવાળાને 260 rupees આપ્યા, Ramesh ने 150 purana udhaar cash ચૂકવ્યા, aur હવે ગલ્લામાં 4200 rupees છે.` | Opening ₹500; payout ₹260; Ramesh cash repayment ₹150; count ₹4,200. No write before confirmation. |
+| `સવારે 500 rupees હતા, doodh wale ko 260 cash diye, Ramesh ne જૂના ઉધારના 150 cash चुका दियो, aur ab galle mein 4200 cash hain.` | Same four rows, same amounts, Ramesh resolved as the customer; no write before confirmation. |
 
 Other regression-tested phrases include `260 nahi 250`, `Ramesh nahi Mohan`, and `dusri entry 250 karo` for editing a pending close; `Ramesh ne 1200 no wait 1000 diye` and `tel 1500 nahi 140 ka udhaar Ramesh ko` for inline correction. A bare `close today` asks one plain question at a time. See [regional close tests](backend/tests/test_regional_day_close.py), [close edit tests](backend/tests/test_counter_batch.py), and [core phrase tests](backend/tests).
 
@@ -105,7 +105,7 @@ Evidence is reported with the environment and scope so parser coverage is not co
 | Phrase evaluations | **166/166 core, 51/51 feature, and 594/594 regional + mixed** (all 100%). |
 | Real-audio wake and speech trials | **[PENDING: results from `docs/voice-tests.md`; distinguish pass rate from transcript tests]** |
 | Owner-day simulation | **[PENDING: result and scenario scope from `docs/owner-day-simulation.md`]** |
-| Reproducible screenshot demo | Four close rows; â‚¹4,420 estimated paid sales; â‚¹150 unclassified UPI; zero itemised bills, using synthetic inputs on 2026-11-30. |
+| Reproducible screenshot demo | Four close rows; ₹4,420 estimated paid sales; ₹150 unclassified UPI; zero itemised bills, using synthetic inputs on 2026-11-30. |
 
 The parser phrase sets are regression examples. They do not measure recognition accuracy in a noisy shop. Real-audio and owner-day results will be added here when their evidence files are available.
 
@@ -136,4 +136,3 @@ Open [http://localhost:8000](http://localhost:8000). On first run, choose a lang
 - [Pitch deck](docs/deck/BolDukaan-pitch.pdf)
 - [Video script](docs/video-script.md)
 - [MIT License](LICENSE)
-
