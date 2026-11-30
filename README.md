@@ -1,70 +1,59 @@
 # BolDukaan
 
-**Close the kirana day by voice, even when sales were never itemised.**
+**A voice-first counter that closes the kirana day without itemised bills.**
 
-[![Docker Compose](https://img.shields.io/badge/Docker-Compose%20up-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
-[![No API key](https://img.shields.io/badge/Core-0%20API%20keys-16875B)](.env.example)
-[![11 input varieties](https://img.shields.io/badge/Parser-11%20input%20varieties-6C5CE7)](docs/languages.md)
-[![MIT License](https://img.shields.io/badge/License-MIT-222222)](LICENSE)
+[![CI](https://github.com/abhinavshrivastava950/boldukaan/actions/workflows/ci.yml/badge.svg)](https://github.com/abhinavshrivastava950/boldukaan/actions/workflows/ci.yml) [![Docker Compose](https://img.shields.io/badge/Docker-Compose%20up-2496ED?logo=docker&logoColor=white)](docker-compose.yml) [![No API key](https://img.shields.io/badge/Core-0%20API%20keys-16875B)](.env.example) [![13 input varieties](https://img.shields.io/badge/Parser-13%20input%20varieties-6C5CE7)](docs/languages.md) [![MIT License](https://img.shields.io/badge/License-MIT-222222)](LICENSE)
 
-BolDukaan is a voice-first counter, khata and day-close assistant for kiranas. It is designed for shops that already accept UPI and often finish a day with a cash count rather than itemised bills. Type commands or use a supported browser microphone; review before money moves. **The core parser and ledger need no API key.** [Research and competitor comparison](docs/research.md) · [Architecture](docs/architecture.md) · [Video script](docs/video-script.md)
+CI runs on every push. BolDukaan is a voice-first counter, khata and day-close assistant for kiranas. Type commands, use browser speech where supported, or dictate with Wispr Flow. The local parser and ledger need no API key. [Kirana research and pilot questions](docs/research.md) | [Architecture](docs/architecture.md) | [Demo video script](docs/video-script.md)
 
 ## The problem
 
-These are design constraints we are testing with kirana owners, not claims that every shop works the same way.
+These are design constraints to test with shop owners, not claims about every kirana.
 
-1. **No-bill culture.** A shop may know the drawer total and its UPI receipts without a line for every sale. A tool that requires a POS bill for each transaction misses that close.
-2. **Only UPI is digital.** In some shops, the QR payment is the digital record; cash, customer credit and supplier discrepancies still live in memory, paper or messages.
-3. **Typing does not fit the counter.** The owner's hands and attention are often busy. A quick spoken command, a large confirmation and a correction path fit better than filling out a form for every entry.
-4. **The counter is noisy.** A customer request or instruction to a helper can overlap with a command. BolDukaan has an early, rule-based chatter filter; it can still need correction in a real shop.
+1. **No-bill culture.** Some shops close from a cash count and payment records without itemising every sale.
+2. **Only UPI is digital.** UPI notifications may be the digital payment record while cash, customer credit and supplier discrepancies stay in memory, paper or messages.
+3. **Typing does not fit the counter.** Owners have their hands and attention on customers and goods; short spoken commands and a review step fit that work better.
+4. **The counter is noisy.** A customer or helper can interrupt a command. BolDukaan has a conservative chatter filter, and owners can inspect the transcript and correct a proposal.
 
 ## What makes it work
 
-| Innovation | What the app does | Proof for judges |
+| Innovation | What it does | Proof for judges |
 |---|---|---|
-| **No-bill day close** | Estimates sales from counted cash, opening float, recorded payouts, cash repayments and UPI receipts. | Run the demo tour, count ₹4,200 and confirm. The sample closes with **₹4,160 estimated sales and zero itemised bills**. [Screenshot](docs/img/no-bill-close.png) |
-| **Bulk UPI from SMS** | Reviews pasted payment notifications together, deduplicates repeated references and offers customer matches before saving. | Paste the three sample SMS lines in the test script below. The review totals ₹500, counts the repeated reference once and suggests Sita for the ₹150 receipt. |
-| **One microphone and voice navigation** | The shared mic stays in the app shell as screens change. Speak a supported screen command to open Counter, Khata, Stock, Suppliers, Galla and other views. | Say `khaate torisi`; the app opens Khata. The same shared mic control is present on the Counter and feature screens. |
-| **11 offline input varieties** | The local transcript parser handles Hindi, Hinglish, English and eight regional languages. Regional packs accept native script and Roman spellings. This means offline parsing of text; browser speech recognition itself needs internet. | The repository's transcript evaluator reports its current counts with `python -m app.eval` and `python -m app.eval tests/phrases_multilang.tsv`. [Coverage and limits](docs/languages.md) |
-| **Counter chatter filter (early)** | Conservatively removes distinct helper or side-conversation fragments before command parsing and shows what it filtered. | Try the chatter row in the judge script. The reply includes the clean command and filtered fragments; verify the proposed khata entry before confirming. |
-| **Read-back before money moves** | Shows the person, amount and action, then waits for confirmation. A correction or cancellation does not post the proposed amount. | `Ramesh ko 200 udhaar likho` asks before saving; `haan` records it. |
-| **Append-only ledger** | Records corrections and undo as reversal entries so the original transaction remains in history. | Confirm an entry, say `galat ho gaya`, then open Activity to see the reversal and original entry. |
-| **Supplier shortfalls** | Tracks promised and received quantities, pending stock, costs, references and follow-up drafts. | The sample review shows 12 promised, 10 received, 2 pending, ₹80 quoted and ₹96 as received per packet. [Screenshot](docs/img/supplier-review.png) |
-| **Wispr Flow** | Accepts Flow dictation in the shared input. By default, the transcript stays visible until the owner presses **Run command**. | Turn on Wispr Flow under Voice options, dictate a supplier note and check the transcript before running it. |
-
-The chatter filter and all language claims are about parsing transcripts, not guaranteed microphone accuracy. The browser recognition service, device microphone and local accent need separate testing.
+| **Close today** | One sentence drafts opening cash, payout, cash khata repayment and drawer count as editable rows. One confirmation saves a dated record with one undo. | In the current demo tour, the review shows a Rs 4,200 count, Rs 500 opening, Rs 260 spoken payout and Rs 150 Ramesh repayment. The saved card reports Rs 4,070 estimated paid sales, Rs 350 UPI still to classify, and zero itemised bills. [Running-app screenshot](docs/img/no-bill-close.png) |
+| **Bulk UPI from SMS** | Reviews pasted payment messages, skips duplicate references and offers khata matching before recording. Unclassified receipts stay visible in the close. | The tour's two unique notifications total Rs 500. The duplicate Rs 350 reference counts once; choosing Sita and confirming moves her demo balance from Rs 120 owing to Rs 30 credit. |
+| **One mic and voice navigation** | The shared mic stays available as screens change. Voice commands can navigate screens and control labelled actions. | Say `khaate torisi` to open Khata. The phrase evaluator also covers navigation and screen actions. |
+| **13 offline input varieties** | Local transcript parsing supports Hindi, Hinglish, English and ten regional languages, including Sindhi and Marwari. This is offline text parsing, not offline microphone recognition. | Current evaluator counts: 166/166 core phrases, 51/51 feature phrases, and 594/594 regional and mixed phrases. [Language coverage and limits](docs/languages.md) |
+| **Chatter guard** | Conservatively filters distinct side-conversation fragments and shows what it removed. | Use the chatter example in the evaluator; inspect the retained command and filtered text before confirming. |
+| **Read-back before money moves** | Reads the person, amount and action back and waits for confirmation. | `Ramesh ko 200 udhaar likho` proposes a credit; `haan` records it. |
+| **Append-only ledger** | Undo and correction add reversal records, preserving the original entry in history. | Confirm a money entry, say `galat ho gaya`, then inspect Activity. |
+| **Supplier shortfalls** | Tracks promised and received quantities, shortages, unit costs, references and follow-up drafts. | The demo card shows 12 promised, 10 received, 2 pending, Rs 80 quoted and Rs 96 received per packet. [Supplier review screenshot](docs/img/supplier-review.png) |
+| **Wispr Flow** | Accepts Flow dictation in the shared command field. The transcript stays visible until the owner runs it. | Dictate a command, check the transcript and press Run command. Flow is optional. |
 
 ## 30-second quickstart
 
-You need Docker with the Compose plugin. From the repository root:
+Install Docker with the Compose plugin, then run:
 
 ```sh
 docker compose up
 ```
 
-Open [http://localhost:8000](http://localhost:8000). On first start, the assistant lets you choose a speech language, test the browser mic with **namaste**, and then either:
+Open [http://localhost:8000](http://localhost:8000). The first-run assistant lets you choose a language, optionally test the browser microphone, and select **Demo dukaan dekhiye** or create **Apni dukaan shuru karein**. In the demo, use **Try a no-bill close** to start the guided tour. It takes about a minute and can be restarted.
 
-- choose **Apni dukaan shuru karein** to make a new empty shop, or
-- choose **Demo dukaan dekhiye** to open the prefilled sample shop.
-
-The mic test is optional; you can type instead. The demo's **Take the 60-second tour** button walks through supplier shortfall, UPI receipts, khata entries and a no-bill close. Restart the tour from its card to replay it. Open Shop setup from Settings to return to the setup assistant.
-
-The app and ledger run without an API key or `.env` file. Optional integrations and their settings are listed in [.env.example](.env.example). Docker Compose stores SQLite data in its named volume; use a disposable volume or a fresh shop when you want clean demo data.
+The core app runs without an `.env` file or API key. Optional integrations are listed in [.env.example](.env.example). Compose keeps SQLite data in a named volume.
 
 ## Judges' test script
 
-Use the demo shop for the seeded names and balances. Confirm each proposed money entry before moving to the next row. The exact phrases and outputs below were checked against the local HTTP app and browser. The demo is synthetic.
+Use the synthetic demo shop. The exact tour path below was run in Chrome against the local app on 2026-11-30. Amounts in the demo can change if the seed changes.
 
-| Try | Say or paste exactly | Expected result |
-|---|---|---|
-| Set a price by voice in a new empty shop | `aloo 30 rupaye kilo`, then `haan`; next say `2 kilo aloo lijiye` | Confirms and creates Aloo at ₹30/kg. The next line adds 2 kg to the open bill at ₹60. |
-| Navigate in a regional spelling | `khaate torisi` | Opens Khata. |
-| Record credit, then repayment | `Ramesh ko 200 udhaar likho` → `haan`; `Ramesh ne 150 nakad diye` → `haan` | Reads back each amount before saving. In the sample demo, Ramesh moves from ₹450 due to ₹650, then to ₹500. |
-| Review a supplier shortfall | `Sharma wale ne Surf ke das ke saath do free bole the. 960 rupaye ka bill hai, lekin das hi aaye.` | Review card shows 12 promised, 10 received, 2 pending, ₹80 quoted and ₹96 received per packet. Nothing is saved until confirmed. |
-| Filter side chatter | `Ramesh bhai ko wo do rupee ki he dudh aab 40 ka ho gaya he ha kaha tha me do kilo cheeni aur ek tel ka packet udhaar likh do` | Filters three unrelated spans, keeps 2 kg Cheeni and 1 litre Sarson Tel, and asks to record ₹253 in Ramesh's khata. |
-| Close a no-bill day | Complete the demo's **60-second tour**, which runs the three sample UPI notifications below through its review step. At the final prompt say `aaj galle mein chaar hazaar do sau hai`, then `haan`. | The repeated SMS reference counts once. Tour finishes with ₹4,160 estimated sales and zero itemised bills. [Screenshot](docs/img/no-bill-close.png) |
+| Do or say exactly | Expected result |
+|---|---|
+| First-run assistant: **Demo dukaan dekhiye**; then press **Start fresh demo**. | The guided tour starts with no itemised bills for today. |
+| Supplier step: `Sharma Traders ne Surf ke das ke saath do free bole the. Nau sau saath rupaye ka bill hai, lekin das hi aaye.` Confirm the review. | Supplier review shows 12 promised, 10 received and 2 pending. The next step prepares a WhatsApp draft; it does not send it. |
+| UPI step: paste the three messages below, review, and press **Haan**. Choose **Sita Devi ka khata**, then press **Haan** again. | The repeated Rs 350 reference counts once. Sita's demo balance changes from Rs 120 owing to Rs 30 credit. The other Rs 350 stays unclassified for the close. |
+| Close step: `Subah 500 the, doodh wale ko 260 diye, Ramesh ne 150 purana udhaar cash diya, aur ab galle mein 4200 hain.` | One review card shows the four requested rows and the UPI question. In this seeded demo it reads Rs 4,070 estimated paid sales and Rs 350 UPI still to classify. |
+| Press **Haan** once on the close review. | A dated close record appears, with zero itemised bills. The tour shows the saved date and the Rs 350 open UPI classification. |
 
-For the bulk-UPI row, paste these three SMS-style notifications into the UPI screen and choose **UPI messages dekhein**:
+The UPI notification text is synthetic:
 
 ```text
 You received ₹350.00. UPI Ref: DEMO3501
@@ -72,43 +61,43 @@ You received ₹150.00 from Sita. UPI Ref: DEMO1502
 You received ₹350.00. UPI Ref: DEMO3501
 ```
 
-The review should show two unique payments worth ₹500 total, one repeated reference, and a suggested match for Sita's ₹150. Confirm to record them. A payment notification is an input to review, not proof of bank settlement.
+The tour reset preserves sample cash history, including a Rs 200 payout and Rs 60 cash expense. The close sentence adds a Rs 260 payout and Rs 150 repayment; those entries explain the current Rs 4,070 estimate. The Rs 350 unclassified UPI is shown separately and is not counted as paid sales. This is a demo estimate, not a POS total or bank settlement.
 
 ### Screenshots from the running app
 
-Captured in Chrome against a local in-memory app with the light theme. The empty shop is empty; the demo and tour screens contain clearly synthetic sample data.
+Captured in Chrome against a local in-memory app. Demo data is synthetic; the screens use the light theme.
 
-| First-run setup | Empty Suppliers view |
+| First-run setup | Empty Suppliers |
 |---|---|
-| ![First-run assistant with language and mic test](docs/img/setup.png) | ![Guided supplier empty state](docs/img/suppliers-empty.png) |
+| ![First-run assistant](docs/img/setup.png) | ![Empty Suppliers view](docs/img/suppliers-empty.png) |
 
 | Demo Counter | Supplier review |
 |---|---|
-| ![Demo Counter with the shared microphone and tour entry](docs/img/counter.png) | ![Supplier shortfall review with quantities and unit costs](docs/img/supplier-review.png) |
+| ![Demo Counter](docs/img/counter.png) | ![Supplier shortfall review](docs/img/supplier-review.png) |
 
-| No-bill close |
+| Close today |
 |---|
-| ![Tour complete with the estimated sales and zero itemised bills](docs/img/no-bill-close.png) |
+| ![Saved close with estimated paid sales, unclassified UPI and zero itemised bills](docs/img/no-bill-close.png) |
 
 ## Honest limits
 
-- This is a prototype; the team has not run a kirana field pilot. See the [research and pilot plan](docs/research.md).
-- The no-bill sales figure is an estimate from entries the owner records. It is not a POS total, bank reconciliation or settlement guarantee. Missing or misclassified entries change it.
-- Browser microphone recognition uses the browser's speech service and needs internet, a supported Chrome or Edge browser, and microphone permission. Offline support is for typed or supplied transcripts and local rules, not offline speech recognition.
-- Transcript tests measure exact intent handling for a fixed phrase corpus. They do not measure recognition accuracy across devices, accents, shop noise or spontaneous speech.
-- The chatter filter is conservative and heuristic. Read the heard/filtered transcript and the proposed entry before confirming.
-- Wispr Flow requires its separate app. Optional AI-assisted drafting needs a configured key. Neither is needed for the basic parser or ledger.
-- WhatsApp follow-up opens a draft for the owner to review and send. Public shop and customer-specific khata links need a reachable deployment.
-- Demo data is synthetic. Start an own shop for empty records; do not use a demo result as a merchant record.
+- This is a prototype; the team has not run a kirana field pilot. See [research and pilot questions](docs/research.md).
+- Estimated paid sales depend on the cash movements and receipt classifications the owner records. Missing opening cash, owner cash, supplier refunds or unresolved UPI can change the estimate.
+- Browser microphone recognition uses the browser speech service and needs internet, a supported browser and microphone permission. Offline support covers typed or supplied transcripts, not speech recognition.
+- Phrase evaluation checks a fixed transcript corpus. It does not measure microphone accuracy across devices, accents, noise or spontaneous speech.
+- Chatter filtering is heuristic. Owners should read the proposal and filtered text before confirming.
+- Wispr Flow is a separate optional app. Optional AI-assisted rewrites and photo reading require a configured key.
+- WhatsApp follow-up opens a draft for the owner to review and send. Public shop and customer khata pages require a reachable deployment.
+- Demo data is synthetic. Use a new shop for empty records and do not treat a demo close as a merchant record.
 
 ## Tech stack
 
-- **Backend:** Python, FastAPI, SQLite; transaction rules and amount handling use integer paise.
-- **Frontend:** HTML, CSS and JavaScript modules; no frontend build step.
-- **Speech input:** Browser SpeechRecognition where supported, typed commands, and the Wispr Flow text input.
-- **Language handling:** Local dictionaries, transliteration, phrase rules and regional packs; optional AI integration is outside the core command path.
-- **Packaging:** Docker Compose, with persistent SQLite storage in a named volume.
-- **Checks:** `pytest` and phrase-corpus evaluation under `backend/`.
+- Python, FastAPI and SQLite; money-moving logic uses integer paise.
+- HTML, CSS and JavaScript modules; no frontend build step.
+- Browser speech where supported, typed commands and optional Wispr Flow input.
+- Local language dictionaries, transliteration and rules; optional AI is outside the core command path.
+- Docker Compose with persistent SQLite storage.
+- Pytest and phrase-corpus evaluations under `backend/`.
 
 ## Licence
 

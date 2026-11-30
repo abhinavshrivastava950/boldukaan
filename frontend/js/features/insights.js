@@ -12,51 +12,6 @@ function breakdown(title, rows) {
   return dataTable(title, ['Hisaab', 'Rakam'], rows.map(([label, amount]) => [label, moneyPaise(amount)]));
 }
 
-const CLOSE_KINDS = new Set(['opening', 'payout', 'cash_repayment', 'count', 'owner_cash', 'supplier_refund']);
-const CLOSE_LABELS = { opening: 'Shuru ki rakam', payout: 'Galle se diye', cash_repayment: 'Nakad khata jama',
-  count: 'Cash gina', owner_cash: 'Maalik ne cash liya', supplier_refund: 'Supplier se refund' };
-
-function closeReview(card, ctx) {
-  const rows = card.rows ?? card.entries ?? [];
-  const ordinal = ['pehli', 'dusri', 'teesri', 'chauthi', 'paanchvi', 'chhathi'];
-  return h('section', { class: 'card galla-card close-review', 'data-card-type': 'galla.close_review' },
-    h('h2', { class: 'card-title' }, 'Aaj ka close check karein'),
-    h('div', { class: 'close-rows' }, rows.filter((row) => CLOSE_KINDS.has(row.kind)).map((row) => h('div', {
-      class: 'close-row', 'data-kind': row.kind,
-    },
-      h('label', { class: 'close-row-label', for: `close-row-${row.id}` }, CLOSE_LABELS[row.kind]),
-      h('input', { class: 'close-row-amount', id: `close-row-${row.id}`, type: 'number', inputmode: 'decimal', min: '0', step: '0.01',
-        value: row.amount_paise == null ? '' : (row.amount_paise / 100).toFixed(2), 'data-say': `Entry ${row.id} ki rakam|Amount for entry ${row.id}`,
-        onchange: (event) => {
-          const next = event.currentTarget.value.trim();
-          if (next) void ctx.send(`${ordinal[row.id - 1] ?? `entry ${row.id}`} entry ${next} karo`, { source: 'text', pendingId: card.pending_id });
-        } }),
-      h('input', { class: 'close-row-note', value: [row.note, row.customer_name].filter(Boolean).join(' · '),
-        'aria-label': `Entry ${row.id} ka note`, 'data-say': `Entry ${row.id} ka note|Note for entry ${row.id}`,
-        onchange: (event) => {
-          const next = event.currentTarget.value.trim();
-          const previous = [row.note, row.customer_name].filter(Boolean).join(' · ');
-          if (next && next !== previous) void ctx.send(`${previous} nahi ${next}`, { source: 'text', pendingId: card.pending_id });
-        } }),
-    ))),
-    card.pending_id ? h('p', { class: 'close-review-pending' }, 'Sab entries check karke “haan” boliye.') : null,
-  );
-}
-
-function closeRecord(card) {
-  return h('section', { class: 'card galla-card close-record', 'data-card-type': 'galla.close_saved' },
-    h('h2', { class: 'card-title' }, 'Aaj ka close save ho gaya'),
-    h('p', { class: 'close-record-date' }, card.date ?? card.closed_at ?? ''),
-    h('div', { class: 'close-record-lines' }, (card.rows ?? card.entries ?? []).map((row) =>
-      h('p', {}, `${CLOSE_LABELS[row.kind] ?? row.kind}: ${moneyPaise(row.amount_paise)}`))),
-    h('p', { class: 'close-record-evidence' }, card.evidence ?? ''),
-    h('div', { class: 'close-record-correction' }, card.correction ?? ''),
-  );
-}
-
-registerCard('galla.close_review', closeReview);
-registerCard('galla.close_saved', closeRecord);
-
 registerCard('insights.day', (card, ctx) => {
   const rows = [
     ...(card.bill_count ? [
