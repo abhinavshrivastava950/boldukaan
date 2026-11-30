@@ -12,7 +12,7 @@ from app.features import requests, stock
 from app.lang.lexicon import tags_for
 from app.lang.normalize import tokenize
 from app.lang.parse import Matcher, parse
-from app.services import inventory
+from app.services import inventory, sales, shops
 
 
 AT = datetime(2026, 11, 29, 16, tzinfo=IST)
@@ -325,6 +325,92 @@ def test_restock_drafts_supplier_order_even_without_recent_sales(counter, phrase
     url = urlsplit(group["draft"])
     assert (url.netloc, url.path) == ("wa.me", "/919876543210")
     assert "Chawal" in parse_qs(url.query)["text"][0]
+    assert not result["events"]
+
+
+@pytest.mark.parametrize(("phrase", "name", "qty"), [
+    ("aaj 20 kilo બટાકા આવ્યા", "Aloo", 20),
+    ("20 kilo ಆಲೂಗಡ್ಡೆ stock ge bantu", "Aloo", 20),
+    ("12 kilo ಈರುಳ್ಳಿ stock ge bantu", "Pyaaz", 12),
+])
+def test_owner_day_arrivals_match_canonical_catalog_without_touching_bill(counter, phrase, name, qty):
+    inventory.add_product(counter.ctx, name=name, name_hi=name, unit="kg", price_paise=3000)
+    counter.handle("1 bread", source="voice")
+    proposed = counter.handle(phrase, source="voice")
+    assert proposed["card"]["item"] == name
+    assert proposed["card"]["qty"] == qty
+    assert proposed["state"]["bill"]["total_paise"] == 4500
+    saved = counter.handle("haan", source="voice")
+    assert shelf(counter, name)["stock"] == qty
+    assert saved["state"]["bill"]["total_paise"] == 4500
+
+
+@pytest.mark.parametrize("phrase", [
+    "Amul doodh 3 din mein expire", "अमूल दूध तीन दिन में एक्सपायर", "Milk expires in 3 days",
+])
+def test_expiry_voice_confirmation_alerts_and_undo(counter, frozen_clock, phrase):
+    expires_on = (frozen_clock.date() + timedelta(days=3)).isoformat()
+    review = counter.handle(phrase, source="voice")
+    assert review["status"] == "asked"
+    assert review["card"] == {"type": "stock.expiry_confirm", "name": "Doodh", "expires_on": expires_on}
+    assert "Doodh ki expiry" in review["reply"]["text"]
+    assert not review["state"]["features"]["stock"]["expiry_alerts"]
+    assert not review["state"]["bill"]["items"]
+
+    saved = counter.handle("haan", source="voice")
+    alerts = saved["state"]["features"]["stock"]["expiry_alerts"]
+    assert [(item["name"], item["days_left"]) for item in alerts] == [("Doodh", 3)]
+    listed = counter.handle("kya expire ho raha hai", source="voice")
+    assert listed["card"]["items"] == alerts
+    assert "दूध" in listed["reply"]["say"]
+    assert not listed["events"]
+    assert shelf(counter, "Doodh")["stock"] == 14
+
+    counter.handle(phrase, source="voice")
+    assert "pehle se" in counter.handle("haan", source="voice")["reply"]["text"]
+    undone = counter.handle("galat ho gaya", source="voice")
+    assert not undone["state"]["features"]["stock"]["expiry_alerts"]
+    assert [row["reverses_id"] for row in counter.db.q("SELECT reverses_id FROM stock_expiries ORDER BY id")] == [
+        None, alerts[0]["id"],
+    ]
+
+
+def test_expiry_alert_horizon_and_shop_isolation(counter, frozen_clock):
+    counter.handle("Milk expires in 8 days", source="voice")
+    counter.handle("nahi", source="voice")
+    assert not counter.db.q("SELECT id FROM stock_expiries")
+    counter.handle("Milk expires in 8 days", source="voice")
+    assert not counter.handle("haan", source="voice")["state"]["features"]["stock"]["expiry_alerts"]
+    counter.handle("Milk expires in 7 days", source="voice")
+    assert [row["days_left"] for row in counter.handle("haan", source="voice")["state"]["features"]["stock"]["expiry_alerts"]] == [7]
+    other = Shop(counter.db, shops.create(counter.db, "Other Stock Shop", "Other Owner"))
+    inventory.add_product(other.ctx, name="Doodh", name_hi="दूध", unit="packet", price_paise=3000)
+    assert not other.state()["features"]["stock"]["expiry_alerts"]
+
+
+def test_dead_stock_uses_only_closed_sales_in_last_30_days(counter, frozen_clock):
+    shop = Shop(counter.db, shops.create(counter.db, "Dead Stock Shop", "Shop Owner"))
+    with shop.db.transaction():
+        for name, age, balance, void in (
+            ("Old", 31, 3, False), ("Boundary", 30, 2, False), ("Recent", 1, 1, False),
+            ("Voided", 1, 3, True), ("Empty", 31, 0, False), ("Never Sold", None, 2, False),
+            ("New", None, 1, False),
+        ):
+            pid = inventory.add_product(shop.ctx, name=name, name_hi=name, unit="piece",
+                                        price_paise=100, opening_stock=balance)
+            if name in ("Voided", "Never Sold"):
+                stock.receive_stock(shop.db, shop.shop_id, pid, 1, frozen_clock - timedelta(days=31))
+            if age is not None:
+                bill = sales.close(shop.ctx, [(shop.product(pid), 1)], None, [{"mode": "cash", "amount_paise": 100}],
+                                   at=frozen_clock - timedelta(days=age), adjust_stock=False)
+                if void:
+                    sales.void(shop.ctx, bill)
+
+    result = shop.handle("dead stock list", source="voice")
+    names = [row["name"] for row in result["card"]["items"]]
+    assert names == ["Never Sold", "Old", "Voided"]
+    assert result["card"]["items"] == result["state"]["features"]["stock"]["dead_stock"]
+    assert all(name in result["reply"]["text"] for name in names)
     assert not result["events"]
 
 
