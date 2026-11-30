@@ -253,19 +253,26 @@ function shareClose(record) {
 }
 
 export function closeRecord(record, ctx, upiEntries = record.estimate?.lines.upi_received.entries) {
-  const { evidence: value, original } = record;
+  const { evidence: value, original, update } = record;
+  const live = update?.evidence;
+  const signed = (paise) => `${paise > 0 ? '+' : ''}${moneyPaise(paise)}`;
   const status = h('span', { role: 'status' });
   return h('section', { class: 'close-record', 'aria-label': 'Saved day close' },
     h('header', { class: 'card-head close-record-date' }, h('h2', { class: 'card-title' }, `Close · ${record.business_date}`),
       h('span', { class: 'pill' }, record.preview ? 'Review' : record.kind === 'correction' ? 'Sudhaar' : 'Saved')),
-    closeTotals(value),
+    closeTotals(live || value),
+    live ? h('div', { class: 'close-record-correction' },
+      h('p', {}, `Saved ${moneyPaise(value.estimated_paid_sales_paise)} · Badlav ${signed(update.sales_delta_paise)}`),
+      update.unclassified_delta_paise ? h('p', {}, `UPI baaki ka badlav ${signed(update.unclassified_delta_paise)}`) : null,
+      ctx ? commandButton('Close update karein', `${record.business_date === ctx.state()?.features?.galla?.close_today?.day ? 'aaj' : 'kal'} ka close update karo`,
+        ctx, 'Close update karo|Update close') : null) : null,
     original ? h('details', { class: 'galla-detail close-record-correction' },
       h('summary', { 'data-say': 'Pehla close dekhein|Show original close' },
         `Pehla close #${original.id} · ${moneyPaise(original.evidence.estimated_paid_sales_paise)}`),
       closeTotals(original.evidence), receiptEvidence(original.evidence)) : null,
     h('div', { class: 'close-record-lines' }, cashBreakdown(value)),
     receiptEvidence(value),
-    ctx && !record.preview ? renderCloseUpi(upiEntries, ctx) : null,
+    ctx && !record.preview && upiEntries ? renderCloseUpi(live?.receipts || upiEntries, ctx) : null,
     value.questions.length ? h('ul', {}, value.questions.map((question) => h('li', {}, question))) : null,
     record.preview ? null : h('div', { class: 'galla-actions' },
       h('button', { type: 'button', class: 'btn', 'data-say': 'Share close|Hisaab share karein', onclick: async () => {
