@@ -26,6 +26,7 @@ ENGLISH_PHRASES = DEVANAGARI_PHRASES.with_name("phrases_english.tsv")
 ENGLISH_DEVANAGARI_PHRASES = DEVANAGARI_PHRASES.with_name("phrases_english_devanagari.tsv")
 CLOSE_ANSWER_PHRASES = DEVANAGARI_PHRASES.with_name("phrases_close_answers.tsv")
 TRILINGUAL_PHRASES = DEVANAGARI_PHRASES.with_name("phrases_trilingual.tsv")
+EVERYDAY_UDHAAR_PHRASES = DEVANAGARI_PHRASES.with_name("phrases_everyday_udhaar.tsv")
 
 
 def load(path: Path) -> list[dict]:
@@ -155,6 +156,6 @@ if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     targets = ([Path(sys.argv[1])] if len(sys.argv) > 1
                else [DEFAULT, FEATURE_PHRASES, DEVANAGARI_PHRASES, ENGLISH_PHRASES,
-                     ENGLISH_DEVANAGARI_PHRASES, CLOSE_ANSWER_PHRASES, TRILINGUAL_PHRASES])
+                     ENGLISH_DEVANAGARI_PHRASES, CLOSE_ANSWER_PHRASES, TRILINGUAL_PHRASES, EVERYDAY_UDHAAR_PHRASES])
     results = [run(target) for target in targets]
     sys.exit(0 if all(passed == total for passed, total, _ in results) else 1)

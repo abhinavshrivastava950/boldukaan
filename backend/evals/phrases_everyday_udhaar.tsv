@@ -1,0 +1,40 @@
+# Amount-only credit. Check the complete customer identity and the spoken amount.
+# phrase	intent	items	customer	rupees	payments	language
+Raju ko 200 udhaar likho	credit_amount		+Raju	200
+Raju ke naam 200 likh do	credit_amount		+Raju	200
+200 Raju ke khaate mein daal do	credit_amount		+Raju	200
+Raju ka 200 chadha do	credit_amount		+Raju	200
+Raju ke upar 200	credit_amount		+Raju	200
+Raju se 200 lene hain	credit_amount		+Raju	200
+Raju ko 200 ka saaman udhaar diya	credit_amount		+Raju	200
+put 200 on Raju's account	credit_amount		+Raju	200
+Raju owes 200 more	credit_amount		+Raju	200
+Raju ke naam do sau likh dena	credit_amount		+Raju	200
+200 Raju ke naam chadha do	credit_amount		+Raju	200
+Raju ke account mein 200 add karo	credit_amount		+Raju	200
+Raju ko udhaar 250 likh do	credit_amount		+Raju	250
+175 Raju ko udhaar likhiye	credit_amount		+Raju	175
+Sunil Gupta 200 udhaar likho	credit_amount		+Sunil Gupta	200
+200 Sunil Gupta udhaar likho	credit_amount		+Sunil Gupta	200
+Sohan se 150 lene hain	credit_amount		+Sohan	150
+Sunita ka 75 chadha do	credit_amount		+Sunita	75
+Sunil ke upar 200	credit_amount		Sunil Sharma|Sunil Verma	200
+Sunil Verma ke account mein ₹205.50 add karo	credit_amount		Sunil Verma	205.5
+Ramesh ka ₹120 chadha do	credit_amount		Ramesh Kumar	120
+write two hundred on Raju's tab	credit_amount		+Raju	200
+add 120 credit to Raju	credit_amount		+Raju	120
+charge 80 to Sunil Gupta’s account	credit_amount		+Sunil Gupta	80
+record 75 on Sita's account	credit_amount		Sita Devi	75
+Sita Devi owes 60 extra	credit_amount		Sita Devi	60
+राजू को २०० उधार लिखो	credit_amount		+Raju	200		hi
+राजू के नाम 200 लिख दो	credit_amount		+Raju	200		hi
+२०० राजू के खाते में डाल दो	credit_amount		+Raju	200		hi
+राजू का ₹200 चढ़ा दो	credit_amount		+Raju	200		hi
+राजू के ऊपर २००	credit_amount		+Raju	200		hi
+राजू से 200 लेने हैं	credit_amount		+Raju	200		hi
+राजू को 200 का सामान उधार दिया	credit_amount		+Raju	200		hi
+राजू को दो सौ उधार दे दो	credit_amount		+Raju	200		hi
+राजू के खाते में सवा सौ लिख दो	credit_amount		+Raju	125		hi
+रमेश के नाम तीन सौ दर्ज करो	credit_amount		Ramesh Kumar	300		hi
+सुनील के ऊपर २००	credit_amount		Sunil Sharma|Sunil Verma	200		hi
+सुनील गुप्ता २०० उधार लिखो	credit_amount		+Sunil Gupta	200		hi

@@ -953,6 +953,12 @@ class Shop:
                     return Reply(f"{pending['prompt']} Haan boliye.", "लिखने के लिए हाँ बोलिए।", "ask",
                                  actions=pending["options"], status="asked", card=card)
                 self._set_pending(None)
+                if action.get("type") == "credit" and action.get("new_name"):
+                    ids, _ = self._spoken_customer(action["new_name_hi"])
+                    if ids:
+                        checked = {key: value for key, value in action.items() if key not in {"new_name", "new_name_hi"}}
+                        return (self._ask_choose(checked, ids) if len(ids) > 1
+                                else self._proceed(dict(checked, customer_id=ids[0])))
                 return self._run_action(action)
             return None
         if kind == "choose":
@@ -1101,7 +1107,8 @@ class Shop:
         if ref and len(ref.ids) == 1:
             return self._proceed(dict(action, customer_id=ref.ids[0]))
         if p.new_name:
-            ids = Matcher([], self.customers()).customer_suggestions(p.new_name.name_raw or p.new_name.name)
+            ids = (Matcher([], self.customers()).customer_suggestions(p.new_name.name_raw or p.new_name.name)
+                   if action.get("type") != "credit" else [])
             if ids:
                 return self._ask_customer_suggestion(action, p.new_name, ids)
             if _allows_new_customer(action):
@@ -1150,8 +1157,8 @@ class Shop:
                 text = f"{name} ka naya khata kholkar {money(amt)} advance jama karun?"
                 say = f"{name_hi} का नया खाता खोलकर {money_say(amt)} एडवांस जमा करूँ?"
             else:
-                text = f"{name} ka khata nahi hai. Naya khata kholkar {money(amt)} udhaar likhun?"
-                say = f"{name_hi} का खाता नहीं है। नया खाता खोलकर {money_say(amt)} उधार लिखूँ?"
+                text = f"Naya khata {name}, {money(amt)} udhaar likhun?"
+                say = f"नया खाता {name_hi}, {money_say(amt)} उधार लिखूँ?"
         else:
             c = self.customer(action["customer_id"])
             bal = self.balance(c["id"])
