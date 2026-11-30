@@ -104,7 +104,8 @@ def test_no_bill_close_keeps_unassigned_upi_out_and_preserves_a_statement_correc
 
     tomorrow = NOW + timedelta(hours=14)
     monkeypatch.setattr(features, "now", lambda: tomorrow)
-    approve(shop, shop.handle(f"UPI classify {waiting} old_udhaar"))
+    shop.handle(f"UPI classify {waiting} old_udhaar")
+    approve(shop, shop.handle("Ramesh Kumar"))
     preview = shop.handle("kal ka close milao")["card"]
     assert preview["evidence"]["estimated_paid_sales_paise"] == 416000
     assert preview["evidence"]["unclassified_paise"] == 0
@@ -113,7 +114,8 @@ def test_no_bill_close_keeps_unassigned_upi_out_and_preserves_a_statement_correc
     sale = shop.handle("kal ka close milao")
     assert sale["card"]["evidence"]["estimated_paid_sales_paise"] == 431000
     shop.handle("nahi")
-    approve(shop, shop.handle(f"UPI classify {waiting} split 3000 12000"))
+    shop.handle(f"UPI classify {waiting} split 3000 12000")
+    approve(shop, shop.handle("Ramesh Kumar"))
     statement = (f"timestamp,amount,reference\n{iso(NOW)},150,DEMO1510\n"
                  f"{iso(NOW)},350,DEMO3510\n{iso(NOW)},25,DEMO2550")
     shop.db.run("INSERT INTO upi_statements (shop_id, digest, csv, created_at) VALUES (?, ?, ?, ?)",
@@ -132,6 +134,7 @@ def test_no_bill_close_keeps_unassigned_upi_out_and_preserves_a_statement_correc
 
 def test_opening_draft_resumes_after_upi_and_undo_includes_cash_adjustments(shop, monkeypatch):
     monkeypatch.setattr(features, "now", lambda: NOW)
+    credit.add_customer(shop.ctx, "Ramesh Kumar", "रमेश कुमार")
     review = shop.handle("close today")
     assert review["reply"]["navigate"] == "galla"
     assert review["card"]["rows"][0]["kind"] == "opening"
@@ -139,7 +142,8 @@ def test_opening_draft_resumes_after_upi_and_undo_includes_cash_adjustments(shop
     assert "Galle ki shuru ki rakam boliye" in review["reply"]["text"]
     assert [row["missing"] for row in review["card"]["row_meta"].values()] == [["amount_paise"], []]
     receipt = receive(shop, 150, "DEMO1590")
-    approve(shop, shop.handle(f"UPI classify {receipt} old_udhaar"))
+    shop.handle(f"UPI classify {receipt} old_udhaar")
+    approve(shop, shop.handle("Ramesh Kumar"))
     resumed = shop.handle("close today")
     assert [row["amount_paise"] for row in resumed["card"]["rows"]] == [None, 185000]
     assert shop.handle("500")["card"]["ready"]

@@ -6,6 +6,7 @@ from datetime import datetime
 
 from . import Ctx
 from ..db import iso
+from ..services import credit
 
 
 SCHEMA = """
@@ -23,13 +24,31 @@ CREATE TABLE IF NOT EXISTS upi_receipt_classifications (
     FOREIGN KEY (shop_id, reverses_id) REFERENCES upi_receipt_classifications(shop_id, id)
 );
 CREATE INDEX IF NOT EXISTS upi_classifications_inbox ON upi_receipt_classifications(shop_id, inbox_id, id);
+CREATE TABLE IF NOT EXISTS upi_classification_payment_postings (
+    shop_id INTEGER NOT NULL,
+    classification_id INTEGER NOT NULL,
+    ledger_id INTEGER NOT NULL,
+    PRIMARY KEY (shop_id, ledger_id),
+    FOREIGN KEY (shop_id, classification_id) REFERENCES upi_receipt_classifications(shop_id, id),
+    FOREIGN KEY (shop_id, ledger_id) REFERENCES ledger(shop_id, id)
+);
+CREATE INDEX IF NOT EXISTS upi_classification_postings_event
+    ON upi_classification_payment_postings(shop_id, classification_id);
+CREATE TABLE IF NOT EXISTS upi_classification_owner_transfers (
+    shop_id INTEGER NOT NULL,
+    classification_id INTEGER NOT NULL,
+    amount_paise INTEGER NOT NULL CHECK (typeof(amount_paise) = 'integer' AND amount_paise > 0),
+    PRIMARY KEY (shop_id, classification_id),
+    FOREIGN KEY (shop_id, classification_id) REFERENCES upi_receipt_classifications(shop_id, id)
+);
 """
 
 
 def active_classifications(ctx: Ctx, cutoff: datetime) -> dict[int, dict]:
     rows = ctx.db.q("""
-        SELECT c.id, c.inbox_id, c.sale_paise, c.old_udhaar_paise
+        SELECT c.id, c.inbox_id, c.sale_paise, c.old_udhaar_paise, COALESCE(o.amount_paise, 0) AS owner_paise
         FROM upi_receipt_classifications c
+        LEFT JOIN upi_classification_owner_transfers o ON o.shop_id = c.shop_id AND o.classification_id = c.id
         WHERE c.shop_id = :shop AND c.created_at <= :cutoff AND c.reverses_id IS NULL
         AND NOT EXISTS (SELECT 1 FROM upi_receipt_classifications r
                         WHERE r.shop_id = c.shop_id AND r.reverses_id = c.id AND r.created_at <= :cutoff)
@@ -38,10 +57,27 @@ def active_classifications(ctx: Ctx, cutoff: datetime) -> dict[int, dict]:
     return {row["inbox_id"]: dict(row) for row in rows}
 
 
-def append_classification(ctx: Ctx, inbox_id: int, sale_paise: int, old_udhaar_paise: int) -> int:
-    return ctx.db.run("INSERT INTO upi_receipt_classifications"
-                      " (shop_id, inbox_id, sale_paise, old_udhaar_paise, created_at) VALUES (?, ?, ?, ?, ?)",
-                      (ctx.shop_id, inbox_id, sale_paise, old_udhaar_paise, iso(ctx.now())))
+def append_classification(ctx: Ctx, inbox_id: int, sale_paise: int, old_udhaar_paise: int, owner_paise: int = 0) -> int:
+    event_id = ctx.db.run("INSERT INTO upi_receipt_classifications"
+                          " (shop_id, inbox_id, sale_paise, old_udhaar_paise, created_at) VALUES (?, ?, ?, ?, ?)",
+                          (ctx.shop_id, inbox_id, sale_paise, old_udhaar_paise, iso(ctx.now())))
+    if owner_paise:
+        ctx.db.run("INSERT INTO upi_classification_owner_transfers VALUES (?, ?, ?)",
+                   (ctx.shop_id, event_id, owner_paise))
+    return event_id
+
+
+def payment_postings(ctx: Ctx) -> list:
+    return ctx.db.q("SELECT classification_id, ledger_id FROM upi_classification_payment_postings"
+                    " WHERE shop_id = ? ORDER BY ledger_id", (ctx.shop_id,))
+
+
+def post_payment(ctx: Ctx, event_id: int, customer_id: int, amount_paise: int, reference: str | None) -> int:
+    ledger_id = credit.record(ctx, customer_id, "payment", amount_paise, "UPI purana udhaar",
+                              pay_mode="upi", ref=reference)
+    ctx.db.run("INSERT INTO upi_classification_payment_postings VALUES (?, ?, ?)",
+               (ctx.shop_id, event_id, ledger_id))
+    return ledger_id
 
 
 def reverse_classification(ctx: Ctx, event_id: int) -> bool:
