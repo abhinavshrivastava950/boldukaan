@@ -7,6 +7,7 @@ result is a plain `Parse` that the engine validates before acting.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 
@@ -17,7 +18,7 @@ from .navigation import has_show_request, navigation_view
 from .corrections import correct_inline
 from .normalize import Token, canonical, pkey, tokenize
 from .translit import has_devanagari
-from .numbers import AMBIGUOUS, is_numberish, read_number
+from .numbers import AMBIGUOUS, SCALE_WORDS, is_numberish, read_number
 
 # Product aliases that are also common verbs: "daal" is lentils, but
 # "daal do" means "put it in". These only count as products when a quantity
@@ -236,6 +237,26 @@ _NAME_BOUNDARIES = {t.key for t in tokenize(
     "kal aaj parso abhi subah shaam raat today yesterday now saaman samaan maal cheez कल परसों शाम रात सामान चीज़"
 )}
 _SENT_PAYMENT = {t.key for t in tokenize("bheje bheja भेजे भेजा")}
+_MARATHI_CUSTOMER = re.compile(r"^([A-Za-z\u0900-\u097f]+?)(la|ne|ला|ने)(?=\s)", re.IGNORECASE)
+_SINDHI_FROM = re.compile(r"^(\S+) (khaan|खां|खाँ|खां॒)(?=\s)", re.IGNORECASE)
+
+
+def rewrite_customer_case(text: str, matcher: Matcher) -> str:
+    """Separate regional case endings when the shop knows that customer."""
+    utterance = text.lstrip()
+    for pattern, case in ((_MARATHI_CUSTOMER, None), (_SINDHI_FROM, "se")):
+        match = pattern.match(utterance)
+        if not match:
+            continue
+        name, suffix = match.groups()
+        rest = utterance[match.end():]
+        if (not matcher.spoken_customer(match[0])[0]
+                and matcher.spoken_customer(name)[0]
+                and any(is_numberish(token) or tags_for(token.key) & {"KHATA", "UDHAAR", "BAAKI", "KITNA"}
+                        for token in tokenize(rest))):
+            case = case or ("ko" if suffix.casefold() in {"la", "ला"} else "ne")
+            return f"{name} {case}{rest}"
+    return text
 
 
 def _find_new_name(tokens: list[Token], m: Matcher, *, amount_prefix: bool) -> tuple[CustomerRef | None, set[int]]:
@@ -574,7 +595,9 @@ def _find_amount(tokens: list[Token], m: Matcher, skip: set[int]) -> float | Non
             continue
         value, j = got
         nxt = tokens[j] if j < n else None
-        money_next = nxt is not None and "MONEY" in tags_for(nxt.key)
+        money_next = nxt is not None and (
+            "MONEY" in tags_for(nxt.key) or tok.key in SCALE_WORDS and "PAYMODE" in tags_for(nxt.key)
+        )
         if j == i + 1 and not tok.is_number and (tok.key in AMBIGUOUS or value < 1) and not money_next:
             i = j
             continue

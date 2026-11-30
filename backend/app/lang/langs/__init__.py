@@ -82,6 +82,8 @@ def rewrite_navigation(text: str, language: str | None = None) -> str | None:
     # Match only the complete command. A customer name, amount or extra
     # instruction belongs to the regular parser, even beside a screen name.
     words = normalize("NFC", text).strip(" \t\r\n,.!?।॥").split()
+    if words and words[-1].casefold() in {"please", "plz", "प्लीज", "प्लीज़"}:
+        words.pop()
     key = tuple(_key(word) for word in words)
     hint = (language or "").replace("_", "-").split("-")[0].lower()
     if hint in _NAVIGATION and len(hinted := _NAVIGATION[hint].get(key, ())) == 1:
@@ -131,6 +133,7 @@ _MAX_SPAN = max(map(len, (key for table in [*_VOCABULARY.values(), *_PRODUCTS.va
                           for key in table)))
 _MIXED_CODES = {"gu", "mwr", "sd"}
 _MIXED_HOMOGRAPHS = _SHARED_ROMAN | {"ar", "ain", "ane", "ba", "te"}
+_MIXED_COUNTER_CODES = {"kn", "mr", "sd"}
 _SPOKEN_UNITS = {"kg", "gram", "litre", "ml", "packet", "dozen"}
 _QUANTITY_SUFFIXES = _SPOKEN_UNITS | {"rupaye"}
 
@@ -146,6 +149,12 @@ def _mixed_vocabulary():
             eligible.update(key for key, replacement in entries.items() if replacement in _SPOKEN_UNITS)
         for key, replacement in entries.items():
             proposals[key].add(replacement)
+            if code in _MIXED_COUNTER_CODES and key[0] not in _MIXED_HOMOGRAPHS and (
+                replacement.isdecimal() and len(key[0]) >= 4
+                or re.fullmatch(r"[2-9] sau", replacement)
+                or replacement in {"sau", "haan", "nahi", "chuka diya"} and len(key[0]) >= 3
+            ):
+                eligible.add(key)
     return {key: next(iter(proposals[key])) for key in eligible if len(proposals[key]) == 1}
 
 

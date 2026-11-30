@@ -1,6 +1,6 @@
 """Measure how well BolDukaan understands real counter phrases.
 
-    python -m app.eval                      # core, feature, Devanagari and English phrases
+    python -m app.eval                      # core, feature, Devanagari, English and trilingual phrases
     python -m app.eval my_shop_phrases.tsv  # your own recordings
 
 A phrase passes only if the intent, every item (quantity, unit and product),
@@ -22,6 +22,7 @@ DEFAULT = Path(__file__).resolve().parents[1] / "tests" / "phrases.tsv"
 FEATURE_PHRASES = DEFAULT.with_name("phrases_features.tsv")
 DEVANAGARI_PHRASES = DEFAULT.parent.parent / "evals" / "phrases_devanagari.tsv"
 ENGLISH_PHRASES = DEVANAGARI_PHRASES.with_name("phrases_english.tsv")
+TRILINGUAL_PHRASES = DEVANAGARI_PHRASES.with_name("phrases_trilingual.tsv")
 
 
 def load(path: Path) -> list[dict]:
@@ -70,7 +71,8 @@ def check_flow(case: dict, language: str | None) -> tuple[bool, str]:
 
 
 def check(shop: Shop, matcher: Matcher, case: dict) -> tuple[bool, str]:
-    language = {"hi": "hi-IN", "en-IN": "en-IN"}.get(case["language"])
+    locale = case["language"]
+    language = "hi-IN" if locale == "hi" else locale if locale.endswith("-IN") else None
     if case["flow"] in {"voice", "text"}:
         return check_flow(case, language)
     p = shop.parse_command(case["phrase"], matcher, language)
@@ -140,6 +142,6 @@ def run(path: Path = DEFAULT, verbose: bool = True) -> tuple[int, int, list[str]
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     targets = ([Path(sys.argv[1])] if len(sys.argv) > 1
-               else [DEFAULT, FEATURE_PHRASES, DEVANAGARI_PHRASES, ENGLISH_PHRASES])
+               else [DEFAULT, FEATURE_PHRASES, DEVANAGARI_PHRASES, ENGLISH_PHRASES, TRILINGUAL_PHRASES])
     results = [run(target) for target in targets]
     sys.exit(0 if all(passed == total for passed, total, _ in results) else 1)

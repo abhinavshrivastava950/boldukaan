@@ -1169,7 +1169,8 @@ class UpiFeature(Feature):
         if classification := _parse_classification(spoken):
             op = "classify"
             extra.update(classification)
-        elif question := _parse_receipt_question(spoken):
+        elif question := (_parse_receipt_question(spoken)
+                          or _parse_receipt_question(u.normalized.casefold().strip(" .!।?"))):
             op = "claim"
             extra.update(question)
         elif spoken in _LATEST_RECEIPT:

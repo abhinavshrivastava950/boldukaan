@@ -42,6 +42,23 @@ def test_messy_credit_or_payment_keeps_the_name_and_amount_until_confirmed(shop)
     assert shop.balance(customer["id"]) == before - 20000
 
 
+@pytest.mark.parametrize(("spoken", "locale", "answer", "change"), [
+    ("Ramesh khe ba sau please", None, "हा हाँ please", 20000),
+    ("ಅರೆ ರಮೇಶ್ ಇನ್ನೂರು please", "kn-IN", "ಇಲ್ಲ नहीं please", 0),
+    ("अरे रमेश पन्नास please", None, "होय हाँ please", 5000),
+])
+def test_mixed_language_money_fallback_and_confirmation(shop, spoken, locale, answer, change):
+    customer = next(c for c in shop.customers() if c["name"] == "Ramesh Kumar")
+    before = shop.balance(customer["id"])
+    choice = shop.handle(spoken, language=locale)
+    assert [action["label"] for action in choice["actions"]] == ["Udhaar", "Jama"]
+    review = shop.handle(choice["actions"][0]["send"], language=locale)
+    assert review["state"]["pending"]["kind"] == "confirm" and review["events"] == []
+    assert shop.balance(customer["id"]) == before
+    shop.handle(answer, language=locale)
+    assert shop.balance(customer["id"]) == before + change
+
+
 @pytest.mark.parametrize(("spoken", "language"), [
     ("we received 20 bread today", "en-IN"),
     ("we received 20 bread today", "hi-IN"),
@@ -61,7 +78,7 @@ def test_received_goods_wait_for_confirmation_without_adding_sale_lines(shop, sp
 
 
 @pytest.mark.parametrize(("spoken", "intent"), [
-    ("show UPI inbox", "upi.inbox"),
+    ("show UPI inbox", "nav.upi"),
     ("how much UPI today", "upi.today"),
     ("latest UPI", "upi.latest"),
     ("did Ramesh’s 500 come", "upi.claim"),
@@ -74,5 +91,7 @@ def test_upi_queries_leave_an_open_bill_unchanged(shop, spoken, intent):
     before = shop.handle("ek Maggi")["state"]["bill"]
     result = shop.handle(spoken, language="hi-IN")
     assert result["intent"] == intent
+    if intent == "nav.upi":
+        assert result["reply"]["navigate"] == "upi"
     assert result["state"]["bill"] == before
     assert result["state"]["pending"] is None and result["events"] == []
