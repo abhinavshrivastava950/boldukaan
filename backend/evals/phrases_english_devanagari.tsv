@@ -1,0 +1,64 @@
+# 60 English commands written as hi-IN recognizer text.
+# Founder examples and constructed coverage of alternate number forms.
+एड टू केजी शुगर	add_items	2 kg Cheeni				hi
+गिव मी वन मैगी	add_items	1 packet Maggi				hi
+गिव मी थ्री पैकेट्स ब्रेड	add_items	3 packet Bread				hi
+एड फोर पीस सोप	add_items	4 piece Sabun				hi
+एड फाइव केजी राइस	add_items	5 kg Chawal				hi
+गिव मी सिक्स एग्स	add_items	6 piece Ande				hi
+एड सेवन पैकेट्स सर्फ	add_items	7 packet Surf				hi
+एड एट एग्स	add_items	8 piece Ande				hi
+गिव मी नाइन पैकेट्स मैगी	add_items	9 packet Maggi				hi
+एड टेन कोलगेट	add_items	10 piece Colgate				hi
+एड इलेवन एग्स	add_items	11 piece Ande				hi
+गिव मी ट्वेल्व एग्स	add_items	12 piece Ande				hi
+एड थर्टीन एग्स	add_items	13 piece Ande				hi
+एड फोर्टीन एग्स	add_items	14 piece Ande				hi
+एड फिफ्टीन एग्स	add_items	15 piece Ande				hi
+गिव मी सिक्सटीन एग्स	add_items	16 piece Ande				hi
+एड सेवेंटीन एग्स	add_items	17 piece Ande				hi
+एड एटीन एग्स	add_items	18 piece Ande				hi
+एड नाइनटीन एग्स	add_items	19 piece Ande				hi
+ऐड ट्वेंटी फाइव ग्राम घी	add_items	0.025 litre Ghee				hi
+एड थर्टी टू ग्राम शुगर	add_items	0.032 kg Cheeni				hi
+एड वन हंड्रेड एंड फिफ्टी ग्राम राइस	add_items	0.15 kg Chawal				hi
+एड वन थाउजेंड टू हंड्रेड एंड फिफ्टी ग्राम शुगर	add_items	1.25 kg Cheeni				hi
+एड टू हंड्रेड फिफ्टी एमएल ऑयल	add_items	0.25 litre Sarson Tel				hi
+गिव मी वन डजन एग्स	add_items	12 piece Ande				hi
+हाउ मच डज सीता ओ	balance_query		Sita Devi			hi
+सीता पेड हंड्रेड बाय यूपीआई	record_payment		Sita Devi	100		hi
+# Exact Google hi-IN captures of en-IN-NeerjaNeural clips from Khazanchi's c62dc22 sweep.
+# Clips 11, 13, 15, 20, 30, 37 and 39 lost essential meaning in recognition.
+अरे 2 केजी शुगर	add_items	2 kg Cheeni				hi
+शो कथा	nav.khata					hi
+हाउ मच दोएस सीता तो	balance_query		Sita Devi			hi
+सीता पैड 100 में यूपीआई	record_payment		Sita Devi	100		hi
+अत 10 केजी राइस इन थे स्टॉक	stock.receive					hi	voice	10 kg Chawal stock mein jodun?
+ओपन बिल	nav.bills					hi
+मार्क 300 क्रेडिट का मोहन	credit_amount		Mohan Lal	300		hi
+व्हाट अरे टुडे'एस सेल्स	sales_today					hi	voice	₹1,265
+क्लोज टुडे	galla.close					hi	voice	Galle mein abhi kitne rupaye
+रमेश रिटर्न्ड तो मैगी	returns.return					hi	voice	2 packet Maggi
+एड हॉफ ए लीटर का मिल्क	add_items	1 packet Doodh				hi
+अत 500 जी का दल	add_items	0.5 kg Toor Dal				hi
+अरे दो पैकेट का ब्रेड	add_items	2 packet Bread				hi
+हाउ मच इस 2 किलोज का अत्ता	price_query					hi	voice	2 kg Aata: ₹90
+हाउ मच राइस इस लेफ्ट इन स्टॉक	stock_query					hi	voice	Chawal:
+वे रिसीव 20 ब्रेड टुडे	stock.receive					hi	voice	20 packet Bread stock mein jodun?
+सेट मैगी प्राइस तो 14 रुपीस	set_price			14		hi
+गिव चेंज फ्रॉम 500 फॉर ए बिल का 340	stock.change					hi	voice	₹160 wapas
+ओपन स्टॉक	nav.stock					hi
+शो सप्लायर	nav.suppliers					hi
+शो द यूपीआई इनबॉक्स	nav.upi					hi
+ओपन सैटिंग्स	nav.settings					hi
+शो ऑनलाइन शॉप	nav.online					hi
+सेंड ए रिमाइंडर टू सुनील शर्मा	send_reminder		Sunil Sharma			hi
+मोहन पैड 150 इन कैश	record_payment		Mohan Lal	150		hi
+हाउ मच डिड वे रिसीव वा यूपीआई टुडे	upi.today					hi	voice	UPI payment
+डिड वे रिसीव आईएस 500 वा यूपीआई	upi.claim					hi	voice	₹500
+व्हाट वास द लास्ट यूपीआई पेमेंट	upi.latest					hi	voice	UPI payment
+डाउनलोड अकाउंट्स	export.open					hi	voice	CSV files
+शो यस्टरडे'एस अकाउंट्स	insights.day					hi	voice	Kal ka hisaab
+हाउ मच डिड वे सेल थिस वीक	insights.week					hi	voice	Pichhle 7 din
+शो मी मॉर्निंग ब्रीफिंग	briefing.morning					hi	voice	purana udhaar
+यस	confirm					hi

@@ -4,7 +4,7 @@ import re
 from collections import Counter, defaultdict
 from unicodedata import decimal, normalize
 
-from ..asr import repair_hindi_asr
+from ..asr import normalize_recognizer_text
 from ..english import rewrite_english
 from ..indic import romanize, script
 from ..lexicon import FUNCTION_KEYS, UNIT_KEYS, tags_for
@@ -296,7 +296,8 @@ def rewrite(text: str, language: str | None = None) -> str:
     text = normalize("NFC", text)
     # Digits are handled independently of the language and of adjacent words.
     text = "".join(str(decimal(ch, ch)) for ch in text)
-    text = repair_hindi_asr(text)
+    # Hindi recognizer repairs and Devanagari-written English first, then English repairs.
+    text = normalize_recognizer_text(text)
     text = rewrite_english(text)
     if navigation := rewrite_navigation(text, language):
         return navigation
