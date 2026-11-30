@@ -716,9 +716,9 @@ function renderShop(shop, state) {
   els.shopName.textContent = shop.name;
   els.shopMode.textContent = isDemo ? 'Demo dukaan (namoona data)' : 'Apni dukaan';
   els.demoShopBanner.hidden = !isDemo;
-  const hasTodayActivity = demoHasTodayActivity(state);
-  els.demoFreshness.hidden = !isDemo || hasTodayActivity;
-  els.demoRefreshBtn.hidden = !isDemo || hasTodayActivity;
+  const showDemoRefresh = isDemo && shop.id === 1 && !demoHasTodayActivity(state);
+  els.demoFreshness.hidden = !showDemoRefresh;
+  els.demoRefreshBtn.hidden = !showDemoRefresh;
   document.title = `BolDukaan · ${shop.name}`;
   for (const reset of document.querySelectorAll('[data-demo-reset]')) reset.hidden = !canResetDemo(shop);
 }
@@ -788,7 +788,7 @@ function renderSettings() {
       h('p', { class: 'pop-note' }, 'Tap the mic or hold ', h('kbd', {}, 'Ctrl + Space'),
         '. Open Voice options to use Wispr Flow mode.'),
       h('button', { type: 'button', class: 'btn btn--danger', 'data-demo-reset': true,
-        'data-say': 'डेमो फिर शुरू करें|demo phir shuru karein|reset demo', onclick: resetDemo }, 'Reset demo'),
+        'data-say': 'नया डेमो|naya demo|डेमो फिर शुरू करें|demo phir shuru karein|reset demo', onclick: resetDemo }, 'Naya demo'),
       shopControls.settings,
     );
   }

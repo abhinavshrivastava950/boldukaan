@@ -297,7 +297,7 @@ def rewrite(text: str, language: str | None = None) -> str:
     # Digits are handled independently of the language and of adjacent words.
     text = "".join(str(decimal(ch, ch)) for ch in text)
     # Hindi recognizer repairs and Devanagari-written English first, then English repairs.
-    text = normalize_recognizer_text(text)
+    text = normalize_recognizer_text(text, language)
     text = rewrite_english(text)
     if navigation := rewrite_navigation(text, language):
         return navigation

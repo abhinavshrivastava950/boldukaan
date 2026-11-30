@@ -18,23 +18,34 @@ MAX_PIN_FAILURES = 5
 PIN_RETRY_SECONDS = 60
 
 
-def all_shops(db: Database) -> list[dict]:
+def all_shops(db: Database, *, visitor: str | None = None) -> list[dict]:
     return [dict(row, pin_set=bool(row["pin_set"])) for row in db.q(
-        "SELECT id, name, owner, slug, language, is_demo, pin_hash IS NOT NULL AS pin_set FROM shops ORDER BY id")]
+        "SELECT id, name, owner, slug, language, is_demo, pin_hash IS NOT NULL AS pin_set FROM shops"
+        " WHERE visitor_session IS ? ORDER BY id", (visitor,))]
 
 
-def create(db: Database, name: str, owner: str) -> int:
+def create(db: Database, name: str, owner: str, *, visitor: str | None = None, demo: bool = False) -> int:
     name, owner = name.strip(), owner.strip()
     if not name or not owner or len(name) > 100 or len(owner) > 100:
         raise InvalidRecord("shop and owner names are required")
     roman = unicodedata.normalize("NFKD", name).encode("ascii", errors="ignore").decode().lower()
     base_slug = re.sub(r"[^a-z0-9]+", "-", roman).strip("-")[:80] or "shop"
-    slug, suffix = base_slug, 1
-    while db.one("SELECT id FROM shops WHERE slug = ?", (slug,)):
-        suffix += 1
-        slug = f"{base_slug}-{suffix}"
-    return db.run("INSERT INTO shops (name, owner, slug, created_at) VALUES (?, ?, ?, ?)",
-                  (name, owner, slug, iso(now())))
+    with db.lock, db.transaction():
+        # Never reuse an expired shop ID, including for browser offline queues.
+        shop_id = db.one(
+            "SELECT MAX(1, COALESCE((SELECT MAX(id) FROM shops), 0),"
+            " COALESCE((SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'last_shop_id'), 0)) + 1 AS id"
+        )["id"]
+        if visitor is not None:
+            base_slug = f"{'demo' if demo else 'shop'}-{shop_id}"
+        slug, suffix = base_slug, 1
+        while db.one("SELECT id FROM shops WHERE slug = ?", (slug,)):
+            suffix += 1
+            slug = f"{base_slug}-{suffix}"
+        db.run("INSERT INTO shops (id, name, owner, slug, created_at, visitor_session, is_demo)"
+               " VALUES (?, ?, ?, ?, ?, ?, ?)", (shop_id, name, owner, slug, iso(now()), visitor, demo))
+        db.run("INSERT OR REPLACE INTO meta (key, value) VALUES ('last_shop_id', ?)", (str(shop_id),))
+    return shop_id
 
 
 def pin_hash(db: Database, shop_id: int) -> str | None:

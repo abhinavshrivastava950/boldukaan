@@ -1,3 +1,6 @@
+import { h } from '../ui.js';
+import { statementUpload } from '../features/upi.js';
+
 const MAX_COMMAND = 500;
 const MAX_UPI_TEXT = 32000;
 
@@ -7,7 +10,29 @@ function looksLikeUpi(text) {
     && /(?:₹|\b(?:inr|rs)\.?)\s*\d/i.test(text);
 }
 
-export function mountSharedCommand(root, { send, reviewUpi }) {
+async function offerSharedStatement(root, ctx, id) {
+  try {
+    if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Error();
+    const cache = await caches.open('boldukaan-shared-statements');
+    const key = new URL(`/.shared-upi-statement/${id}`, location.origin).href;
+    const response = await cache.match(key);
+    if (!response) throw new Error();
+    await cache.delete(key);
+    if (Number(response.headers.get('X-Share-Expires')) <= Date.now()) throw new Error();
+    const panel = h('section', { class: 'voice-share card' });
+    const dismiss = () => panel.remove();
+    panel.append(h('h2', { class: 'card-title' }, 'Shared UPI statement'),
+      statementUpload(ctx, { csv: await response.text(), onAccepted: dismiss }),
+      h('button', { type: 'button', class: 'btn', 'data-say': 'शेयर रद्द करें|share radd karein|cancel shared statement',
+        onclick: dismiss }, 'Cancel'));
+    root.append(panel);
+  } catch {
+    root.append(h('p', { class: 'card empty', role: 'status' }, 'Shared statement nahi mila. CSV phir share karein.'));
+  }
+}
+
+export function mountSharedCommand(root, ctx) {
+  const { send, reviewUpi } = ctx;
   let draft;
   function offer(text, { bulk = false, shared = false } = {}) {
     if (draft) {
@@ -89,6 +114,11 @@ export function mountSharedCommand(root, { send, reviewUpi }) {
     const text = params.getAll('share').join('\n');
     history.replaceState(null, '', location.pathname + location.search);
     offer(text, { shared: true });
+  }
+  if (params.has('statement') || params.has('share-error')) {
+    history.replaceState(history.state, '', location.pathname + location.search);
+    if (params.has('statement')) void offerSharedStatement(root, ctx, params.get('statement'));
+    else root.append(h('p', { class: 'card empty', role: 'status' }, 'Share nahi hua. Ek CSV (250 KB tak) ya UPI SMS bhejiye.'));
   }
 
   document.addEventListener('paste', (event) => {

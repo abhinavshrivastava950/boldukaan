@@ -44,6 +44,10 @@ CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS visitor_sessions (
+    token_hash TEXT PRIMARY KEY,
+    expires_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS shops (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
@@ -54,6 +58,7 @@ CREATE TABLE IF NOT EXISTS shops (
     pin_hash TEXT,
     language TEXT NOT NULL DEFAULT 'hi-IN',
     is_demo INTEGER NOT NULL DEFAULT 0,
+    visitor_session TEXT REFERENCES visitor_sessions(token_hash),
     created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS products (
@@ -263,6 +268,12 @@ class Database:
                 for table in tables:
                     self.run(f"DROP TABLE {_identifier(table)}")
             self._apply_schema(SCHEMA)
+            if not any(column["name"] == "visitor_session" for column in self.q("PRAGMA table_info(shops)")):
+                self.run("ALTER TABLE shops ADD COLUMN visitor_session TEXT REFERENCES visitor_sessions(token_hash)")
+            self.run("CREATE INDEX IF NOT EXISTS shops_by_visitor ON shops(visitor_session)")
+            self.run("CREATE UNIQUE INDEX IF NOT EXISTS one_demo_per_visitor ON shops(visitor_session)"
+                     " WHERE visitor_session IS NOT NULL AND is_demo = 1")
+            self.run("CREATE INDEX IF NOT EXISTS visitor_expiry ON visitor_sessions(expires_at)")
             if not any(column["name"] == "archived" for column in self.q("PRAGMA table_info(products)")):
                 self.run("ALTER TABLE products ADD COLUMN archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1))")
             if not any(column["name"] == "ref" for column in self.q("PRAGMA table_info(ledger)")):
@@ -331,15 +342,15 @@ class Database:
     def is_empty(self) -> bool:
         return self.one("SELECT id FROM shops WHERE id = 1") is None
 
-    def wipe(self, shop_id: int) -> None:
+    def wipe(self, shop_id: int, *, preserve_shop_creates: bool = True) -> None:
         with self.transaction():
             self.run("PRAGMA defer_foreign_keys = ON")
             for table in self._tables():
                 name = _identifier(table)
                 columns = self.q(f"PRAGMA table_info({name})")
                 if any(column["name"] == "shop_id" for column in columns):
-                    if table == "rest_requests":
-                        # Shop creations use the demo row as their registry scope.
+                    if table == "rest_requests" and preserve_shop_creates:
+                        # Shop creation retries use their demo row as the registry scope.
                         self.run("DELETE FROM rest_requests WHERE shop_id = ? AND endpoint != 'shops'", (shop_id,))
                     else:
                         self.run(f"DELETE FROM {name} WHERE shop_id = ?", (shop_id,))
