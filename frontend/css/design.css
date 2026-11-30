@@ -1389,7 +1389,8 @@ body:has(#voice-bar:not([data-placement="hero"])) #view-root {
   }
 
   #voice-root .voice-settings {
-    display: none !important;
+    margin-top: 6px;
+    gap: 4px 6px;
   }
 
   .simple-home .chips-label {
