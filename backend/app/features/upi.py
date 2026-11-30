@@ -1631,6 +1631,20 @@ class UpiFeature(Feature):
                                 f"{money(amount)} UPI se aaye, {customer['name']} ke khaate mein jama karun?{day}{tail}",
                                 f"{money_say(amount)} यूपीआई से आए, {customer['name_hi']} के खाते में जमा करूँ?{day_hi}{tail_hi}")
 
+    def still_relevant(self, ctx: Ctx, pending: dict) -> bool:
+        if pending.get("feature_kind") == "classification_customer":
+            action = pending["data"]["proposal"]
+        else:
+            action = pending.get("action") or pending.get("data", {})
+        inbox_id = action.get("inbox_id")
+        if inbox_id is None:
+            return True
+        if action.get("op") == "classify":
+            receipt = _classifiable_receipt(ctx, inbox_id)
+            return bool(receipt and receipt["classification_id"] == action["classification_id"])
+        return (_inbox_entry(ctx, inbox_id) is not None and not _completed_inbox(ctx, inbox_id)
+                and inbox_id not in upi_classification.active_classifications(ctx, ctx.now()))
+
     def answer(self, ctx: Ctx, pending: dict, p: Parse) -> Reply | None:
         data = pending["data"]
         if pending["feature_kind"] == "classification_customer":

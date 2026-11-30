@@ -54,16 +54,19 @@ def test_expense_ambiguities_and_undo(db):
     assert db.one("SELECT count(*) AS n FROM expenses")["n"] == 2
 
 
-@pytest.mark.parametrize(("phrase", "kind", "amount"), [
-    ("galle mein 500 se shuru", "opening", 50000),
-    ("aaj ka galla 500", "opening", 50000),
-    ("galle se 200 doodh wale ko diye", "payout", 20000),
-    ("galle mein 900 rupaye hai, hisaab milao", "count", 90000),
-    ("galle mein 900 ya 950 rupaye hai", "count", None),
-    ("गल्ले में शून्य रुपये हैं, हिसाब मिलाओ 0", "count", 0),
+@pytest.mark.parametrize(("phrase", "kind", "amount", "recipient"), [
+    ("galle mein 500 se shuru", "opening", 50000, None),
+    ("aaj ka galla 500", "opening", 50000, None),
+    ("galle se 200 doodh wale ko diye", "payout", 20000, "doodh wale"),
+    ("galle mein 900 rupaye hai, hisaab milao", "count", 90000, None),
+    ("galle mein 900 ya 950 rupaye hai", "count", None, None),
+    ("गल्ले में शून्य रुपये हैं, हिसाब मिलाओ 0", "count", 0, None),
 ])
-def test_drawer_parsing(phrase, kind, amount):
-    assert galla.parse_drawer(tokenize(phrase)) == {"kind": kind, "amount_paise": amount}
+def test_drawer_parsing(phrase, kind, amount, recipient):
+    expected = {"kind": kind, "amount_paise": amount}
+    if recipient is not None:
+        expected["recipient"] = recipient
+    assert galla.parse_drawer(tokenize(phrase)) == expected
 
 
 def test_drawer_reconciliation_traces_and_undo(db):

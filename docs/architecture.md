@@ -140,6 +140,7 @@ class Feature:
     def detect(self, u: Utterance) -> Parse | None: ...
     def handle(self, ctx: Ctx, p: Parse) -> Reply | None: ...       # intents "<name>.<op>"
     def answer(self, ctx: Ctx, pending: dict, p: Parse) -> Reply | None: ...  # our own follow-up question
+    def still_relevant(self, ctx: Ctx, pending: dict) -> bool: ...  # recheck before resuming
     def confirmed(self, ctx: Ctx, action: dict) -> Reply: ...       # after "haan" on our action
     def undo(self, ctx: Ctx, entry: dict) -> Reply: ...             # "galat ho gaya" on our entry
     def seed(self, ctx: Ctx, t0) -> None: ...                       # demo data for the demo shop
@@ -299,8 +300,9 @@ commands keep their usual replies.
 
 **Pending voice questions** — a new command can run while a question is open.
 The engine keeps up to three earlier questions per shop and re-asks the most
-recent one when the new command finishes. “Haan”, “nahi” and “chhodo” apply
-to the current question. Questions expire two minutes after they are asked.
+recent one when the new command finishes. Features can discard a suspended
+question when its record has already been resolved. “Haan”, “nahi” and “chhodo”
+apply to the current question. Questions expire two minutes after they are asked.
 
 **Voice prices and clarification** — a `set_price` command reads back the
 item, price and unit before saving. A named price can answer an outstanding
