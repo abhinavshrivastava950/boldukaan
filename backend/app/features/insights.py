@@ -20,6 +20,7 @@ from .galla import (
     close_card, close_message, close_update, count_message, credit_given, day_start, drawer_report, estimate_message,
     repayments, sale_payments, sales_estimate,
 )
+from .upi import upi_totals
 
 
 DEFAULT_LIMIT_PAISE = 200000
@@ -263,29 +264,35 @@ def aged_dues(db, shop_id, at):
         if not credits:
             continue
         buckets = dict.fromkeys(("0_30", "31_60", "61_plus"), 0)
+        oldest_days = 0
         for created_at, amount in credits:
             age = (today - datetime.fromisoformat(created_at).astimezone(IST).date()).days
+            oldest_days = max(oldest_days, age)
             bucket = "0_30" if age <= 30 else "31_60" if age <= 60 else "61_plus"
             buckets[bucket] += amount
-        due.append({**account, "buckets_paise": buckets, "total_paise": sum(buckets.values())})
+        due.append({**account, "buckets_paise": buckets, "total_paise": sum(buckets.values()), "oldest_days": oldest_days})
     return sorted(due, key=lambda row: (-row["total_paise"], row["name"], row["customer_id"]))
 
 
 _NUMBER_MARKER = re.compile(r"\b(?:phone\s+number|number|phone)\b|न[ंम्]बर|फ़ोन|फोन", re.IGNORECASE)
 _PHONE_END = re.compile(r"\s+(?:kar do|likh do|save karo|कर दो|लिख दो)\s*$", re.IGNORECASE)
+_YESTERDAY_SUMMARY = tuple(token.key for token in tokenize("kal ka hisaab"))
 
 
 def parse_insight(text, tokens):
     if any(has_phrase(tokens, phrase) for phrase in ("maaf kar do", "maaf karo", "माफ़ कर दो", "माफ़ करो")):
         if any(has_phrase(tokens, marker) for marker in ("ka", "ki", "ke", "khata", "udhaar")):
             return {"op": "write_off", "amount_paise": spoken_amount(tokens)}
-    if any(has_phrase(tokens, phrase) for phrase in ("hafte ka hisaab", "pichhle saat din ki bikri", "हफ़्ते का हिसाब")):
+    if any(has_phrase(tokens, phrase) for phrase in ("hafte ka hisaab", "is hafte kitna bika", "pichhle saat din ki bikri", "हफ़्ते का हिसाब")):
         return {"op": "week"}
     if any(has_phrase(tokens, phrase) for phrase in ("aaj ki bikri kitni hui", "आज की बिक्री कितनी हुई")):
         return {"op": "sales"}
     if any(has_phrase(tokens, phrase) for phrase in ("aaj ka hisaab", "din ka hisaab", "aaj ka poora hisaab")):
         return {"op": "day"}
-    if any(has_phrase(tokens, phrase) for phrase in ("kisse paise lene hain", "kis se paise lene hai")):
+    if tuple(token.key for token in tokens if not token.sep) == _YESTERDAY_SUMMARY:
+        return {"op": "day", "yesterday": True}
+    if any(has_phrase(tokens, phrase) for phrase in ("kisse paise lene hain", "kis se paise lene hai",
+                                                    "kisko kitna dena hai", "kisse kitna lena hai")):
         return {"op": "dues"}
     if any(has_phrase(tokens, phrase) for phrase in ("aakhiri sale", "aakhri sale", "last sale", "आखिरी सेल", "आख़िरी बिक्री")):
         return {"op": "latest"}
@@ -321,21 +328,27 @@ def summary_message(report, at):
         part, part_hi = "raat", "रात"
     estimate = report["sales_estimate"]
     gross_upi = report.get("upi_received_paise")
+    yesterday = report.get("yesterday")
+    lead, lead_hi = ("Kal ka hisaab", "कल का हिसाब") if yesterday else (
+        f"Aaj {part} {clock} baje tak", f"आज {part_hi} {clock} बजे तक")
     if saved := report.get("saved_close"):
         evidence = saved["update"]["evidence"] if "update" in saved else saved["evidence"]
         text, say = close_message(evidence)
+        if yesterday:
+            text, say = f"{lead}. {text}", f"{lead_hi}। {say}"
         return (f"{text} Nakad {fmt.money(evidence['cash_paise'])}, UPI {fmt.money(gross_upi)}.",
                 f"{say} नकद {fmt.money_say(evidence['cash_paise'])}, यूपीआई {fmt.money_say(gross_upi)}।")
     has_estimate = estimate["total_paise"] is not None
     if not report["bill_count"] and not has_estimate:
         text, say = estimate_message(estimate)
         upi = estimate["upi_paise"] if gross_upi is None else gross_upi
-        return (f"Aaj {part} {clock} baje tak. {text} UPI aaye {fmt.money(upi)}, "
+        return (f"{lead}. {text} UPI aaye {fmt.money(upi)}, "
                 f"jama {fmt.money(report['collected_paise'])}, kharcha {fmt.money(report['expenses_paise'])}.",
-                f"आज {part_hi} {clock} बजे तक। {say} यूपीआई आए {fmt.money_say(upi)}, "
+                f"{lead_hi}। {say} यूपीआई आए {fmt.money_say(upi)}, "
                 f"जमा {fmt.money_say(report['collected_paise'])}, खर्च {fmt.money_say(report['expenses_paise'])}।")
-    text = f"Aaj {part} {clock} baje tak {report['bill_count']} bill."
-    say = f"आज {part_hi} {clock} बजे तक {report['bill_count']} बिल।"
+    separator, separator_hi = (". ", "। ") if yesterday else (" ", " ")
+    text = f"{lead}{separator}{report['bill_count']} bill."
+    say = f"{lead_hi}{separator_hi}{report['bill_count']} बिल।"
     if has_estimate:
         total, cash, upi = (estimate[key] for key in ("total_paise", "cash_paise", "upi_paise"))
         text += f" Andaazi bikri {fmt.money(total)}."
@@ -399,9 +412,16 @@ class InsightsFeature(Feature):
                              "कितने रुपये माफ़ करने हैं? नाम और रकम बोलिए।", "ask", status="asked")
             return ctx.shop.resolve_customer(p, {**action, "op": "review_write_off"}, confirm=False)
         if op in ("day", "sales"):
-            report = day_summary(ctx.db, ctx.shop_id, at)
-            report["upi_received_paise"] = ctx.shop.today().get("upi_received_paise", report["sales_paise"]["upi"])
-            record = latest_close(ctx.db, ctx.shop_id, day_start(at).date().isoformat())
+            yesterday = action.get("yesterday", False)
+            end = day_start(at) - timedelta(seconds=1) if yesterday else at
+            start = day_start(end)
+            report = day_summary(ctx.db, ctx.shop_id, end)
+            if yesterday:
+                report["yesterday"] = True
+                report["upi_received_paise"] = upi_totals(ctx, start, end, classified_at=at)["received_paise"]
+            else:
+                report["upi_received_paise"] = ctx.shop.today().get("upi_received_paise", report["sales_paise"]["upi"])
+            record = latest_close(ctx.db, ctx.shop_id, start.date().isoformat())
             if record and record["kind"] != "draft":
                 saved = close_card(ctx, record)
                 if update := close_update(ctx, saved, at):
@@ -410,7 +430,7 @@ class InsightsFeature(Feature):
             estimate = report["sales_estimate"]
             text, say = (estimate_message(estimate) if op == "sales" and not report.get("saved_close")
                          and estimate["total_paise"] is not None
-                         else summary_message(report, at))
+                         else summary_message(report, end))
             return Reply(text, say, card={"type": "insights.day", **report})
         if op == "week":
             report = weekly_sales(ctx.db, ctx.shop_id, at)
@@ -419,13 +439,14 @@ class InsightsFeature(Feature):
                 text = f"Pichhle 7 din mein {count} din ki andaazi bikri {fmt.money(total)}."
                 say = f"पिछले 7 दिन में {count} दिन की अंदाज़ी बिक्री {fmt.money_say(total)}।"
             else:
-                text = "Pichhle 7 din ki UPI aur khaate ki rakam dekhiye. Bikri ke andaaze ke liye galla giniye."
-                say = "पिछले 7 दिन की यूपीआई और खाते की रक़म देखिए। बिक्री के अंदाज़े के लिए गल्ला गिनिए।"
+                billed = sum(day["billed_paise"] for day in report["days"])
+                text = f"Pichhle 7 din ke billon ki bikri {fmt.money(billed)}."
+                say = f"पिछले 7 दिन के बिलों की बिक्री {fmt.money_say(billed)}।"
             return Reply(text, say, card={"type": "insights.week", **report})
         if op == "dues":
-            rows = aged_dues(ctx.db, ctx.shop_id, at)
-            names = [f"{row['name']} {fmt.money(row['total_paise'])}" for row in rows[:3]]
-            names_hi = [f"{row['name_hi']} {fmt.money_say(row['total_paise'])}" for row in rows[:3]]
+            rows = aged_dues(ctx.db, ctx.shop_id, at)[:5]
+            names = [f"{row['name']} {fmt.money(row['total_paise'])}, sabse purana {row['oldest_days']} din" for row in rows]
+            names_hi = [f"{row['name_hi']} {fmt.money_say(row['total_paise'])}, सबसे पुराना {row['oldest_days']} दिन" for row in rows]
             return Reply(f"Lene hain {fmt.join_en(names)}." if rows else "Kisi se paise nahi lene.",
                          f"लेने हैं {fmt.join_hi(names_hi)}।" if rows else "किसी से पैसे नहीं लेने।",
                          card={"type": "insights.dues", "as_of": iso(at), "customers": rows})

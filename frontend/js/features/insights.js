@@ -13,6 +13,7 @@ function breakdown(title, rows) {
 }
 
 registerCard('insights.day', (card, ctx) => {
+  const day = card.yesterday ? `Kal · ${card.start.slice(0, 10)}` : `Aaj · ${timeOf(card.end)} tak`;
   const rows = [
     ...(card.bill_count ? [
       ...Object.entries(card.sales_paise).map(([mode, amount]) => [`Bill · ${MODE[mode]}`, amount]),
@@ -30,14 +31,15 @@ registerCard('insights.day', (card, ctx) => {
     card.saved_close ? closeRecord(card.saved_close, ctx) : estimateCard(card.sales_estimate, ctx),
     h('section', { class: 'card galla-card' },
       h('header', { class: 'card-head' }, h('h2', { class: 'card-title' }, 'Din ka hisaab'),
-        h('span', {}, `Aaj · ${timeOf(card.end)} tak`)),
+        h('span', {}, day)),
       breakdown('Bikri aur jama', rows),
       card.bill_ids.length ? h('details', { class: 'galla-detail' },
-        h('summary', { 'data-say': 'आज के बिल|aaj ke bill|today’s bills' }, `${card.bill_count} bill`),
+        h('summary', { 'data-say': card.yesterday ? 'कल के बिल|kal ke bill|yesterday’s bills' : 'आज के बिल|aaj ke bill|today’s bills' },
+          `${card.bill_count} bill`),
         h('div', { class: 'galla-actions' }, card.bill_ids.map((id) =>
           commandButton(`Bill ${id}`, `bill number ${id} dikhao`, ctx,
             `बिल ${id} दिखाएँ|bill number ${id} dikhao|show bill ${id}`))),
-      ) : h('p', { class: 'empty' }, 'Aaj koi bill nahi bana.'),
+      ) : h('p', { class: 'empty' }, `${card.yesterday ? 'Kal' : 'Aaj'} koi bill nahi bana.`),
       card.top_items.length ? h('details', { class: 'galla-detail' },
         h('summary', { 'data-say': 'सबसे ज़्यादा बिके|sabse zyada bike|top sellers' }, 'Sabse zyada bike'),
         dataTable('Sabse zyada bike', ['Samaan', 'Kitna', 'Bikri'], card.top_items.map((item) => [
@@ -51,8 +53,8 @@ registerCard('insights.day', (card, ctx) => {
         ])) : h('p', { class: 'empty' }, 'Kisi cheez ka stock kam nahi hai.'),
       ),
     ),
-    renderExpenses({ entries: card.expenses, total_paise: card.expenses_paise }),
-    card.bill_count ? drawerCard(card.drawer, ctx) : null,
+    card.yesterday ? null : renderExpenses({ entries: card.expenses, total_paise: card.expenses_paise }),
+    !card.yesterday && card.bill_count ? drawerCard(card.drawer, ctx) : null,
   );
 });
 registerCard('insights.week', (card, ctx) => {
@@ -109,9 +111,10 @@ registerCard('insights.bill', ({ bill, lines, payments, ledger, stock }) =>
 
 registerCard('insights.dues', ({ customers }) => h('section', { class: 'card galla-card' },
   h('header', { class: 'card-head' }, h('h2', { class: 'card-title' }, 'Kisse paise lene hain')),
-  customers.length ? dataTable('Baaki udhaar', ['Grahak', '0–30 din', '31–60 din', '61+ din', 'Kul'],
-    customers.map(({ name, buckets_paise: buckets, total_paise: total }) => [
+  customers.length ? dataTable('Baaki udhaar', ['Grahak', '0–30 din', '31–60 din', '61+ din', 'Kul', 'Sabse purana'],
+    customers.map(({ name, buckets_paise: buckets, total_paise: total, oldest_days: oldest }) => [
       name, moneyPaise(buckets['0_30']), moneyPaise(buckets['31_60']), moneyPaise(buckets['61_plus']), moneyPaise(total),
+      oldest == null ? '—' : `${oldest} din`,
     ])) : h('p', { class: 'empty' }, 'Kisi se paise nahi lene.'),
 ));
 
