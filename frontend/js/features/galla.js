@@ -26,6 +26,8 @@ const DRAWER_LINES = {
   cash_sales: 'Nakad bikri',
   cash_repayments: 'Nakad jama',
   payouts: 'Galle se diye',
+  owner_cash: 'Maalik ne nakad rakhe',
+  supplier_refund: 'Supplier se nakad wapas',
 };
 
 function entryLabel(key, entry, ctx) {
@@ -37,7 +39,7 @@ function entryLabel(key, entry, ctx) {
 }
 
 export function drawerLines(lines, ctx) {
-  return Object.entries(DRAWER_LINES).map(([key, label]) => {
+  return Object.entries(DRAWER_LINES).filter(([key]) => key in lines).map(([key, label]) => {
     const line = lines[key];
     const total = moneyPaise(key === 'payouts' ? -line.amount_paise : line.amount_paise);
     return h('details', { class: 'galla-detail' },
@@ -54,6 +56,8 @@ const ESTIMATE_LINES = [
   ['opening', 'Shuru ki rakam', -1],
   ['payouts', 'Galle se diye', 1],
   ['cash_repayments', 'Nakad khata jama', -1],
+  ['owner_cash', 'Maalik ne nakad rakhe', -1],
+  ['supplier_refund', 'Supplier se nakad wapas', -1],
   ['upi_received', 'UPI se aaye', 1],
   ['upi_repayments', 'UPI khata jama', -1],
 ];
@@ -77,7 +81,7 @@ export function estimateCard(estimate, ctx) {
       total == null ? null : h('strong', { class: 'num galla-estimate-total' }, moneyPaise(total))),
     total == null ? h('p', { class: 'empty' }, missing) : null,
     h('p', {}, `Nakad ${cash == null ? '—' : moneyPaise(cash)} · UPI ${moneyPaise(upi)}`),
-    ESTIMATE_LINES.map(([key, label, sign]) => {
+    ESTIMATE_LINES.filter(([key]) => key in lines).map(([key, label, sign]) => {
       const { entries, amount_paise: amount } = lines[key];
       const change = amount == null || (key === 'opening' && !entries.length)
         ? '—' : `${sign < 0 ? '−' : '+'}${moneyPaise(amount)}`;

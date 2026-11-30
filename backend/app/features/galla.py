@@ -9,11 +9,12 @@ from ..db import IST, iso
 from ..lang.normalize import tokenize
 from ..services import credit, sales
 from . import Feature
+from . import close_today
 from .expenses import expense_entries, has_phrase, spoken_amount
 from .upi import received_entries
 
 
-SCHEMA = """
+SCHEMA = close_today.SCHEMA + """
 CREATE TABLE IF NOT EXISTS drawer_entries (
     id INTEGER PRIMARY KEY,
     shop_id INTEGER NOT NULL REFERENCES shops(id),
@@ -104,9 +105,13 @@ def sales_estimate(db, shop_id, at, *, drawer=None, count=None, classified_at=No
                            "amount_paise": sum(row["amount_paise"] for row in upi_collected)},
     }
     opening = lines["opening"]
+    for kind in ("owner_cash", "supplier_refund"):
+        if kind in cash_lines:
+            lines[kind] = cash_lines[kind]
     cash = None if not count or not opening["entries"] else (
         count["amount_paise"] - opening["amount_paise"] + lines["payouts"]["amount_paise"]
         - lines["cash_repayments"]["amount_paise"]
+        - sum(lines[kind]["amount_paise"] for kind in ("owner_cash", "supplier_refund") if kind in lines)
     )
     upi = lines["upi_received"]["amount_paise"] - lines["upi_repayments"]["amount_paise"]
     return {"estimated": True, "start": drawer["start"], "end": drawer["end"], "lines": lines,
@@ -174,10 +179,13 @@ def drawer_report(db, shop_id, at):
         "cash_repayments": credit.payment_entries(db, shop_id, start, at, pay_mode="cash"),
         "payouts": payouts,
     }
+    for entry in close_today.cash_additions(db, shop_id, start, at):
+        groups.setdefault(entry["kind"], []).append(entry)
     lines = {key: {"entries": rows, "amount_paise": sum(row["amount_paise"] for row in rows)}
              for key, rows in groups.items()}
     expected = (lines["opening"]["amount_paise"] + lines["cash_sales"]["amount_paise"]
-                + lines["cash_repayments"]["amount_paise"] - lines["payouts"]["amount_paise"])
+                + lines["cash_repayments"]["amount_paise"] - lines["payouts"]["amount_paise"]
+                + sum(lines[kind]["amount_paise"] for kind in ("owner_cash", "supplier_refund") if kind in lines))
     latest_count = next((row for row in reversed(entries) if row["kind"] == "count"), None)
     if latest_count:
         snapshot = json.loads(latest_count.pop("reconciliation"))
