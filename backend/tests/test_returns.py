@@ -98,6 +98,72 @@ def test_explicit_exchange_offers_review_after_replacement_quantity(counter):
     assert shelf(shop, products, "Surf", "Ariel") == [9, 10]
 
 
+@pytest.mark.parametrize(("phrase", "customer_name", "name", "qty", "mode", "refund"), [
+    ("Ramesh ne 2 Maggi wapas kiye", "Ramesh", "Maggi", 2, "udhaar", 2800),
+    ("रमेश ने दो मैगी वापस किए", "Ramesh", "Maggi", 2, "udhaar", 2800),
+    ("2 Maggi wapas aayi", None, "Maggi", 2, "cash", 2800),
+    ("Sita ne Surf wapas kiya", "Sita", "Surf", 1, "cash", 6500),
+])
+def test_spoken_return_reviews_original_stock_and_refund(counter, phrase, customer_name, name, qty, mode, refund):
+    shop, _, products = counter
+    cid = credit.add_customer(shop.ctx, customer_name, customer_name) if customer_name else None
+    bill = purchase(shop, products[name], qty, mode, cid)
+    before_stock = shelf(shop, products, name)[0]
+    before_due = shop.balance(cid) if cid else None
+
+    proposal = shop.handle(phrase, source="voice")
+    assert proposal["intent"] == "returns.return"
+    assert proposal["status"] == "asked"
+    assert proposal["card"]["type"] == "returns.review"
+    assert proposal["card"]["returned"] == {"name": name, "qty": qty, "unit": "packet"}
+    assert (proposal["card"]["bill_id"], proposal["card"]["mode"], proposal["card"]["returned_paise"]) == (
+        bill, mode, refund,
+    )
+    assert "stock mein jodun?" in proposal["reply"]["text"]
+    assert ("khaate mein" if mode == "udhaar" else "cash") in proposal["reply"]["text"]
+    assert not proposal["state"]["bill"]["items"]
+    assert shelf(shop, products, name) == [before_stock]
+    if cid:
+        assert shop.balance(cid) == before_due
+
+    saved = shop.handle("haan", source="voice")
+    assert saved["card"]["type"] == "returns.saved"
+    assert shelf(shop, products, name) == [before_stock + qty]
+    if cid:
+        assert shop.balance(cid) == before_due - (refund if mode == "udhaar" else 0)
+
+
+@pytest.mark.parametrize(("phrase", "item", "qty"), [
+    ("Ramesh ne 2 Maggi wapas kiye", "Maggi", 2),
+    ("Sita ne Surf wapas kiya", "Surf", 1),
+])
+def test_named_demo_return_does_not_refund_an_unrelated_bill(phrase, item, qty):
+    db = Database(":memory:")
+    try:
+        result = Shop(db).handle(phrase, source="voice")
+        assert result["intent"] == "returns.return"
+        assert result["card"]["mode"] == "stock"
+        assert result["card"]["returned"] == {"name": item, "qty": qty, "unit": "packet"}
+        assert not result["state"]["bill"]["items"]
+    finally:
+        db.conn.close()
+
+
+def test_exchange_asks_for_whole_packets_before_quoting_the_replacement(counter):
+    shop, _, products = counter
+    purchase(shop, products["Surf"], 1, "cash")
+    milk = inventory.add_product(shop.ctx, name="Doodh", name_hi="दूध", unit="packet", price_paise=3000,
+                                 opening_stock=10, aliases=["milk"], pack_size=.5, pack_unit="litre")
+    preview = shop.handle("Surf wapas karke 250 ml doodh le gaya")
+    assert "kitne poore packet chahiye?" in preview["reply"]["text"]
+    assert shop.product(milk)["stock"] == 10
+    quote = shop.handle("500 ml")
+    assert quote["card"]["type"] == "returns.review"
+    assert "500 ml Doodh (1 packet)" in quote["reply"]["text"]
+    assert shop.handle("haan")["status"] == "done"
+    assert shop.product(milk)["stock"] == 9
+
+
 @pytest.mark.parametrize("phrase", ["2 Maggi wapas aayi", "दो मैगी वापस आई"])
 def test_no_purchase_allows_stock_only_after_confirmation(counter, phrase):
     shop, _, products = counter

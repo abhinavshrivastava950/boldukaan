@@ -18,8 +18,8 @@ from .stock import stock_check
 
 
 _RETURN = {pkey(word) for word in ("wapas", "vapas", "return", "returned")}
-_RETURN_VERB = {pkey(word) for word in ("aayi", "aaya", "aaye", "ayi", "kar", "karke", "kiya", "liya", "diya",
-                                       "de", "returned", "return")}
+_RETURN_VERB = {pkey(word) for word in ("aayi", "aaya", "aaye", "ayi", "kar", "karke", "kiya", "kiye",
+                                       "kie", "ki", "liya", "diya", "de", "returned", "return")}
 _EXCHANGE = {pkey(word) for word in ("badle", "karke", "exchange")}
 _THAT_ITEM = {pkey(word) for word in ("voh", "woh", "wo", "vo", "vah", "yeh", "that")}
 
@@ -197,7 +197,7 @@ class ReturnsFeature(Feature):
         return self._quote(ctx, dict(action, customer_id=cid), product, qty, refund, line, replacement, mode)
 
     def _quote(self, ctx, action, product, qty, refund, line, replacement, mode):
-        from ..engine import Reply
+        from ..engine import MEASURE_UNITS, Reply, _item_quantity_labels
 
         shop = ctx.shop
         if qty <= 0:
@@ -211,7 +211,11 @@ class ReturnsFeature(Feature):
             say = f"बिल नहीं मिला। सिर्फ़ स्टॉक में {incoming_hi} वापस जोड़ूँ?"
         if replacement:
             out = shop.product(replacement["product_id"])
-            out_qty = shop._qty_for(ItemReq(**replacement), out)
+            requested = ItemReq(**replacement)
+            out_qty = shop._qty_for(requested, out)
+            if shop._needs_pack_quantity(requested, out, out_qty):
+                return shop.ask(self.name, "quantity", f"Badle mein {out['name']} ke kitne poore packet chahiye?",
+                                f"बदले में {out['name_hi']} के कितने पूरे पैकेट चाहिए?", action)
             if out_qty <= 0:
                 return Reply(f"{out['name']} ki sahi matra boliye.",
                              f"{out['name_hi']} की सही मात्रा बोलिए।", "warn", status="failed")
@@ -223,8 +227,9 @@ class ReturnsFeature(Feature):
                 out_line["warned_stock"] = True
                 text += f" {warning[0]} Phir bhi badlun?"
                 say += f" {warning[1]} फिर भी बदलूँ?"
-            text += f" Badle mein {qty_label(out_qty, out['unit'])} {out['name']} ka bill {money(sale)}."
-            say += f" बदले में {qty_say(out_qty, out['unit'])} {out['name_hi']} का बिल {money_say(sale)}।"
+            outgoing, outgoing_hi = _item_quantity_labels(out, out_qty, measured=requested.unit in MEASURE_UNITS)
+            text += f" Badle mein {outgoing} ka bill {money(sale)}."
+            say += f" बदले में {outgoing_hi} का बिल {money_say(sale)}।"
         difference = sale - refund
         if mode != "stock":
             text += f" Wapas ki rakam {money(refund)}."

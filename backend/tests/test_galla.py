@@ -385,6 +385,58 @@ def test_day_summary_uses_its_feature_intent(shop, phrase):
     assert shop.handle("aaj kitni sale hui")["intent"] == "sales_today"
 
 
+def _summary_bill(shop, at, amount):
+    bill = shop.db.run("INSERT INTO bills (shop_id, status, total_paise, created_at) VALUES (?, 'closed', ?, ?)",
+                       (shop.shop_id, amount, iso(at)))
+    shop.db.run("INSERT INTO bill_payments (shop_id, bill_id, mode, amount_paise) VALUES (?, ?, 'cash', ?)",
+                (shop.shop_id, bill, amount))
+    return bill
+
+
+def test_kal_ka_hisaab_uses_yesterdays_ist_window(db, monkeypatch):
+    monkeypatch.setattr(features, "now", lambda: NOW)
+    shop = Shop(db, 2)
+    yesterday = NOW - timedelta(days=1)
+    old_bill = _summary_bill(shop, yesterday, 24000)
+    _summary_bill(shop, NOW, 30000)
+    shop.handle("You received Rs 125 on 28/11/2026. UPI Ref YEST0125")
+    reply = shop.handle("kal ka hisaab", "voice")
+    card = reply["card"]
+    assert reply["intent"] == "insights.day" and card["yesterday"]
+    assert card["start"] == "2026-11-28T00:00:00+05:30" and card["end"] == "2026-11-28T23:59:59+05:30"
+    assert card["bill_ids"] == [old_bill]
+    assert card["total_sales_paise"] == 24000 and card["upi_received_paise"] == 12500
+    assert reply["reply"]["text"].startswith("Kal ka hisaab")
+
+
+def test_is_hafte_kitna_bika_reads_the_weekly_billed_total(db, monkeypatch):
+    monkeypatch.setattr(features, "now", lambda: NOW)
+    shop = Shop(db, 2)
+    _summary_bill(shop, NOW, 24000)
+    _summary_bill(shop, NOW - timedelta(days=6), 12500)
+    _summary_bill(shop, NOW - timedelta(days=7), 90000)
+    reply = shop.handle("is hafte kitna bika", "voice")
+    assert reply["intent"] == reply["card"]["type"] == "insights.week"
+    assert len(reply["card"]["days"]) == 7
+    assert "₹365" in reply["reply"]["text"]
+
+
+@pytest.mark.parametrize("phrase", ["kisko kitna dena hai", "kisse kitna lena hai"])
+def test_dues_phrases_read_the_top_five_with_ages(db, monkeypatch, phrase):
+    monkeypatch.setattr(features, "now", lambda: NOW)
+    shop = Shop(db, 2)
+    for rank in range(1, 7):
+        customer = credit.add_customer(shop.ctx, f"Account {rank}", f"खाता {rank}")
+        credit.record(shop.ctx, customer, "credit", (7 - rank) * 10000, "Old udhaar",
+                      at=NOW - timedelta(days=rank * 12))
+    reply = shop.handle(phrase, "voice")
+    assert reply["intent"] == reply["card"]["type"] == "insights.dues"
+    customers = reply["card"]["customers"]
+    assert [(row["name"], row["oldest_days"]) for row in customers] == [(f"Account {rank}", rank * 12) for rank in range(1, 6)]
+    assert "Account 5 ₹200, sabse purana 60 din" in reply["reply"]["text"]
+    assert "Account 6" not in reply["reply"]["text"]
+
+
 def test_unitless_product_limit_stays_with_stock(shop):
     result = shop.handle("Maggi ka limit 3 rakho")
     assert result["intent"] == "stock.limit"

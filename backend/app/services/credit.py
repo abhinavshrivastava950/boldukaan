@@ -71,7 +71,8 @@ def payment_entries(db: Database, shop_id: int, start: datetime, end: datetime, 
     or UPI filtering. A reversal after the cutoff leaves that snapshot intact.
     """
     stop = iso(end)
-    mode_filter = " AND e.pay_mode = ?" if pay_mode is not None else ""
+    mode_filter = (" AND e.pay_mode = ?" if pay_mode is not None
+                   else " AND COALESCE(e.pay_mode, 'cash') != 'udhaar'")
     args = (shop_id, iso(start), stop, stop)
     if pay_mode is not None:
         args = (*args, pay_mode)
@@ -96,14 +97,14 @@ def period_totals(ctx: Ctx, start: str) -> dict:
 def record(ctx: Ctx, customer_id: int, kind: str, amount_paise: int, note: str, bill_id: int | None = None,
            at=None, *, reverses: int | None = None, delta: int | None = None,
            pay_mode: str | None = None, ref: str | None = None, notify: bool = True,
-           return_credit: bool = False) -> int:
+           non_cash_adjustment: bool = False) -> int:
     """Append an entry and notify features in the caller's transaction."""
     customer(ctx, customer_id)
     if type(amount_paise) is not int or not 0 < amount_paise <= 2**63 - 1:
         raise InvalidRecord("amount must be positive integer paise")
     if kind == "credit" and pay_mode not in {None, "udhaar"}:
         raise InvalidRecord("credit uses udhaar")
-    if kind == "payment" and pay_mode not in {None, "cash", "upi"} and not (return_credit and pay_mode == "udhaar"):
+    if kind == "payment" and pay_mode not in {None, "cash", "upi"} and not (non_cash_adjustment and pay_mode == "udhaar"):
         raise InvalidRecord("payment uses cash or UPI")
     if kind not in {"credit", "payment", "reversal"}:
         raise InvalidRecord("unknown ledger entry type")
@@ -127,7 +128,15 @@ def record(ctx: Ctx, customer_id: int, kind: str, amount_paise: int, note: str, 
 def adjust_return(ctx: Ctx, customer_id: int, amount_paise: int, bill_id: int, at=None) -> int:
     """Credit returned goods to a khata without booking a cash or UPI collection."""
     return record(ctx, customer_id, "payment", amount_paise, "Maal wapas", bill_id, at,
-                  pay_mode="udhaar", notify=False, return_credit=True)
+                  pay_mode="udhaar", notify=False, non_cash_adjustment=True)
+
+
+def write_off(ctx: Ctx, customer_id: int, amount_paise: int) -> int:
+    """Reduce outstanding credit without recording a cash or UPI collection."""
+    if amount_paise > ctx.shop.balance(customer_id):
+        raise InvalidRecord("Write-off exceeds the outstanding balance")
+    return record(ctx, customer_id, "payment", amount_paise, "Udhaar maaf",
+                  pay_mode="udhaar", notify=False, non_cash_adjustment=True)
 
 
 def reverse(ctx: Ctx, entry_id: int, note: str) -> int | None:

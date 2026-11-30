@@ -505,6 +505,25 @@ def _report_fields(words, matcher):
                    "unit_conflict": len(units) > 1, "total_paise": _price(rest)}
 
 
+def _received_then_promised(words, matcher):
+    """Read '10 Surf diye, 12 bole the' as delivered and promised quantities."""
+    arrived = _marker(words, "diye", "die", "diya", "bheje", "bheja")
+    expected = _marker(words, "bole the", "bola tha", "kahe the", "kaha tha")
+    if not arrived or not expected or arrived[1] >= expected[0]:
+        return {}
+    received, received_unit, received_end = _quantity_span(words)
+    promised, promised_unit, promised_end = _quantity_span(words, arrived[1])
+    if received is None or promised is None or promised_end != expected[0]:
+        return {}
+    item = _item_details(words[received_end:arrived[0]], matcher)
+    if not item:
+        return {}
+    return item | {"received_qty": received, "promised_qty": promised,
+                   "unit": received_unit or promised_unit,
+                   "unit_conflict": bool(received_unit and promised_unit and received_unit != promised_unit),
+                   "total_paise": _price(words[expected[1]:])}
+
+
 def _reference_and_date(words):
     fields = {}
     reference = _marker(words, "bill number", "bill no", "bill nambar", "reference")
@@ -541,6 +560,8 @@ def detect(u: Utterance) -> Parse | None:
     if _marker(rest, "free bole", "free kaha tha", "aane the", "aane tha", "aana tha",
                "milne the", "kam bheja", "kam bheje", "kam bheji"):
         op, fields = "report", _report_fields(rest, u.m) | _reference_and_date(rest)
+    elif name_words and (shortfall := _received_then_promised(rest, u.m)):
+        op, fields = "report", shortfall | _reference_and_date(rest)
     elif name_words and _marker(rest, "kya lena baaki", "kya lena baki", "kya baaki lena"):
         op, fields = "pending", {}
     elif name_words and _marker(rest, "message bhejo", "whatsapp bhejo", "message bhej do"):
