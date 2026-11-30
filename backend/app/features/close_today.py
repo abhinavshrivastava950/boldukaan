@@ -127,21 +127,12 @@ def day_receipts(ctx, day, now):
 
 
 def statement_evidence(ctx, day, now):
-    from .upi import StatementEntry, parse_statement_csv, received_entries, reconcile_statement
+    from .upi import statement_reconciliation
 
-    snapshot = ctx.db.one("""SELECT id, csv FROM upi_statements WHERE shop_id = ? AND created_at <= ?
-        ORDER BY id DESC LIMIT 1""", (ctx.shop_id, iso(now)))
-    if not snapshot:
-        return {}, []
-    start = datetime.combine(date.fromisoformat(day), datetime.min.time(), IST)
-    receipts = received_entries(ctx, start - timedelta(days=1), min(start + timedelta(days=2), now),
-                                classified_at=now)
-    books = [StatementEntry(row["receipt_id"], row["amount_paise"], datetime.fromisoformat(row["created_at"]),
-                            row["reference"]) for row in receipts]
-    result = reconcile_statement(parse_statement_csv(snapshot["csv"]), books)
+    result = statement_reconciliation(ctx, cutoff=now)
 
     def as_evidence(entry):
-        return {"statement_id": snapshot["id"], "reference": entry.reference, "amount_paise": entry.amount_paise,
+        return {"statement_id": int(entry.id.partition(":")[0]), "reference": entry.reference, "amount_paise": entry.amount_paise,
                 "created_at": iso(entry.timestamp)}
 
     return ({book.id: as_evidence(entry) for entry, book in result.matched},

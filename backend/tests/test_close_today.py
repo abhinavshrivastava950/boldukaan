@@ -116,10 +116,11 @@ def test_no_bill_close_keeps_unassigned_upi_out_and_preserves_a_statement_correc
     shop.handle("nahi")
     shop.handle(f"UPI classify {waiting} split 3000 12000")
     approve(shop, shop.handle("Ramesh Kumar"))
-    statement = (f"timestamp,amount,reference\n{iso(NOW)},150,DEMO1510\n"
-                 f"{iso(NOW)},350,DEMO3510\n{iso(NOW)},25,DEMO2550")
+    statement = f"timestamp,amount,reference\n{iso(NOW)},150,DEMO1510\n{iso(NOW)},350,DEMO3510"
     shop.db.run("INSERT INTO upi_statements (shop_id, digest, csv, created_at) VALUES (?, ?, ?, ?)",
                 (shop.shop_id, "demo", statement, iso(tomorrow)))
+    shop.db.run("INSERT INTO upi_statements (shop_id, digest, csv, created_at) VALUES (?, ?, ?, ?)",
+                (shop.shop_id, "next", f"timestamp,amount,reference\n{iso(NOW)},25,DEMO2550", iso(tomorrow)))
     corrected = approve(shop, shop.handle("kal ka close milao"))["card"]
     assert corrected["business_date"] == NOW.date().isoformat()
     assert corrected["original"] == {key: val for key, val in saved.items()
@@ -131,6 +132,8 @@ def test_no_bill_close_keeps_unassigned_upi_out_and_preserves_a_statement_correc
     assert all(row["statement_match"] for row in receipts if row["source"] != "upi_statement")
     bank_only = next(row for row in receipts if row["source"] == "upi_statement")
     assert bank_only["unclassified_paise"] == 2500
+    assert bank_only["statement_match"] is None
+    assert corrected["evidence"]["statement_only"][0]["reference"] == "DEMO2550"
     assert shop.handle("kal ka close milao")["status"] == "done"
 
 
