@@ -18,7 +18,7 @@ clip	locale	transcript	wake_prefix	command	intent	customer	rupees	known_gap
 09_wake_en_stock.wav	en-IN	hey bol dukaan at 10 kg rice in the stock	hey bol dukaan	at 10 kg rice in the stock	stock.receive			-
 09_wake_en_stock.wav	hi-IN	ही बोल दुकान एट 10 केजी राइस इन थे स्टॉक	ही बोल दुकान	एट 10 केजी राइस इन थे स्टॉक	stock.receive			-
 10_wake_en_query.wav	en-IN	he bol dukaan how much does Ramesh o	he bol dukaan	how much does Ramesh o	balance_query	Ramesh		-
-10_wake_en_query.wav	hi-IN	ही बोल दुकान हाउ मच दोएस रमेश तो	ही बोल दुकान	हाउ मच दोएस रमेश तो	balance_query	Ramesh		English question transcribed phonetically; end of question lost
+10_wake_en_query.wav	hi-IN	ही बोल दुकान हाउ मच दोएस रमेश तो	ही बोल दुकान	हाउ मच दोएस रमेश तो	balance_query	Ramesh		-
 11_wake_hinglish_payment.wav	en-IN	he bol dukaan Sita ne 10050 diye	he bol dukaan	Sita ne 10050 diye	record_payment	Sita	150	-
 11_wake_hinglish_payment.wav	hi-IN	ही बोल दुकान सीता ने 10050 दिए	ही बोल दुकान	सीता ने 10050 दिए	record_payment	Sita	150	-
 12_neg_hi_dukaan_band.wav	hi-IN	आज दुकान जल्दी बंद करनी है		आज दुकान जल्दी बंद करनी है	unknown			-
