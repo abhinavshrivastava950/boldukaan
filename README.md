@@ -51,8 +51,8 @@ The animation above is one close, from the spoken sentence to the saved record. 
 </div>
 
 <p align="center">
-  <img src="docs/img/close-review-wide.png" width="100%" alt="Close review on a 1440 pixel desktop screen"><br>
-  <sub><b>Desktop</b> · the same close review at 1440px</sub>
+  <img src="docs/img/home-wide.png" width="100%" alt="BolDukaan Counter on a 1440 pixel desktop screen with the voice capsule at the centre"><br>
+  <sub><b>Desktop</b> · the Counter at 1440px, the mic at the centre</sub>
 </p>
 
 Phone captures are 390 CSS px at 2x, taken from the running app with synthetic demo data.
@@ -61,7 +61,8 @@ Phone captures are 390 CSS px at 2x, taken from the running app with synthetic d
 
 - **One sentence closes a no-bill day.** Opening cash, payouts, cash repayments and the drawer count become editable rows; one *haan* saves a dated close and one undo reverses it. UPI receipts are classified as today's sale, old udhaar, *apna paisa* or a split, and a later correction keeps the original record.
 - **"Hey BolDukaan", zero clicks.** The wake word is on by default after the mic test; one black voice capsule sits at the centre of the Counter and docks at the bottom of every other screen. Replies are spoken in Hindi; *haan*, *nahi*, *galat ho gaya* and *ruko* work without the wake word while a reply is open.
-- **Say anything, in any order.** If BolDukaan is asking something and you give a new command, it does the new thing and then asks again.
+- **Say anything, in any order.** If BolDukaan is asking something and you give a new command, it does the new thing and then asks again. Half sentences work too: *Ramesh 200* asks whether to write udhaar or jama; *Mohan kitna* reads his balance; *stock Maggi* reads the stock.
+- **Hindi speech as the browser writes it.** Chrome and Edge return Hindi in Devanagari (*खाते का हिसाब दिखाएं*, *रमेश को 200 उधार लिखो*); BolDukaan understands it, including common mishearings like *स्टॉप* for stock or *गली* for galla.
 - **13 input varieties, mixed in one sentence.** Hindi, Hinglish, English and 10 regional packs including Sindhi and Marwari, with Gujarati, Marwari and Sindhi words mixed into Hinglish.
 - **Kirana units as people say them.** *1 kilo doodh* is 1 litre (2 packets of 500 ml); *paav, aadha, dedh, dhai*; *250 gram ghee* is a quarter litre; *₹20 ka dhaniya* adds a ₹20 line; *ek kilo aloo 30 rupaye* sets the price as it adds the item.
 - **The rest of the counter by voice.** Supplier shortfalls (12 promised, 10 received), returns and exchanges, stock-in, expiry and dead stock, restock lists, change at the counter (*500 diye, bill 340*), *aaya kya?* UPI claim checks, a morning briefing and CSV export for the accountant.
@@ -130,8 +131,8 @@ Evidence is reported with the environment and scope so parser coverage is not co
 
 | Evidence | Result |
 |---|---|
-| Full test gate | Backend **938 passed**, 2 skipped, 1 expected failure; frontend **55 passed**. CI runs the same gate, plus the no-key Docker start, on every push. |
-| Phrase evaluations | **188/188 core, 53/53 feature and 640/640 regional + mixed** (all 100%). The regional set covers 10 regional packs plus mixed-language sentences. |
+| Full test gate | Backend **1,000+ passed**, 2 skipped; frontend **56 passed**. CI runs the same gate, plus the no-key Docker start, on every push. |
+| Phrase evaluations | **206/206 core, 53/53 feature, 80/80 English, 306/306 Devanagari and 640/640 regional + mixed** (all 100%). The English set is 40 typed commands plus the same 40 as Google en-IN speech recognition heard them; the Devanagari set is written the way Chrome and Edge Hindi recognition returns it, including real misheard words. |
 | Independent acceptance | **23/23** checks: the 14 issues from an outside review, real-recognizer transcripts and the money safeguards. |
 | Real-use owner sentences | **44/44** everyday sentences (units, amount lines, payments, returns, supplier, summaries, English) behave as an owner expects. |
 | Page sync | **92/92** cross-page checks: Home, Galla, Khata, UPI and the spoken summary show the same numbers. |

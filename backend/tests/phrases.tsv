@@ -144,6 +144,9 @@ aadha cash aadha udhaar	checkout_split				cash half; udhaar half
 
 # Bare names open a view. Customer-specific and feature phrases keep their meanings.
 khata dikhao	nav.khata
+खाते का हिसाब दिखाएं	nav.khata
+khaate ka hisaab dikhaiye	nav.khata
+खाते का हिसाब बताओ	nav.khata
 khata kholo	nav.khata
 stock dikhao	nav.stock
 galla kholo	nav.galla
@@ -156,11 +159,26 @@ wapas	nav.counter
 home	nav.counter
 requests dikhao	nav.requests
 bills kholo	nav.bills
+बिल दिखाओ	nav.bills
+bill dikhao	nav.bills
+aaj ke bill	nav.bills
 activity dikhao	nav.activity
 खाता खोलो	nav.khata
 यूपीआई दिखाओ	nav.upi
 open stock	nav.stock
 Ramesh ka khata dikhao	balance_query		Ramesh Kumar
+रमेश का हिसाब दिखाओ	balance_query		Ramesh Kumar
+ek Maggi dikhao	show_unknown
+60 second ka demo dikhao	nav.tour
+60 seconds ka demo dikhaiye	nav.tour
+सेकेंड्स का डेमो दिखाएं	nav.tour
+डेमो दिखाओ	nav.tour
+डेमो दिखाइए	nav.tour
+demo dikhao	nav.tour
+demo chalao	nav.tour
+demo shuru karo	nav.tour
+show the demo	nav.tour
+tour	nav.tour
 
 # Unknown catalog items, explicit price setting and ambiguous speech.
 2 किलो आलू लीजिए	add_items	2 ? Aloo

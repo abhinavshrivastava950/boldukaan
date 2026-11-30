@@ -141,7 +141,8 @@ def test_regional_navigation_preserves_a_pending_confirmation():
     assert shop.handle("ಹೌದು")["status"] == "done"
     named = shop.handle("Ramesh ka khata dikhao")
     assert named["intent"] == "balance_query"
-    assert "navigate" not in named["reply"]
+    assert named["reply"]["navigate"] == "khata"
+    assert named["highlight"]["type"] == "customer"
 
 
 @pytest.mark.parametrize("has_items", (False, True), ids=("empty-bill", "nonempty-bill"))

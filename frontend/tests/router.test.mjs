@@ -19,6 +19,38 @@ test('normalizes labels without dropping Indic marks and detects corrections', (
   assert.equal(parseCorrection('nahi'), null);
 });
 
+test('matches spoken Devanagari to Roman control labels without swallowing a Khata summary', async (t) => {
+  const clicked = [];
+  const globalStyle = globalThis.getComputedStyle;
+  globalThis.getComputedStyle = () => ({ visibility: 'visible', pointerEvents: 'auto' });
+  t.after(() => {
+    if (globalStyle) globalThis.getComputedStyle = globalStyle;
+    else delete globalThis.getComputedStyle;
+  });
+  const control = (textContent, say, dataset = {}) => ({
+    textContent, dataset, getAttribute: (name) => name === 'data-say' ? say : null,
+    getClientRects: () => [{}], matches: () => false, closest: () => null,
+    querySelectorAll: () => [], click: () => clicked.push(textContent),
+  });
+  const controls = [
+    control('Khata', 'khata', { view: 'khata' }),
+    control('60 second demo dekhein', 'demo dikhaen|sekends ka demo dikhaen|sekands ka demo dikhaen'),
+  ];
+  const sent = [];
+  const route = createVoiceRouter({
+    state: () => ({}), busy: () => false,
+    send: (text) => { sent.push(text); return true; },
+  }, {
+    querySelectorAll: (selector) => selector === 'dialog[open]' ? [] : controls,
+  });
+  for (const utterance of ['खाता', 'डेमो दिखाएं', 'सेकेंड्स का डेमो दिखाएं', 'सेकंड्स का डेमो दिखाएँ']) {
+    await route(utterance, { source: 'voice' });
+  }
+  assert.deepEqual(clicked, ['Khata', ...Array(3).fill('60 second demo dekhein')]);
+  await route('खाते का हिसाब दिखाएं', { source: 'voice' });
+  assert.deepEqual(sent, ['खाते का हिसाब दिखाएं']);
+});
+
 test('revises only an unambiguous amount or fully spoken customer in a credit draft', () => {
   const draft = { intent: 'credit_amount', heard: 'Ramesh ko ₹260 udhaar likho' };
   assert.equal(reviseReview({ before: '260', after: '250' }, draft), 'Ramesh ko 250 udhaar likho');

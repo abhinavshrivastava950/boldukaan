@@ -3,7 +3,7 @@ import { renderOpenBills, applyMemoEvents, showClosedMemo } from './bill.js';
 import './bill-cards.js';
 import { renderCounter } from './counter.js';
 import { mountTour } from './features/tour.js';
-import { clearCustomerDrawer, refreshCustomerDrawer, renderKhata, wireKhata } from './khata.js';
+import { clearCustomerDrawer, openCustomer, refreshCustomerDrawer, renderKhata, wireKhata } from './khata.js';
 import { renderCard } from './registry.js';
 import { createScreen } from './screen.js';
 import { updateSalesChart } from './sales-chart.js';
@@ -268,8 +268,15 @@ function runDeepLink() {
 }
 
 function showCommandResult(result, source) {
-  applyState(result.state, result.reply?.highlight ?? result.highlight);
-  if (result.ok && result.reply?.navigate) screen.navigate(result.reply.navigate);
+  const highlight = result.reply?.highlight ?? result.highlight;
+  applyState(result.state, highlight);
+  if (result.ok && result.reply?.navigate === 'tour') {
+    screen.navigate('counter');
+    judgeTour.open();
+  } else if (result.ok && result.reply?.navigate) screen.navigate(result.reply.navigate);
+  if (result.ok && result.reply?.navigate === 'khata' && highlight?.type === 'customer') {
+    void openCustomer(highlight.id, ctx);
+  }
   if (result.ok && result.status === 'done') applyMemoEvents(result.events);
   paintResult(result, source);
   const reply = result.reply;

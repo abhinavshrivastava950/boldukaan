@@ -13,7 +13,7 @@ from difflib import SequenceMatcher
 from .items import lookup as lookup_item
 from .langs import extra_aliases, rewrite
 from .lexicon import FILLER_KEYS, FUNCTION_KEYS, REQUEST_KEYS, UNIT_KEYS, tags_for
-from .navigation import navigation_view
+from .navigation import has_show_request, navigation_view
 from .corrections import correct_inline
 from .normalize import Token, canonical, pkey, tokenize
 from .translit import has_devanagari
@@ -674,7 +674,17 @@ def parse(text: str, m: Matcher, language: str | None = None) -> Parse:
 
 def parse_normalized(text: str, m: Matcher) -> Parse:
     tokens = tokenize(text)
-    heard = canonical(text)
+    show_request = has_show_request(tokens)
+    p = _parse_tokens(tokens, canonical(text), m, show_request)
+    if show_request and (p.intent.startswith("checkout_") or p.intent in {
+        "unknown", "add_items", "new_bill", "open_customer_bill", "clear_bill", "edit_line",
+        "remove_item", "set_price", "credit_amount", "record_payment",
+    }):
+        p.intent = "show_unknown"
+    return p
+
+
+def _parse_tokens(tokens: list[Token], heard: str, m: Matcher, show_request: bool) -> Parse:
     words = _content(tokens)
     if not words:
         return Parse("empty", 0.0, heard)
@@ -750,6 +760,15 @@ def parse_normalized(text: str, m: Matcher) -> Parse:
         if customer is None:
             p.new_name = new_name
 
+    if "KHATA" in tags and amount is None and ("SHOW" in tags or show_request or (
+        "HISAAB" in tags and not tags & {"WRITE", "PAY_VERB", "STRONG_PAY", "REMIND"}
+    )):
+        if customer or new_name:
+            needs_name()
+            p.extra["open_statement"] = True
+            return done("balance_query", 0.92 * (customer.conf if customer else 0.7))
+        return done("nav.khata", 0.95)
+
     if "BILL" in tags and not tags & {"KHATA", "UDHAAR", "PAYMODE", "PRICE", "KITNA", "REMOVE"}:
         if tags & {"ORDINAL1", "ORDINAL2"} or pkey("teesra") in only:
             p.ordinal = 1 if "ORDINAL1" in tags else 2 if "ORDINAL2" in tags else 3
@@ -806,6 +825,8 @@ def parse_normalized(text: str, m: Matcher) -> Parse:
         or (tags & {"KHATA", "UDHAAR"} and "SHOW" in tags)  # "Sita ka udhaar dikhao"
     ):
         needs_name()
+        if show_request:
+            p.extra["open_statement"] = True
         return done("balance_query", 0.92 * (customer.conf if customer else 0.7))
     if amount is not None and not has_qty and (
         "STRONG_PAY" in tags

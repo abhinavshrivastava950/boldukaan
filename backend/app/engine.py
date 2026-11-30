@@ -21,19 +21,21 @@ from datetime import timedelta
 from typing import Literal
 from uuid import uuid4
 
-from . import ai, counter_batch, features, seed
+from . import ai, counter_batch, features, rules, seed
 from .db import Database, iso, now, parse_iso
 from .fmt import (UNIT_SAY, days_ago_say, days_ago_text, join_en, join_hi, line_amount, money, money_say,
                   qty_label, qty_say, to_paise)
+from .lang.asr import normalize_recognizer_text
 from .lang.langs import rewrite
 from .lang.chatter import split_chatter
 from .lang.clauses import split_clauses
 from .lang.corrections import correct_inline, has_checkout_price_correction
+from .lang.english import ambiguous_tea_utterance
 from .lang.normalize import Token, canonical, tokenize
 from .lang.lexicon import UNIT_KEYS, tags_for
 from .lang.navigation import SCREENS
 from .lang.numbers import read_number
-from .lang.translit import has_devanagari
+from .lang.translit import has_devanagari, transliterate
 from .lang.parse import CustomerRef, ItemReq, Matcher, Parse, parse, parse_normalized, parse_price_answer, pretty_name
 from .services import InvalidRecord, MissingRecord, analytics, credit, inventory, sales, write_review
 from .services.inventory import MAX_PAISE, MAX_QTY
@@ -340,7 +342,7 @@ class Shop:
 
     def _suspended_questions(self) -> list[dict]:
         return [pending for pending in self.db.get_kv("pending_stack", [], shop_id=self.shop_id)
-                if self._question_is_current(pending)]
+                if pending["kind"] != "fallback" and self._question_is_current(pending)]
 
     def _is_new_command(self, p: Parse, pending: dict) -> bool:
         if p.intent in {"unknown", "empty", "confirm", "deny", "cancel", "undo", "choose", "name"}:
@@ -390,7 +392,8 @@ class Shop:
         pending = self._pending()
         stack = self._suspended_questions()
         if pending and self._is_new_command(p, pending):
-            stack = [*stack, pending][-3:]
+            if pending["kind"] != "fallback":
+                stack = [*stack, pending][-3:]
             self._set_pending(None)
         if p.intent == "cancel" and not pending and canonical(p.transcript or p.heard) in {"chhodo", "chodo"}:
             reply = Reply("Abhi koi sawaal nahi hai.", "अभी कोई सवाल नहीं है।")
@@ -520,6 +523,17 @@ class Shop:
     # The command entry point
     # =====================================================================
     def parse_command(self, text: str, matcher: Matcher, language: str | None = None) -> Parse:
+        parsed = self._parse_command_once(text, matcher, language)
+        if parsed.intent == "unknown" and has_devanagari(text):
+            roman = transliterate(rewrite(text, language))
+            if roman != text:
+                retry = self._parse_command_once(roman, matcher, language)
+                if retry.intent != "unknown":
+                    retry.transcript = text
+                    return retry
+        return parsed
+
+    def _parse_command_once(self, text: str, matcher: Matcher, language: str | None) -> Parse:
         normalized = rewrite(text, language)
         corrected = correct_inline(normalized, matcher)
         core = parse_normalized(corrected, matcher)
@@ -534,7 +548,8 @@ class Shop:
         tokens = tokenize(corrected)
         words = [token for token in tokens if not token.sep]
         tags = set().union(*(tags_for(token.key) for token in words))
-        utterance = features.Utterance(text if corrected == normalized else corrected,
+        feature_text = text if corrected == normalized and normalize_recognizer_text(text) == text else corrected
+        utterance = features.Utterance(feature_text,
                                        tokens, words, tags, core, matcher, language)
         for feature in features.FEATURES:
             claim = feature.detect(utterance)
@@ -543,8 +558,16 @@ class Shop:
             if navigates:
                 if claim.intent == "online.share":
                     return claim
-            elif claim.extra.get("strong") is True or core.intent == "unknown":
+            elif claim.extra.get("strong") is True or core.intent in {"unknown", "show_unknown"}:
                 return claim
+        if core.intent in {"unknown", "show_unknown"} or (
+            core.intent == "add_items" and "KITNA" in core.tags
+            and all(item.value is None for item in core.items)
+        ) or (
+            core.intent == "checkout_udhaar" and core.tags == {"KHATA"}
+            and not (core.customer or core.new_name or core.items or core.amount is not None)
+        ):
+            return rules.infer(core, words)
         return core
 
     def _parse_chain(self, text: str, matcher: Matcher, language: str | None) -> Parse | None:
@@ -599,12 +622,16 @@ class Shop:
                 chain = self._parse_chain(clean, matcher, language) if source != "share" else None
                 batch = (counter_batch.propose(self, clean, matcher, language)
                          if not chain and source != "share" else None)
-                p = chain or (Parse("counter_batch", 1, clean, extra=batch) if batch is not None
-                              else self.parse_command(clean, matcher, language))
+                if source in {"voice", "stt"} and ambiguous_tea_utterance(clean, language):
+                    p = Parse("stock.tea_ghee", 1, clean)
+                else:
+                    p = chain or (Parse("counter_batch", 1, clean, extra=batch) if batch is not None
+                                  else self.parse_command(clean, matcher, language))
                 if batch_pending:
                     p.extra["batch_language"] = language
                 used_ai = False
-                if (p.intent == "unknown" and (pending or {}).get("kind") != "price" and not batch_pending
+                if (p.intent == "unknown" and not p.extra.get("clarify_money")
+                        and (pending or {}).get("kind") != "price" and not batch_pending
                         and self.khata_unlocked and ai.enabled()):
                     rewritten = ai.rewrite(clean, self.products(), self.customers())
                     if rewritten:
@@ -617,6 +644,10 @@ class Shop:
                 reply = (_locked_reply() if protected and not self.khata_unlocked and chain is None
                          else self._respond_with_events(p, events, undo_owner))
                 protected = protected or (self.khata_unlocked and _protected_pending(self._pending()))
+                if self.khata_unlocked and (p.intent == "nav.khata" or (
+                    chain and any(step.intent == "nav.khata" for step in chain.extra["steps"])
+                )):
+                    protected = True  # The navigation reply includes private balances.
                 if used_ai and reply.status != "failed":
                     reply.text += "  (AI se samjha)"
             command_id = self.db.run(
@@ -654,6 +685,10 @@ class Shop:
             return self._respond_chain(p.extra["steps"])
         if p.intent.startswith("nav."):
             view = p.intent.removeprefix("nav.")
+            if view == "tour":
+                return Reply("Demo shuru kar raha hoon.", "डेमो शुरू कर रहा हूँ।", navigate="tour")
+            if view == "khata" and self.khata_unlocked:
+                return self._khata_overview()
             label, spoken, _ = SCREENS[view]
             return Reply(f"{label} khol diya.", f"{spoken} खोल दिया।", navigate=view)
         if p.intent == "briefing.morning":
@@ -772,8 +807,14 @@ class Shop:
             if whole is None or joined is None:
                 return None
             amounts = [whole, joined]
-            text = f"Kaunsi rakam thi, {money(whole)} ya {money(joined)}?"
-            say = f"कौन सी रकम थी, {money_say(whole)} या {money_say(joined)}?"
+            following = next((token for token in tokenize(transcript[match.end():]) if not token.sep), None)
+            if following and (tags_for(following.key) & {"PAYMODE", "STRONG_PAY"}
+                              or following.roman in {"paid", "pay", "payment"}):
+                head = _positive_paise(int(match[1]))
+                if head is not None:
+                    amounts.insert(0, head)
+            text = f"Kaunsi rakam thi, {' ya '.join(money(amount) for amount in amounts)}?"
+            say = f"कौन सी रकम थी, {' या '.join(money_say(amount) for amount in amounts)}?"
             options = [{"label": money(amount), "send": money(amount)} for amount in amounts]
             action = ({"type": "payment", "pay_mode": p.pay_mode or "cash"}
                       if p.intent == "record_payment" else {"type": "credit"})
@@ -1189,7 +1230,8 @@ class Shop:
             return Reply(f"{money(amt)} jama kar liye. {tail}", f"{money_say(amt)} जमा कर लिए। {tail_hi}",
                          highlight={"type": "customer", "id": cid})
         if kind == "balance":
-            return self._say_balance(cid)
+            reply = self._say_balance(cid)
+            return replace(reply, navigate="khata") if action.get("open_statement") else reply
         if kind == "reminder":
             return self._reminder(cid)
         return Reply("Ye kaam abhi nahi hota.", "यह काम अभी नहीं होता।", "error", status="failed")
@@ -1443,8 +1485,25 @@ class Shop:
         return sum(line["line_paise"] for line in self.bill_lines())
 
     def _do_add_items(self, p: Parse) -> Reply:
-        warning = self._check_items(p.items, {"type": "add_checked", "items": [asdict(item) for item in p.items]})
-        return warning or self._add_to_bill(p.items)
+        action = {"type": "add_checked", "items": [asdict(item) for item in p.items]}
+        if warning := self._check_items(p.items, action):
+            return warning
+        if p.extra.get("review_items"):
+            labels = []
+            for item in p.items:
+                product = self.product(item.product_id)
+                if item.unit == "rs":
+                    amount = _positive_paise(item.value)
+                    if amount is None:
+                        return Reply("Sahi rakam boliye.", "सही रकम बोलिए।", "warn", status="failed")
+                    labels.append((f"{money(amount)} ka {product['name']}",
+                                   f"{money_say(amount)} का {product['name_hi']}"))
+                else:
+                    labels.append(_item_quantity_labels(product, self._qty_for(item, product), measured=True))
+            text, say = zip(*labels)
+            return self.confirm(dict(action, open_bill_id=self._bill()["id"]), f"{join_en(text)} bill mein jodun?",
+                                f"{join_hi(say)} बिल में जोड़ूँ?")
+        return self._add_to_bill(p.items)
 
     def _check_items(self, items: list[ItemReq], action: dict) -> Reply | None:
         quantities: dict[int, float] = {}
@@ -2049,7 +2108,22 @@ class Shop:
         return self._with_customer(p, dict(action, amount_paise=amount))
 
     def _do_balance_query(self, p: Parse) -> Reply:
-        return self._with_customer(p, {"type": "balance"})
+        return self._with_customer(p, {"type": "balance", "open_statement": p.extra.get("open_statement", False)})
+
+    def _khata_overview(self) -> Reply:
+        accounts = self.customer_list()
+        owing = sorted((row for row in accounts if row["balance_paise"] > 0), key=lambda row: -row["balance_paise"])
+        total = sum(row["balance_paise"] for row in owing)
+        text = f"Khata khol diya. Kul {money(total)} baaki. {len(accounts)} khaate, {len(owing)} mein baaki."
+        say = (f"खाता खोल दिया। कुल {money_say(total)} बाकी है। {len(accounts)} खाते हैं, "
+               f"{len(owing)} में रकम बाकी है।")
+        if owing:
+            top = owing[:2]
+            names = [f"{row['name']} {money(row['balance_paise'])}" for row in top]
+            spoken = [f"{row['name_hi']} {money_say(row['balance_paise'])}" for row in top]
+            text += f" Sabse zyada: {join_en(names)}."
+            say += f" सबसे ज़्यादा {join_hi(spoken)}।"
+        return Reply(text, say, navigate="khata")
 
     def _say_balance(self, cid: int) -> Reply:
         row = self.customer_row(cid)
@@ -2272,17 +2346,29 @@ class Shop:
     def _do_empty(self, p: Parse) -> Reply:
         return Reply("Kuch suna nahi. Phir se boliye.", "कुछ सुना नहीं। फिर से बोलिए।", "warn", status="failed")
 
+    def _do_show_unknown(self, p: Parse) -> Reply:
+        options = [{"label": label, "send": f"{label} dikhao"} for label in ("Khata", "Stock", "Galla", "UPI", "Bills")]
+        return Reply("Kya dikhaun? Khata, stock, galla, UPI ya bills?",
+                     "क्या दिखाऊँ? खाता, स्टॉक, गल्ला, यूपीआई या बिल?", "ask", actions=options, status="asked")
+
     def _do_unknown(self, p: Parse) -> Reply:
         heard = (p.transcript or p.heard)[:160]
         if not heard:
             return self._do_empty(p)
-        choices = self._fallback_choices(p)
+        amount = _positive_paise(p.amount)
+        clarify_money = self.khata_unlocked and p.extra.get("clarify_money") and amount is not None
+        choices = ["credit", "payment"] if clarify_money else self._fallback_choices(p)
         options = [{"label": FALLBACK_OPTIONS[key][0], "send": FALLBACK_OPTIONS[key][1]} for key in choices]
         questions = {"items": "Saamaan bill mein jodun", "credit": "udhaar likhun",
                      "payment": "paise jama karun", "balance": "hisaab dikhaun"}
         prompt = f"'{heard}' samajh nahi aaya. {' ya '.join(questions[key] for key in choices)}?"
         say = f"समझ नहीं आया। {' या '.join(FALLBACK_OPTIONS[key][2] for key in choices)}?"
-        self._set_pending({"kind": "fallback", "choices": choices, "prompt": prompt, "options": options,
+        if clarify_money:
+            name = self.customer(p.customer.ids[0]) if len(p.customer.ids) == 1 else None
+            prompt = f"{name['name'] if name else p.customer.name} ke {money(amount)}: udhaar likhun ya jama?"
+            say = f"{name['name_hi'] if name else p.customer.name_raw} के {money_say(amount)}: उधार लिखूँ या जमा करूँ?"
+        self._set_pending({"kind": "fallback", "choices": choices, "prompt": prompt, "say": say,
+                           "heard": heard, "options": options,
                            "customer": asdict(p.customer) if self.khata_unlocked and p.customer else None,
                            "new_name": asdict(p.new_name) if self.khata_unlocked and p.new_name else None,
                            "amount": p.amount if self.khata_unlocked and _positive_paise(p.amount) else None,
@@ -2310,7 +2396,8 @@ class Shop:
             return Reply("Kaunsa saamaan aur kitna?", "कौन सा सामान और कितना?", "ask", status="asked")
         customer = CustomerRef(**pending["customer"]) if pending.get("customer") else None
         new_name = CustomerRef(**pending["new_name"]) if pending.get("new_name") else None
-        p = Parse("unknown", 1, "", customer=customer, new_name=new_name, amount=pending.get("amount"))
+        intent = "credit_amount" if choice == "credit" else "record_payment"
+        p = Parse(intent, 1, pending.get("heard", ""), customer=customer, new_name=new_name, amount=pending.get("amount"))
         if choice == "balance":
             return self._do_balance_query(p)
         if p.amount is None or _positive_paise(p.amount) is None:
@@ -2319,6 +2406,8 @@ class Shop:
             self._set_pending({"kind": "fallback_amount", "choice": choice, "customer": pending.get("customer"),
                                "new_name": pending.get("new_name"), "prompt": text, "options": []})
             return Reply(text, say, "ask", status="asked")
+        if review := self._review_merged_amount(p):
+            return review
         return self._do_credit_amount(p) if choice == "credit" else self._do_record_payment(p)
 
 

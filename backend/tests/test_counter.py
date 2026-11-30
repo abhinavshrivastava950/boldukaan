@@ -347,10 +347,10 @@ def test_voice_price_builds_a_real_shops_catalog_and_reuses_aliases(shop):
     assert shop.db.one("SELECT COUNT(*) FROM product_price_history WHERE shop_id = 1")[0] == 0
 
 
-def test_fallback_echoes_the_phrase_and_can_review_contextual_credit(shop):
+def test_fallback_reads_back_the_customer_and_amount_for_contextual_credit(shop):
     before = balance(shop, "Ramesh Kumar")
     result = say(shop, "Ramesh 200")
-    assert "'Ramesh 200'" in result["reply"]["text"]
+    assert result["reply"]["text"] == "Ramesh Kumar ke ₹200: udhaar likhun ya jama?"
     assert [action["label"] for action in result["actions"]] == ["Udhaar", "Jama"]
     prompt = say(shop, result["actions"][0]["send"])
     assert prompt["state"]["pending"]["kind"] == "confirm"
@@ -440,7 +440,8 @@ def test_navigation_preserves_pending_confirmation_and_keeps_specific_queries(sh
     assert moved["state"]["pending"] == pending
     assert say(shop, "haan")["status"] == "done"
     result = say(shop, "Ramesh ka khata dikhao")
-    assert result["intent"] == "balance_query" and "navigate" not in result["reply"]
+    assert result["intent"] == "balance_query" and result["reply"]["navigate"] == "khata"
+    assert result["highlight"]["type"] == "customer"
     for text in ("dukaan online karo", "dukaan ka link do"):
         share = say(shop, text)
         assert share["intent"] == "online.share" and "navigate" not in share["reply"]

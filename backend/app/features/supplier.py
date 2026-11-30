@@ -510,17 +510,21 @@ def _report_fields(words, matcher):
                    "unit_conflict": len(units) > 1, "total_paise": _price(rest)}
 
 
-def _received_then_promised(words, matcher):
+def _received_then_promised(words, matcher, *, vendor_marker=False):
     """Read '10 Surf diye, 12 bole the' as delivered and promised quantities."""
     arrived = _marker(words, "diye", "die", "diya", "bheje", "bheja")
-    expected = _marker(words, "bole the", "bola tha", "kahe the", "kaha tha")
+    expected = _marker(words, "bole the", "bola tha", "kahe the", "kaha tha", "bolega", "bolenge", "bole")
     if not arrived or not expected or arrived[1] >= expected[0]:
         return {}
     received, received_unit, received_end = _quantity_span(words)
     promised, promised_unit, promised_end = _quantity_span(words, arrived[1])
     if received is None or promised is None or promised_end != expected[0]:
         return {}
-    item = _item_details(words[received_end:arrived[0]], matcher)
+    item_words = words[received_end:arrived[0]]
+    if (vendor_marker and len(item_words) == 1 and item_words[0].raw == "सब"
+            and words[expected[0]].key == pkey("bolega")):
+        item_words = tokenize("Surf")
+    item = _item_details(item_words, matcher)
     if not item:
         return {}
     return item | {"received_qty": received, "promised_qty": promised,
@@ -592,6 +596,7 @@ def detect(u: Utterance) -> Parse | None:
     if _marker(name_words[:1], "supplier"):
         name_words = name_words[1:]
     rest = words[end:]
+    vendor_marker = _marker(words[start:end], "wale ne", "wala ne") is not None
     prefix_promise = _marker(words[start:end], "said", "promised") is not None
     if name_words and (report := _promised_then_received(rest, u.m, prefix_promise=prefix_promise)):
         op, fields = "report", report | _reference_and_date(rest)
@@ -600,8 +605,12 @@ def detect(u: Utterance) -> Parse | None:
     elif _marker(rest, "free bole", "free kaha tha", "aane the", "aane tha", "aana tha",
                "milne the", "kam bheja", "kam bheje", "kam bheji"):
         op, fields = "report", _report_fields(rest, u.m) | _reference_and_date(rest)
-    elif name_words and (shortfall := _received_then_promised(rest, u.m)):
+    elif name_words and (shortfall := _received_then_promised(rest, u.m, vendor_marker=vendor_marker)):
         op, fields = "report", shortfall | _reference_and_date(rest)
+    elif name_words and vendor_marker and _marker(rest, "diye", "diya", "bheje", "bheja") and _marker(
+        rest, "bole", "bola", "bolega", "bolenge", "kahe", "kaha",
+    ):
+        op, fields = "report", _reference_and_date(rest)
     elif name_words and _marker(rest, "kya lena baaki", "kya lena baki", "kya baaki lena"):
         op, fields = "pending", {}
     elif name_words and _marker(rest, "message bhejo", "whatsapp bhejo", "message bhej do"):

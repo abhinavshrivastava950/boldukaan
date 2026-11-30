@@ -1314,8 +1314,7 @@ body:has(#voice-bar:not([data-placement="hero"])) #view-root {
   font-size: 1rem;
 }
 
-.topbar .icon-btn,
-#create-shop-btn.create-shop-compact {
+.topbar .icon-btn {
   flex-shrink: 0;
   width: 48px;
   height: 48px;
@@ -1323,8 +1322,26 @@ body:has(#voice-bar:not([data-placement="hero"])) #view-root {
   min-height: 48px;
 }
 
-#create-shop-btn.create-shop-compact::before {
-  line-height: 48px;
+/* Create shop: a full text pill on tablets and desktops, a 48px "+" only on phones */
+#create-shop-btn.create-shop-compact {
+  flex-shrink: 0;
+  width: auto;
+  min-height: 48px;
+  padding: 0 18px;
+  white-space: nowrap;
+}
+
+@media (max-width: 759px) {
+  #create-shop-btn.create-shop-compact {
+    width: 48px;
+    height: 48px;
+    min-width: 48px;
+    padding: 0 !important;
+  }
+
+  #create-shop-btn.create-shop-compact::before {
+    line-height: 48px;
+  }
 }
 
 #judge-tour .btn,
@@ -1612,136 +1629,83 @@ body:has(#voice-bar:not([data-placement="hero"])) #view-root {
   }
 }
 
-/* Founder desktop pass: make the Counter voice hero span the content column. */
+/* Desktop Counter: the voice console spans the main column so the mic sits at
+   its centre; Today and Khata sit side by side underneath. */
 @media (min-width: 1024px) {
+  #counter-view,
   #counter-view.simple-home {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: clamp(20px, 2.5vw, 36px);
+    grid-template-columns: minmax(0, 1fr);
     row-gap: 24px;
-    align-items: start;
   }
 
-  #counter-view.simple-home > .home-voice {
-    display: contents;
+  #counter-view .console.card {
+    padding-block: 36px 32px;
   }
 
-  #counter-view #console {
-    grid-column: 1 / -1;
-    grid-row: 1;
-    display: grid;
-    justify-items: center;
-    align-content: start;
-    width: 100%;
-    min-width: 0;
+  #counter-view #voice-bar.voice-bar[data-placement="hero"] {
+    width: min(640px, 100%);
   }
 
-  #counter-view #voice-hero-slot {
-    width: min(720px, 100%);
-    justify-self: center;
-  }
-
-  #counter-view #voice-bar[data-placement="hero"] {
-    width: min(720px, 100%);
+  #counter-view .dock,
+  #counter-view #judge-tour .tour-launch {
+    width: min(640px, 100%);
+    max-width: 640px;
     margin-inline: auto;
   }
 
   #counter-view .home-ledger {
-    grid-column: 1 / -1;
-    grid-row: 2;
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 24px;
     align-items: start;
-    gap: clamp(16px, 2vw, 28px);
-    width: 100%;
   }
 
-  #counter-view #today,
-  #counter-view #khata {
-    min-width: 0;
-    width: 100%;
-  }
-
-  #counter-view #voice-root {
-    grid-column: 1 / -1;
-    grid-row: 3;
-    min-width: 0;
-  }
-
-  /* Desktop navigation rail is 192px; centre the dock in #view-root, not the viewport. */
-  #voice-bar.voice-bar:not([data-placement="hero"]) {
-    left: calc(50% + 96px);
-  }
-
-  /* Pop the reply below the capsule and dim the rest without hiding the page structure. */
-  #voice-bar.voice-bar {
-    anchor-name: --counter-voice-capsule;
-  }
-
-  #reply-sheet:popover-open {
-    position: fixed;
-    inset: auto;
-    z-index: 80;
-    width: min(680px, calc(100vw - 48px));
-    max-height: calc(100dvh - 40px);
+  #counter-view .home-ledger > .card {
     margin: 0;
-    overflow: auto;
-    overscroll-behavior: contain;
   }
+}
 
+/* Desktop reply: dim the page behind the sheet, keep one copy of the reply
+   text, no focus box on the sheet heading, and centre the docked capsule on
+   the content column (the navigation rail is 192px wide). */
+@media (min-width: 1024px) {
   #reply-sheet::backdrop {
     background: rgb(17 19 21 / 24%);
-    backdrop-filter: blur(1px);
   }
 
-  body:has(#voice-bar[data-placement="hero"]) #reply-sheet:popover-open {
-    position-anchor: --counter-voice-capsule;
-    top: anchor(bottom);
-    bottom: auto;
-    left: anchor(center);
-    translate: -50% 12px;
-    height: min(680px, calc(100dvh - 360px));
-    max-height: calc(100dvh - 360px);
-  }
-
-  body:has(#voice-bar:not([data-placement="hero"])) #reply-sheet:popover-open {
-    position-anchor: --counter-voice-capsule;
-    bottom: anchor(top);
-    top: auto;
-    left: anchor(center);
-    translate: -50% -12px;
-    height: min(680px, 55dvh);
-    max-height: 680px;
-  }
-
-  /* The capsule already carries ordinary readbacks; avoid repeating them in the sheet. */
   body:has(#reply-sheet:popover-open) #voice-bar .voice-bar-text {
     visibility: hidden !important;
   }
 
-  #reply-sheet h2[tabindex="-1"]:focus,
-  #reply-sheet h2[tabindex="-1"]:focus-visible {
+  #reply-sheet [tabindex="-1"]:focus,
+  #reply-sheet [tabindex="-1"]:focus-visible {
     outline: none !important;
     box-shadow: none !important;
   }
+
+  #voice-bar.voice-bar:not([data-placement="hero"]) {
+    left: calc(50% + 96px);
+  }
 }
 
-/* Desktop gets the full action label; the compact plus stays a phone affordance. */
-@media (min-width: 760px) {
-  #create-shop-btn.create-shop-compact {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: auto;
-    min-width: 0;
-    height: 48px;
-    padding: 0 18px !important;
-    font-size: 0.9375rem !important;
-    line-height: 1.2;
-    white-space: nowrap;
-  }
+/* Where anchor positioning exists, open the reply right under the hero capsule. */
+@supports (anchor-name: --voice-capsule) {
+  @media (min-width: 1024px) {
+    #voice-bar.voice-bar {
+      anchor-name: --voice-capsule;
+    }
 
-  #create-shop-btn.create-shop-compact::before {
-    content: none;
-    display: none;
+    body:has(#voice-bar[data-placement="hero"]) #reply-sheet:popover-open {
+      position: fixed;
+      position-anchor: --voice-capsule;
+      inset: auto;
+      top: anchor(bottom);
+      left: anchor(center);
+      translate: -50% 12px;
+      margin: 0;
+      width: min(680px, calc(100vw - 48px));
+      max-height: calc(100dvh - 340px);
+      overflow: auto;
+    }
   }
 }

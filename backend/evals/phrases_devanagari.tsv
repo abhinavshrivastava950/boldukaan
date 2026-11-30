@@ -1,0 +1,313 @@
+# Hindi recognizer spellings with Western digits and Devanagari brand names.
+# Columns: phrase, intent, items, customer, rupees, payments, language, voice flow, required text, forbidden text.
+# Source order: one rendering for each tests/phrases.tsv row, including convergent variants.
+2 किलो आटा, 1 सर्फ और 0.5 किलो चीनी	add_items	2 kg Aata; 1 packet Surf; 0.5 kg Cheeni				hi
+2 किलो आटा 1 सर्फ 0.5 किलो चीनी	add_items	2 kg Aata; 1 packet Surf; 0.5 kg Cheeni				hi
+2 किलो आटा, 1 सर्फ और 0.5 किलो चीनी	add_items	2 kg Aata; 1 packet Surf; 0.5 kg Cheeni				hi
+2 किलो आटा 1 सर्फ 0.5 किलो चीनी	add_items	2 kg Aata; 1 packet Surf; 0.5 kg Cheeni				hi
+और 1 मैगी	add_items	1 packet Maggi				hi
+2 किलो चीनी और 1 मैगी	add_items	2 kg Cheeni; 1 packet Maggi				hi
+आटा 2 किलो चीनी 1 किलो	add_items	2 kg Aata; 1 kg Cheeni				hi
+3.5 किलो चावल	add_items	3.5 kg Chawal				hi
+1.25 किलो चावल	add_items	1.25 kg Chawal				hi
+1.5 किलो आटा	add_items	1.5 kg Aata				hi
+2.5 किलो आटा	add_items	2.5 kg Aata				hi
+0.25 किलो चीनी	add_items	0.25 kg Cheeni				hi
+500 ग्राम चीनी	add_items	0.5 kg Cheeni				hi
+500 ग्राम बेसन	add_items	0.5 kg Besan				hi
+2 दर्जन अंडे	add_items	24 piece Ande				hi
+250 ग्राम चाय पत्ती	add_items	1 packet Chai Patti				hi
+1 लीटर दूध	add_items	2 packet Doodh				hi
+1 किलो दूध	add_items	2 packet Doodh				hi
+0.5 किलो दूध	add_items	1 packet Doodh				hi
+0.5 किलो दूध	add_items	1 packet Doodh				hi
+2 किलो दूध	add_items	4 packet Doodh				hi
+0.5 केजी मिल्क	add_items	1 packet Doodh				hi
+1 केजी मिल्क	add_items	2 packet Doodh				hi
+500 मिली दूध	add_items	1 packet Doodh				hi
+250 ग्राम घी	add_items	0.25 litre Ghee				hi
+250 ग्राम घी	add_items	0.25 litre Ghee				hi
+250 ग्राम घी	add_items	0.25 litre Ghee				hi
+250 ग्राम घी	add_items	0.25 litre Ghee				hi
+0.25 किलो घी	add_items	0.25 litre Ghee				hi
+0.75 किलो घी	add_items	0.75 litre Ghee				hi
+1.25 किलो घी	add_items	1.25 litre Ghee				hi
+1.5 किलो दूध	add_items	3 packet Doodh				hi
+2.5 किलो दूध	add_items	5 packet Doodh				hi
+1 लीटर आटा	add_items	1 kg Aata				hi
+250 एमएल दूध	add_items	0.5 packet Doodh				hi
+51 किलो दूध	add_items	102 packet Doodh				hi
+2 पैकेट दूध और 1 ब्रेड	add_items	2 packet Doodh; 1 packet Bread				hi
+1 किलो दाल और 2 मैगी	add_items	1 kg Toor Dal; 2 packet Maggi				hi
+2 किलो आटा डाल दो	add_items	2 kg Aata				hi
+3 लक्स साबुन	add_items	3 piece Sabun				hi
+1 पारले-जी	add_items	1 packet Parle-G				hi
+5 पारले जी	add_items	5 packet Parle-G				hi
+1 पैकेट मैगी	add_items	1 packet Maggi				hi
+1 लीटर सरसों का तेल	add_items	1 litre Sarson Tel				hi
+0.5 लीटर सरसों का तेल	add_items	0.5 litre Sarson Tel				hi
+10 अंडे और 2 ब्रेड	add_items	10 piece Ande; 2 packet Bread				hi
+भैया 2 किलो चावल दे दीजिए	add_items	2 kg Chawal				hi
+1 कोलगेट और 2 माचिस	add_items	1 piece Colgate; 2 piece Maachis				hi
+सर्फ हटा दो	remove_item					hi
+नया बिल	new_bill					hi
+गलत हो गया	undo					hi
+गलत हो गया	undo					hi
+हां	confirm					hi
+हाँ ठीक है	confirm					hi
+नहीं	deny					hi
+रमेश के खाते में डाल दो	checkout_udhaar		Ramesh Kumar			hi
+रमेश के खाते में डाल दो	checkout_udhaar		Ramesh Kumar			hi
+उधार में लिख दो सीता के नाम	checkout_udhaar		Sita Devi			hi
+रमेश के खाते में 2 किलो आटा लिख दो	checkout_udhaar	2 kg Aata	Ramesh Kumar			hi
+राजू के खाते में डाल दो	checkout_udhaar		+Raju			hi
+पैसे मिल गए	checkout_paid					hi
+यूपीआई से दिया	checkout_paid					hi
+कैश दे दिए	checkout_paid					hi
+सीता को 500 उधार लिखो	credit_amount		Sita Devi	500		hi
+सीता को 500 उधार लिखो	credit_amount		Sita Devi	500		hi
+सुनील को 300 उधार लिखो	credit_amount		Sunil Sharma|Sunil Verma	300		hi
+रमेश ने 200 दिए	record_payment		Ramesh Kumar	200		hi
+रमेश ने 200 रुपये दिए	record_payment		Ramesh Kumar	200		hi
+मोहन से 500 मिले	record_payment		Mohan Lal	500		hi
+सीता ने उधार चुकाया 100	record_payment		Sita Devi	100		hi
+लक्ष्मी ने 250 जमा किए	record_payment		Lakshmi Rao	250		hi
+रमेश का कितना बाकी है	balance_query		Ramesh Kumar			hi
+रमेश का कितना बाकी है	balance_query		Ramesh Kumar			hi
+मोहन लाल का हिसाब बताओ	balance_query		Mohan Lal			hi
+किसका कितना बाकी है	all_dues					hi
+रमेश को रिमाइंडर भेज दो	send_reminder		Ramesh Kumar			hi
+रमेश को याद दिला दो	send_reminder		Ramesh Kumar			hi
+आज कितनी सेल हुई	sales_today					hi
+आज कितनी बिक्री हुई	sales_today					hi
+आज का हिसाब	insights.day					hi
+चीनी कितने की है	price_query	1 kg Cheeni				hi
+चीनी कितने की है	price_query	1 kg Cheeni				hi
+सर्फ का रेट क्या है	price_query	1 packet Surf				hi
+आटा कितना बचा है	stock_query	1 kg Aata				hi
+हल्दी का स्टॉक	stock_query	1 packet Haldi				hi
+क्या क्या बोल सकते हैं	help					hi
+50 रुपये का तेल	add_items	0.303 litre Sarson Tel				hi
+20 रुपये की चाय पत्ती	add_items	1 packet Chai Patti				hi
+2 केजी राइस और 1 पैकेट मैगी	add_items	2 kg Chawal; 1 packet Maggi				hi
+0.5 किलो शुगर	add_items	0.5 kg Cheeni				hi
+रमेश ने 200 दिए	record_payment		Ramesh Kumar	200		hi
+रमेश का कितना बकाया है	balance_query		Ramesh Kumar			hi
+आटा 5 किलो चावल 2 किलो	add_items	5 kg Aata; 2 kg Chawal				hi
+सुनील शर्मा ने 300 दिए	record_payment		Sunil Sharma	300		hi
+रमेश ने ₹200 दिए	record_payment		Ramesh Kumar	200		hi
+100 रुपये का सरसों तेल	add_items	0.6061 litre Sarson Tel				hi
+चावल 5 किलो और दाल 2 किलो	add_items	5 kg Chawal; 2 kg Toor Dal				hi
+6 अंडे और 1 दूध	add_items	6 piece Ande; 1 packet Doodh				hi
+1 कोलगेट और 1 लक्स साबुन	add_items	1 piece Colgate; 1 piece Sabun				hi
+2 केजी शुगर और 1 पैकेट मैगी जोड़ दो	add_items	2 kg Cheeni; 1 packet Maggi				hi
+500 ग्राम चाय पत्ती	add_items	2 packet Chai Patti				hi
+लक्ष्मी का बैलेंस क्या है	balance_query		Lakshmi Rao			hi
+आटा कितना बचा है	stock_query	1 kg Aata				hi
+मोहन लाल ने पूरा हिसाब चुका दिया	record_payment		Mohan Lal			hi
+सब का उधार कितना है	all_dues					hi
+ब्रेड नहीं चाहिए	remove_item					hi
+सीता का खाता दिखाओ	balance_query		Sita Devi			hi
+₹50 का तेल	add_items	0.303 litre Sarson Tel				hi
+50 रुपये का तेल	add_items	0.303 litre Sarson Tel				hi
+50 का तेल	add_items	0.303 litre Sarson Tel				hi
+20 रुपये का धनिया	add_items	20 ? Dhaniya		20		hi
+50 का पनीर	add_items	50 ? Paneer		50		hi
+1 किलो आलू 30 रुपये	set_price	1 ? Aloo		30		hi
+200 का तेल	add_items	1.2121 litre Sarson Tel				hi
+100 रुपये की चीनी	add_items	2.2727 kg Cheeni				hi
+50 रुपये का तेल	add_items	0.303 litre Sarson Tel				hi
+6 अंडे	add_items	6 piece Ande				hi
+दाल 2 किलो	add_items	2 kg Toor Dal				hi
+दाल 2 किलो	add_items	2 kg Toor Dal				hi
+1 केजी शुगर	add_items	1 kg Cheeni				hi
+सर्फ मत दो	remove_item					hi
+अली भाई का हिसाब	balance_query		Imran Ali			hi
+राव जी का कितना बाकी है	balance_query		Lakshmi Rao			hi
+लक्ष्मी का बैलेंस बताओ	balance_query		Lakshmi Rao			hi
+इमरान ने 150 दिए	record_payment		Imran Ali	150		hi
+यूपीआई से दिया	checkout_paid					hi
+अगला कस्टमर	new_bill					hi
+सुनील का बिल	open_customer_bill		Sunil Sharma|Sunil Verma			hi
+पहला बिल	switch_bill					hi
+रमेश वाला बिल	switch_bill		Ramesh Kumar			hi
+मैगी 2 से 1 कर दो	edit_line	1 packet Maggi				hi
+1 मैगी और	add_items	1 packet Maggi				hi
+आटा 3 किलो कर दो	edit_line	3 kg Aata				hi
+कितना हुआ	bill_total					hi
+150 यूपीआई, बाकी रमेश के खाते में	checkout_split		Ramesh Kumar		upi 150; udhaar remainder	hi
+100 कैश बाकी यूपीआई	checkout_split				cash 100; upi remainder	hi
+आधा कैश आधा उधार	checkout_split				cash half; udhaar half	hi
+आधा नकद आधा उधार	checkout_split				cash half; udhaar half	hi
+खाता दिखाओ	nav.khata					hi
+खाता खोलो	nav.khata					hi
+स्टॉक दिखाओ	nav.stock					hi
+गल्ला खोलो	nav.galla					hi
+सप्लायर दिखाओ	nav.suppliers					hi
+यूपीआई दिखाओ	nav.upi					hi
+दुकान ऑनलाइन	nav.online					hi
+ऑनलाइन दिखाओ	nav.online					hi
+सेटिंग्स	nav.settings					hi
+वापस	nav.counter					hi
+होम	nav.counter					hi
+रिक्वेस्ट दिखाओ	nav.requests					hi
+बिल खोलो	nav.bills					hi
+एक्टिविटी दिखाओ	nav.activity					hi
+खाता खोलो	nav.khata					hi
+यूपीआई दिखाओ	nav.upi					hi
+स्टॉक खोलो	nav.stock					hi
+रमेश का खाता दिखाओ	balance_query		Ramesh Kumar			hi
+2 किलो आलू लीजिए	add_items	2 ? Aloo				hi
+2 किलो आलू दीजिए	add_items	2 ? Aloo				hi
+आलू 2 किलो दे दो	add_items	2 ? Aloo				hi
+मैगी दो ना	add_items	1 packet Maggi				hi
+आलू 30 रुपये किलो	set_price			30		hi
+आलू 30 रुपये किलो	set_price			30		hi
+आलू का रेट 30 कर दो	set_price			30		hi
+पारले-जी 10 रुपये पैकेट	set_price			10		hi
+रमेश 200	unknown		Ramesh Kumar	200		hi
+सुनीता भाभी को 2 पैकेट तेल उधार लिखो	checkout_udhaar		+Sunita			hi
+सुनीता भाभी को 2 पैकेट तेल उधार लिखो	checkout_udhaar		+Sunita			hi
+रमेस ने 150 रुपये दिए	record_payment		+Rames	150		hi
+रामेश ने 150 रुपये दिए	record_payment		Ramesh Kumar	150		hi
+सोहन से 150 मिले	record_payment		+Sohan	150		hi
+सोहन लाल ने 150 दिए	record_payment		+Sohan Lal	150		hi
+शर्मा जी को 100 उधार लिखो	credit_amount		Sunil Sharma	100		hi
+रमेश ने 1200 अरे नहीं 1000 दिए	record_payment		Ramesh Kumar	1000		hi
+रमेश ने 1200 अरे नहीं 1000 दिए	record_payment		Ramesh Kumar	1000		hi
+तेल 1500 नहीं 140 का	add_items	0.8485 litre Sarson Tel		140		hi
+तेल 1500 नहीं 140 का उधार रमेश को	checkout_udhaar	0.8485 litre Sarson Tel	Ramesh Kumar	140		hi
+पिंटू ऑटो को 1 पैकेट तेल 1500 रुपये उधार लिख दो अरे रुको 140 का है	checkout_udhaar	1 litre Sarson Tel	+Pintu Auto	140		hi
+2 किलो, नहीं 3 किलो चीनी	add_items	3 kg Cheeni				hi
+2 किलो, नहीं 3 किलो चीनी	add_items	3 kg Cheeni				hi
+रमेश, नहीं मोहन को 200 उधार	credit_amount		Mohan Lal	200		hi
+रमेश, नहीं मोहन को 200 उधार	credit_amount		Mohan Lal	200		hi
+हाँ, लिख दो।	confirm					hi
+हां कर दो	confirm					hi
+जी हाँ डाल दो	confirm					hi
+लिख दो	confirm					hi
+हाँ भैया जल्दी लिखो	confirm					hi
+टोटल कितना उधार बचा है?	all_dues					hi
+कितना उधार बाकी है	all_dues					hi
+# The 44 real_use_check sentences in order, replayed on a fresh demo shop by the evaluator.
+2 किलो आटा, 1 किलो चीनी और 0.5 लीटर तेल	add_items					hi	voice	2 kg Aata
+5 पारले-जी और 2 मैगी	add_items					hi	voice	Maggi
+1 दर्जन अंडे	add_items					hi	voice	12
+500 ग्राम दाल	add_items					hi	voice	½ kg
+1.5 किलो चावल	add_items					hi	voice	1½ kg
+1 लीटर अमूल दूध	add_items					hi	voice	(2 packet)
+1 किलो दूध और 2 ब्रेड	add_items					hi	voice	(2 packet)
+0.5 किलो दूध	add_items					hi	voice	(1 packet)	½ packet
+250 ग्राम घी	add_items					hi	voice		250 litre
+250 ग्राम घी	add_items					hi	voice		250 litre
+20 रुपये का धनिया	add_items					hi	voice	₹20	samajh nahi
+50 का पनीर	add_items					hi	voice	₹50	daam kya hai
+1 किलो आलू 30 रुपये	set_price					hi	voice	₹30	daam kya hai
+मैगी का दाम 14 कर दो	set_price					hi	voice	₹14
+500 दिए, बिल 340	stock.change					hi	voice	160
+रमेश को 200 उधार लिखो	credit_amount					hi	voice	₹200
+सीता ने 150 दिए	record_payment					hi	voice	₹150
+मोहन का कितना बाकी है	balance_query					hi	voice	₹643
+किसको कितना देना है	insights.dues					hi	voice		samajh nahi
+सुनील शर्मा को याद दिलाओ	send_reminder					hi	voice
+लक्ष्मी ने 100 यूपीआई से भेजे	record_payment					hi	voice	Lakshmi	Bill khaali
+रमेश का 50 माफ कर दो	insights.write_off					hi	voice	maaf	piece ka daam
+आज 20 ब्रेड आए	stock.receive					hi	voice	Bread
+मैगी खत्म हो गई	stock.count					hi	voice	Maggi
+चावल कितना बचा है	stock_query					hi	voice	Chawal
+स्टॉक में 5 किलो दाल डालो	stock.receive					hi	voice	Dal	Kaunsa
+शर्मा वाले ने 10 सर्फ दिए, 12 बोले थे	supplier.report					hi	voice		jod diya
+रमेश ने 2 मैगी वापस किए	returns.return					hi	voice		jod diya
+आज कितनी बिक्री हुई	sales_today					hi	voice	₹	samajh nahi
+कल का हिसाब	insights.day					hi	voice		naam ka koi khata
+इस हफ्ते कितना बिका	insights.week					hi	voice	₹	samajh nahi
+गल्ले में 4200 हैं	galla.count					hi	voice	4,200
+दूध वाले को 260 दिए	galla.payout					hi	voice	260
+बिजली का बिल 1200 भरा	expenses.record					hi	voice
+2 केजी शुगर जोड़ दो	add_items					hi	voice	2 kg Cheeni
+सीता का कितना बाकी है	balance_query					hi	voice	Sita
+मोहन को 300 उधार लिखो	credit_amount					hi	voice	₹300
+खाता दिखाओ	nav.khata					hi	voice
+सीता ने 100 यूपीआई से दिए	record_payment					hi	voice	₹100
+रमेश को 1 किलो दूध उधार	checkout_udhaar					hi	voice	₹60
+300 का सामान मोहन के खाते में लिखो	credit_amount					hi	voice	Mohan Lal	Saaman
+कल रमेश ने 300 दिए थे	record_payment					hi	voice	Ramesh Kumar	Kal Ramesh
+2 किलो आटा का कितना हुआ	price_query					hi	voice	₹90
+सीता को 1500 उधार	credit_amount					hi	voice	₹1,500
+# Native navigation across every screen and polite show/open variants.
+काउंटर दिखाओ	nav.counter					hi
+काउंटर दिखाएं	nav.counter					hi
+काउंटर दिखाइए	nav.counter					hi
+काउंटर खोलो	nav.counter					hi
+काउंटर खोलिए	nav.counter					hi
+खाता दिखाओ	nav.khata					hi
+खाता दिखाएं	nav.khata					hi
+खाता दिखाइए	nav.khata					hi
+खाता खोलो	nav.khata					hi
+खाता खोलिए	nav.khata					hi
+स्टॉक दिखाओ	nav.stock					hi
+स्टॉक दिखाएं	nav.stock					hi
+स्टॉक दिखाइए	nav.stock					hi
+स्टॉक खोलो	nav.stock					hi
+स्टॉक खोलिए	nav.stock					hi
+रिक्वेस्ट दिखाओ	nav.requests					hi
+रिक्वेस्ट दिखाएं	nav.requests					hi
+रिक्वेस्ट दिखाइए	nav.requests					hi
+रिक्वेस्ट खोलो	nav.requests					hi
+रिक्वेस्ट खोलिए	nav.requests					hi
+सप्लायर दिखाओ	nav.suppliers					hi
+सप्लायर दिखाएं	nav.suppliers					hi
+सप्लायर दिखाइए	nav.suppliers					hi
+सप्लायर खोलो	nav.suppliers					hi
+सप्लायर खोलिए	nav.suppliers					hi
+गल्ला दिखाओ	nav.galla					hi
+गल्ला दिखाएं	nav.galla					hi
+गल्ला दिखाइए	nav.galla					hi
+गल्ला खोलो	nav.galla					hi
+गल्ला खोलिए	nav.galla					hi
+यूपीआई दिखाओ	nav.upi					hi
+यूपीआई दिखाएं	nav.upi					hi
+यूपीआई दिखाइए	nav.upi					hi
+यूपीआई खोलो	nav.upi					hi
+यूपीआई खोलिए	nav.upi					hi
+दुकान ऑनलाइन दिखाओ	nav.online					hi
+दुकान ऑनलाइन दिखाएं	nav.online					hi
+दुकान ऑनलाइन दिखाइए	nav.online					hi
+दुकान ऑनलाइन खोलो	nav.online					hi
+दुकान ऑनलाइन खोलिए	nav.online					hi
+बिल दिखाओ	nav.bills					hi
+बिल दिखाएं	nav.bills					hi
+बिल दिखाइए	nav.bills					hi
+बिल खोलो	nav.bills					hi
+बिल खोलिए	nav.bills					hi
+एक्टिविटी दिखाओ	nav.activity					hi
+एक्टिविटी दिखाएं	nav.activity					hi
+एक्टिविटी दिखाइए	nav.activity					hi
+एक्टिविटी खोलो	nav.activity					hi
+एक्टिविटी खोलिए	nav.activity					hi
+सेटिंग्स दिखाओ	nav.settings					hi
+सेटिंग्स दिखाएं	nav.settings					hi
+सेटिंग्स दिखाइए	nav.settings					hi
+सेटिंग्स खोलो	nav.settings					hi
+सेटिंग्स खोलिए	nav.settings					hi
+खाते का हिसाब दिखाएं	nav.khata					hi
+हां	confirm					hi
+हाँ जी	confirm					hi
+नहीं	deny					hi
+गलत हो गया	undo					hi
+रुको	deny					hi
+# Exact Google hi-IN captures from Khazanchi's 5302ec3 sweep in clip order.
+1 किलो दूध और तो ब्रेड	add_items	2 packet Doodh; 2 packet Bread				hi
+# Clips 09 and 10 independently produced the same transcript.
+ढाई सौ ग्राम भी	add_items	0.25 litre Ghee				hi
+ढाई सौ ग्राम भी	add_items	0.25 litre Ghee				hi
+लक्ष्मी ने 100 यूपीआई से भेजें	record_payment					hi	voice	Lakshmi Rao se ₹100	Bill khaali
+चावल कितना बजा है	stock_query					hi	voice	Chawal:	jod diya
+स्टॉप में 5 किलो दाल डालो	stock.receive					hi	voice	5 kg Toor Dal stock mein jodun?	jod diya
+रमेश नीतू मैगी वापस किया	returns.return					hi	voice	2 packet Maggi	jod diya
+गली में 4200 है	galla.count					hi	voice	₹4,200
+दूध वाले को 260 दिए	galla.payout					hi	voice	₹260 doodh wale
+एड टू केजी शुगर	add_items	2 kg Cheeni				hi
+हाउ मच दोएस सीता तो	balance_query					hi	voice	Sita Devi ka ₹120
+शो कथा	nav.khata					hi
+आज 10 किलोग्राम राइज इन थे स्टॉक	stock.receive					hi	voice	10 kg Chawal stock mein jodun?	jod diya

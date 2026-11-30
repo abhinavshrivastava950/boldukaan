@@ -249,9 +249,10 @@ export function mountTour(root, { send, reset, state, dismissReply }) {
       const launch = button([
         h('span', { lang: 'hi' }, '60 second demo dekhein'),
         h('span', { class: 'tour-english', lang: 'en' }, 'See the 60-second demo'),
-      ], () => show('intro'));
+      ], open);
       launch.classList.add('tour-launch', 'btn-demo-tour');
-      launch.dataset.say = '60 second demo|saath second demo dekhein|demo dekhao|show the 60-second demo';
+      launch.dataset.say = '60 second demo|saath second demo dekhein|demo dekhao|show the 60-second demo'
+        + '|demo dikhaen|sekends ka demo dikhaen|sekands ka demo dikhaen';
       root.replaceChildren(launch);
       if (moveFocus) launch.focus();
       return;
@@ -291,11 +292,13 @@ export function mountTour(root, { send, reset, state, dismissReply }) {
     if (moveFocus) title.focus({ preventScroll: true });
   }
 
+  function open() {
+    if (visible) show('intro');
+  }
+
   return {
     clear,
-    open() {
-      if (visible) show('intro');
-    },
+    open,
     sync(state) {
       const available = Boolean(state?.shop?.is_demo && !state.shop.locked
         && state.features?.upi?.today && state.features?.galla?.sales_estimate);
