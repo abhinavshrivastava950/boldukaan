@@ -11,9 +11,10 @@ SCREENS = {
     "galla": ("Galla", "गल्ला", "galle|cash drawer|गल्ला|गल्ले"),
     "upi": ("UPI", "यूपीआई", "यूपीआई|यू पी आई"),
     "online": ("Dukaan Online", "दुकान ऑनलाइन", "online|dukan online|दुकान ऑनलाइन"),
-    "bills": ("Bills", "बिल", "bill history|बिल हिस्ट्री"),
+    "bills": ("Bills", "बिल", "bill history|aaj ke bill|aaj ke bills|आज के बिल|बिल हिस्ट्री"),
     "activity": ("Activity", "एक्टिविटी", "गतिविधि|एक्टिविटी"),
     "settings": ("Settings", "सेटिंग्स", "setting|सेटिंग|सेटिंग्स"),
+    "tour": ("Demo", "डेमो", "demo|डेमो|the demo|demo chalao|demo shuru karo"),
 }
 
 _ALIASES = {
@@ -27,9 +28,19 @@ _WITH_VERB = _ALIASES | {
     tuple(token.key for token in tokenize("खाते का हिसाब")): "khata",
 }
 _OPEN = {pkey(token.roman) for phrase in (
-    "show", "open", "dikhao", "dikhaiye", "kholo", "kholiye",
-    "दिखाओ", "दिखाइए", "दिखाएं", "दिखाएँ", "दिखाइये", "खोलो", "खोलिए", "खोलिये",
+    "show", "open", "dikhao", "dikhaiye", "dikhayein", "dikhaye", "kholo", "kholiye",
+    "batao", "bataiye", "batayein", "दिखाओ", "दिखाएं", "दिखाएँ", "दिखाइए", "दिखाइये",
+    "खोलो", "खोलिए", "खोलिये", "बताओ", "बताइए", "बताएं",
 ) for token in tokenize(phrase)}
+_DEMO = {tokenize(word)[0].key for word in ("demo", "डेमो")}
+_SECOND_PREFIX = {tuple(token.key for token in tokenize(phrase)) for phrase in (
+    "60 second ka", "60 seconds ka", "second ka", "seconds ka", "सेकेंड्स का", "सेकंड्स का",
+    "60 सेकेंड का", "60 सेकेंड्स का", "60 सेकंड का",
+)}
+
+
+def has_show_request(tokens: list[Token]) -> bool:
+    return any(token.key in _OPEN for token in tokens if not token.sep)
 
 
 def navigation_view(tokens: list[Token]) -> str | None:
@@ -41,5 +52,7 @@ def navigation_view(tokens: list[Token]) -> str | None:
     if words[0] in _OPEN:
         return _WITH_VERB.get(words[1:])
     if words[-1] in _OPEN:
+        if len(words) >= 3 and words[-2] in _DEMO and words[:-2] in _SECOND_PREFIX:
+            return "tour"
         return _WITH_VERB.get(words[:-1])
     return None
