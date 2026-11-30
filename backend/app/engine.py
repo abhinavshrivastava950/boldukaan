@@ -129,6 +129,10 @@ class Shop:
             if mode == "no_bills":
                 db.set_kv("demo_no_bills_day", t0.date().isoformat(), shop_id=self.shop_id)
             for feature in features.FEATURES:
+                # Keep the judge's no-bill drawer derivable from its spoken close
+                # sentence; the regular demo can retain its seeded cash activity.
+                if mode == "no_bills" and feature.name in {"galla", "expenses"}:
+                    continue
                 feature.seed(self.ctx, t0)
 
     def _seed_demo_day(self, at, products: dict) -> None:

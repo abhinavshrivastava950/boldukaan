@@ -39,7 +39,7 @@ const hero = String.raw`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160
   <g font-family="Inter,Segoe UI,Arial,sans-serif" font-size="17" fill="#24322e">
     <text x="1000" y="234">Shuru ki rakam</text><text x="1435" y="234" text-anchor="end" font-weight="700">₹500</text>
     <text x="1000" y="292">Galle se diye</text><text x="1435" y="292" text-anchor="end" font-weight="700">₹260</text>
-    <text x="1000" y="350">Andaaza · confirm ke baad</text><text x="1435" y="350" text-anchor="end" font-weight="750" fill="#07564c">₹4,420</text>
+    <text x="1000" y="350">Andaaza · confirm ke baad</text><text x="1435" y="350" text-anchor="end" font-weight="750" fill="#07564c">₹4,160</text>
   </g>
 </g>
 <text x="1190" y="466" text-anchor="middle" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="15" fill="#5f6d68">Voice first · Review before write · Your shop's history</text>
@@ -47,7 +47,7 @@ const hero = String.raw`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160
 
 const turn = String.raw`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 510" role="img" aria-labelledby="title desc">
 <title id="title">One close turn in BolDukaan</title>
-<desc id="desc">The owner speaks one close sentence, reviews four rows, says haan, and sees a saved estimate of ₹4,420 with ₹150 UPI still to classify.</desc>
+<desc id="desc">The owner speaks one close sentence, reviews four rows, says haan, and sees a saved estimate of ₹4,160 with ₹150 UPI still to classify.</desc>
 <style>
   text{font-family:Inter,Segoe UI,Arial,sans-serif;fill:#15231f}
   .small{font-size:15px;fill:#596762}.body{font-size:18px}.label{font-size:16px;font-weight:700;fill:#52615d}
@@ -104,12 +104,12 @@ const turn = String.raw`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144
   <rect x="995" y="96" width="395" height="308" rx="19" class="focus" id="focus4"/>
   <text x="1015" y="130" class="label">4 Save · 2026-11-30</text>
   <text x="1015" y="211" font-size="17" font-weight="700">Estimated paid sales</text>
-  <text x="1015" y="273" font-size="48" font-weight="750" fill="#07564c">₹4,420</text>
+  <text x="1015" y="273" font-size="48" font-weight="750" fill="#07564c">₹4,160</text>
   <rect x="1015" y="303" width="350" height="55" rx="16" fill="#fff3d8"/>
   <text x="1033" y="337" font-size="17" font-weight="700" fill="#713c00">UPI still to classify: ₹150</text>
   <text x="1015" y="384" class="small">Dated record · zero bills today</text>
 </g>
-<text x="720" y="470" text-anchor="middle" class="small">Classify ₹350 as today's sale; leave ₹150 unclassified. The estimate and screenshots share this sequence.</text>
+<text x="720" y="470" text-anchor="middle" class="small">4,200 counted − 500 opening + 260 payout − 150 old udhaar + 350 UPI sale = ₹4,160. ₹150 UPI stays unclassified.</text>
 </svg>`;
 
 await mkdir(output, { recursive: true });
