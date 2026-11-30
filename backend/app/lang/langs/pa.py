@@ -14,6 +14,18 @@ NUMBERS = cardinals("""
 ਸੌ|sau
 """)
 
+CLOSE_WORDS = {
+    "subah": "ਸਵੇਰੇ|savere|sawere",
+    "doodh wale ko": "ਦੁੱਧ ਵਾਲੇ ਨੂੰ|duddh wale nu|dudh waale nu",
+    "purana udhaar": "ਪੁਰਾਣੇ ਉਧਾਰ ਦੇ|puraane udhaar de",
+    "cash": "ਨਕਦ|nakad",
+    "diye": "ਦਿੱਤੇ|ditte",
+    "ab": "ਹੁਣ|hun",
+    "galle mein": "ਗੱਲੇ ਵਿੱਚ|galle vich|ਗੱਲੇ ਵਿਚ",
+    "hai": "ਸਨ|san|ਹਨ|han",
+}
+CLOSE_JOINERS = "ਫਿਰ|pher|ਅਤੇ|ate|ਤੇ"
+
 WORDS = {
     "please": "ਕਿਰਪਾ ਕਰਕੇ|kirpa karke|ਮਿਹਰਬਾਨੀ ਕਰਕੇ|meharbani karke|ਲੈ ਲਓ|lai lao|ਚਾਹੀਦਾ ਹੈ|chahida hai|ਚਾਹੀਦੇ ਨੇ|chahide ne|ਦੇਣਾ|dena",
     "daam": "ਕੀਮਤ|keemat|ਮੁੱਲ|mull",
