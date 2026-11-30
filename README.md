@@ -72,6 +72,9 @@ Phone captures are 390 CSS px at 2x, taken from the running app with synthetic d
 - **13 input varieties, mixed in one sentence.** Hindi, Hinglish, English and 10 regional packs including Sindhi and Marwari, with Gujarati, Marwari and Sindhi words mixed into Hinglish.
 - **Kirana units as people say them.** *1 kilo doodh* is 1 litre (2 packets of 500 ml); *paav, aadha, dedh, dhai*; *250 gram ghee* is a quarter litre; *₹20 ka dhaniya* adds a ₹20 line; *ek kilo aloo 30 rupaye* sets the price as it adds the item.
 - **The rest of the counter by voice.** Supplier shortfalls (12 promised, 10 received), returns and exchanges, stock-in, expiry and dead stock, restock lists, change at the counter (*500 diye, bill 340*), *aaya kya?* UPI claim checks, a morning briefing and CSV export for the accountant.
+- **Everyday udhaar in one confirmation.** *Raju ko 200 udhaar likho* for a new customer opens his khata and posts the ₹200 with one *haan*; an ambiguous first name (*Sunil*) always asks which Sunil.
+- **Buy cheaper, know your margin.** Supplier rates are compared per item (*Surf sabse sasta kaun deta hai?*) and the restock list names the cheapest supplier; *aaj ka munafa kitna* speaks gross and net profit with the formula.
+- **Keeps working when the server is away.** Today, Khata and Stock open read-only from the last sync with a clear banner; spoken commands queue and replay on reconnect.
 - **Safeguards before money moves.** Read-back and one *haan*, duplicate warnings, big amounts in words, a check for merged numbers (*₹10,050 or ₹150?*), a unit sanity check, and append-only undo.
 - **No API key, one command.** `docker compose up` runs the whole app; the parser and ledger are local.
 
@@ -137,8 +140,8 @@ Evidence is reported with the environment and scope so parser coverage is not co
 
 | Evidence | Result |
 |---|---|
-| Full test gate | Backend **1,075 passed**; CI runs it with the phrase sets, the frontend tests and a no-key Docker start on every push. |
-| Phrase evaluations | All **100%**: 206 core, 57 feature, 306 Devanagari, 80 English, 73 English heard as Devanagari, 83 close answers, 126 three-language phrases (Kannada, Sindhi, Marathi, Hindi and English), and 640 regional phrases. |
+| Full test gate | Backend **1,139 passed**; CI runs it with the phrase sets, the frontend tests and a no-key Docker start on every push. |
+| Phrase evaluations | All **100%**: 206 core, 57 feature, 306 Devanagari, 80 English, 73 English heard as Devanagari, 83 close answers, 126 three-language phrases, 38 everyday-udhaar phrases (Kannada, Sindhi, Marathi, Hindi and English), and 640 regional phrases. |
 | Independent acceptance | **23/23** checks: the 14 issues from an outside review, real-recognizer transcripts and the money safeguards. |
 | Real-use owner sentences | **44/44** everyday sentences (units, amount lines, payments, returns, supplier, summaries, English) behave as an owner expects. |
 | Real speech, Google recognizer | **132 recorded clips** re-recognized byte-identically. Hindi (`hi-IN`): 49/52 correct on first reply, 50/52 after one clarification. English with Hindi speech language: 39/40, then 40/40. English (`en-IN`): 39/40, then 40/40. |
