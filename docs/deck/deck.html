@@ -62,6 +62,10 @@
     .result { display: grid; align-content: center; gap: 10px; }
     .result .stat { font-family: Tiro, Anek, serif; font-weight: 400; }
     .math { width: auto; }
+    .close-phrase { font-size: 19px; line-height: 1.2; }
+    .close-table td { padding-top: 4px; padding-bottom: 4px; }
+    .close-result p, .close-proof { font-size: 19px; line-height: 1.22; }
+    .capture-note { font-size: 13px; }
     .math td:first-child { width: auto; font-weight: 500; }
     .math td:last-child { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
     table { width: 100%; border-collapse: collapse; font-size: 22px; line-height: 1.18; }
@@ -84,11 +88,11 @@
 <body>
 <main>
   <section class="slide cover" aria-labelledby="title">
-    <p class="kicker">India Runs on Voice · Wave 5</p>
+    <p class="kicker">India Runs on Voice</p>
     <h1 id="title">BolDukaan</h1>
     <p class="subtitle">Kiranas don't bill. BolDukaan doesn't need them to.</p>
-    <p class="statement">“Aaj galle mein 4,200 hai.”</p>
-    <p class="quiet">One spoken cash count and the day's UPI receipts give the owner a daily hisaab.</p>
+    <p class="statement">'Subah 500 the, doodh wale ko 260 diye, Ramesh ne 150 purana udhaar cash diya, aur ab galle mein 4200 hain'</p>
+    <p class="quiet">Say one close sentence. Review every row. Keep the dated record and the next-morning correction.</p>
   </section>
 
   <section class="slide" aria-labelledby="problem">
@@ -104,25 +108,27 @@
   </section>
 
   <section class="slide" aria-labelledby="close">
-    <p class="kicker">Close today · demo tour</p>
-    <h2 id="close">One sentence, four rows and a dated record</h2>
+    <p class="kicker">Close today</p>
+    <h2 id="close">One sentence. Four editable rows. One haan.</h2>
+    <p class="statement close-phrase">&ldquo;Subah 500 the, doodh wale ko 260 diye, Ramesh ne 150 purana udhaar cash diya, aur ab galle mein 4200 hain.&rdquo;</p>
     <div class="cols">
-      <table class="math" aria-label="Closing estimate inputs">
+      <table class="math close-table" aria-label="Editable close rows">
         <tbody>
-          <tr><td>Cash counted at close</td><td>₹4,200</td></tr>
-          <tr><td>Opening float</td><td>− ₹500</td></tr>
-          <tr><td>Cash payouts and expenses</td><td>+ ₹520</td></tr>
-          <tr><td>Cash khata collections</td><td>− ₹150</td></tr>
+          <tr><td>Opening cash</td><td>Rs 500</td></tr>
+          <tr><td>Dairy payout</td><td>Rs 260</td></tr>
+          <tr><td>Cash khata repayment</td><td>Rs 150</td></tr>
+          <tr><td>Drawer count</td><td>Rs 4,200</td></tr>
         </tbody>
       </table>
-      <div class="result">
-        <strong class="stat">₹4,070</strong>
+      <div class="result close-result">
+        <strong class="stat">Rs 4,070</strong>
         <h3>Estimated paid sales</h3>
-        <p>₹4,200 − ₹500 + ₹520 − ₹150 = ₹4,070. This is the cash estimate from the saved rows.</p>
-        <p class="dues">UPI received: ₹500 · ₹150 old khata · ₹350 unclassified, excluded for now. Zero itemised bills.</p>
+        <p>Rs 4,200 minus Rs 500 plus Rs 520 minus Rs 150 equals Rs 4,070. Seeded Rs 200 payout + Rs 60 expense + spoken Rs 260 payout make Rs 520.</p>
+        <p class="dues">UPI received: Rs 500. Rs 150 old khata; Rs 350 unclassified, outside the estimate. Zero itemised bills.</p>
       </div>
     </div>
-    <p class="note">The demo reset retains sample cash history, including a ₹200 payout and ₹60 expense. The close adds a ₹260 payout. The UPI receipt remains visible for later classification.</p>
+    <p class="close-proof">One <code>haan</code> saves every row; one undo reverses the group. A bare <code>close today</code> asks one plain question at a time. Classify UPI as old udhaar, sale or split, then share the dated record. Next-morning statement correction appends revised evidence and keeps the original.</p>
+    <p class="note capture-note">Captures: <code>docs/img/close-review.png</code> ? <code>docs/img/close-saved.png</code> ? <code>docs/img/upi-classify.png</code> ? <code>docs/img/close-review-wide.png</code>.</p>
   </section>
 
   <section class="slide" aria-labelledby="supplier">
@@ -168,26 +174,30 @@
   </section>
 
   <section class="slide" aria-labelledby="architecture">
-    <p class="kicker">How it works</p>
-    <h2 id="architecture">The rules propose. The shop engine validates and writes.</h2>
+    <p class="kicker">Hands-free counter</p>
+    <h2 id="architecture">Hey BolDukaan. Keep your hands on the work.</h2>
     <div class="cols">
-      <div class="block"><h3>Transcript → language pack</h3><p>Browser speech, Wispr Flow or typing supplies text. Normalize mixed scripts, quantities and grocery names locally.</p></div>
-      <div class="block"><h3>Parser → shop engine</h3><p>Resolve the intent against that shop's products and customers. Ask when a choice is ambiguous. Read back money-moving changes.</p></div>
-      <div class="block"><h3>SQLite transaction → history</h3><p>Commit linked entries together in integer paise. Use request IDs for retries and reversal entries for undo.</p></div>
-      <div class="block"><h3>Records → hisaab</h3><p>Draw the estimate from recorded cash movements, confirmed UPI receipts and khata collections. Keep optional itemised billing available.</p></div>
+      <div class="block"><h3>Wake phrase and Ears mode</h3><p>Say "Hey BolDukaan" to start. Ears mode presents large text, keeps the screen optional, and speaks replies aloud.</p></div>
+      <div class="block"><h3>Say the visible control</h3><p>Speak a visible button's Hindi or English label to press it. Navigate and chain commands, with the shared mic available as screens change.</p></div>
+      <div class="block"><h3>Correct before committing</h3><p>Use `260 nahi 250`, `Ramesh nahi Mohan` or `dusri entry 250 karo`. The same review stays open and asks for confirmation again.</p></div>
+      <div class="block"><h3>Correct yourself mid-sentence</h3><p>`Ramesh ne 1200 no wait 1000 diye`; `tel 1500 nahi 140 ka udhaar Ramesh ko`. The local parser resolves the corrected amount before writing.</p></div>
     </div>
-    <p class="note">Any optional AI output returns to the rules parser. Database writes go through the shop engine.</p>
+    <p class="note">Ears mode capture: <code>docs/img/ears-mode.png</code> at 390 px wide; home capture: <code>docs/img/home.png</code>. Voice uses browser recognition where supported; recognition needs internet.</p>
   </section>
 
   <section class="slide" aria-labelledby="language">
-    <p class="kicker">Language support and measured results</p>
-    <h2 id="language">Owners can mix local words, English brands and numerals.</h2>
-    <p class="lead">13 input varieties include Hindi, Hinglish, English, Kannada, Tamil, Telugu, Marathi, Bengali, Gujarati, Punjabi, Malayalam, Sindhi and Marwari. Transcript parsing runs locally; browser microphone recognition still needs internet.</p>
+    <p class="kicker">Mixed-language close and measured results</p>
+    <h2 id="language">Mix scripts, local words, English and numerals.</h2>
     <div class="cols">
-      <div class="block"><strong class="stat">594 / 594</strong><p>Regional and mixed transcript examples passed across ten regional packs.</p></div>
-      <div class="block"><strong class="stat">166 / 166 + 51 / 51</strong><p>Core and feature phrase examples passed.</p></div>
+      <div class="block small"><p>Subah 500 cash the, દૂધવાળાને 260 rupees આપ્યા, Ramesh ने 150 purana udhaar cash ચૂકવ્યા, aur હવે ગલ્લામાં 4200 rupees છે.</p></div>
+      <div class="block small"><p>સવારે 500 rupees હતા, doodh wale ko 260 cash diye, Ramesh ne જૂના ઉધારના 150 cash चुका दियो, aur ab galle mein 4200 cash hain.</p></div>
     </div>
-    <p class="note">These are written-transcript tests of intent and expected fields. Microphone recognition and accent coverage require field measurement.</p>
+    <div class="cols">
+      <div class="block"><strong class="stat">13 varieties</strong><p>Hindi, English, Hinglish and 10 regional packs, including Sindhi and Marwari. These are input varieties, not 13 regional packs.</p></div>
+      <div class="block"><strong class="stat">166 / 166 + 51 / 51</strong><p>Core and feature transcript cases pass.</p></div>
+      <div class="block"><strong class="stat">594 / 594</strong><p>Regional and mixed transcript cases pass across ten regional packs.</p></div>
+    </div>
+    <p class="note">Passing examples are written transcripts, not microphone accuracy tests. Microphone recognition needs the browser speech service and internet.</p>
   </section>
 
   <section class="slide" aria-labelledby="dependencies">
@@ -240,7 +250,7 @@
       <p><strong>Parser benchmarks from <code>backend/</code></strong><br><code>python -m app.eval</code><br><code>python -m app.eval tests/phrases_multilang.tsv</code></p>
       <p><strong>Repository materials</strong><br><code>README.md</code> · startup and walkthrough<br><code>docs/research.md</code> · detail and caveats</p>
     </div>
-    <p class="note">BolDukaan · India Runs on Voice · Wave 5</p>
+    <p class="note">BolDukaan · India Runs on Voice</p>
   </section>
 </main>
 </body>
