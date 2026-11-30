@@ -43,7 +43,7 @@ def ledger_entries(action: dict) -> list[dict]:
         return [dict(action, type="credit")]
     if kind == "counter_batch":
         return [dict(row, type="payment") for row in action["rows"]
-                if row["kind"] == "cash_repayment" and not row.get("already_recorded")]
+                if row["kind"] in {"cash_repayment", "upi_repayment"} and not row.get("already_recorded")]
     if feature == "importer" and op == "write":
         return [dict(row, type="credit") for row in action["rows"]]
     if feature == "upi" and op == "payment":
@@ -64,8 +64,8 @@ def _largest_amount(action: dict, card: dict | None) -> int:
             "sale_paise", "old_udhaar_paise", "returned_paise")
     amounts = [obj[key] for obj in candidates if isinstance(obj, dict) for key in keys
                if type(obj.get(key)) is int]
-    amounts.extend(row["amount_paise"] for row in action.get("rows", [])
-                   if type(row.get("amount_paise")) is int and not row.get("already_recorded"))
+    amounts.extend(row[key] for row in action.get("rows", []) if not row.get("already_recorded")
+                   for key in ("amount_paise", "prior_balance_paise") if type(row.get(key)) is int)
     return max([0, *amounts])
 
 
@@ -149,6 +149,7 @@ def assess(ctx, action: dict, card: dict | None = None) -> tuple[list[str], list
             add(f"overdue:{cid}:{age}", f"{customer['name']} ka {age} din purana udhaar baaki hai. Phir bhi likhun?",
                 f"{customer['name_hi']} का {age} दिन पुराना उधार बाकी है। फिर भी लिखूँ?")
         if (kind == "payment" and action.get("type") != "payment" and action.get("op") != "payment"
+                and not (action.get("type") == "counter_batch" and action.get("close"))
                 and (action.get("op") != "classify" or action.get("ledger_review"))):
             advance = amount - max(0, ctx.shop.balance(cid))
             if advance > 0:

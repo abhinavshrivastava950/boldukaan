@@ -192,7 +192,7 @@ export function closePreview(value, ctx, editable = true, upiEntries = value.rec
   );
 }
 
-function editBatchRow(row, meta, ctx, pendingId) {
+function editBatchRow(row, meta, ctx, pendingId, asksPriorBalance) {
   const label = meta.label;
   const amount = h('input', { class: 'close-row-amount num', type: 'number',
     value: row.amount_paise == null ? '' : row.amount_paise / 100,
@@ -200,6 +200,10 @@ function editBatchRow(row, meta, ctx, pendingId) {
     inputmode: 'decimal', 'aria-label': label,
     'data-say': `एंट्री ${row.id} की रकम|entry ${row.id} ki rakam|row ${row.id} amount` });
   const send = (command) => ctx.send(command, { source: 'button', pendingId });
+  const priorBalance = asksPriorBalance ? h('input', {
+    class: 'close-row-amount num', type: 'number', step: '0.01', min: 0, required: true,
+    inputmode: 'decimal', 'aria-label': 'Pehle ka baaki', 'data-say': 'पहले का बाकी|prior balance',
+  }) : null;
   return h('li', {},
     h('form', { class: 'close-row', 'data-kind': row.kind,
       'data-corrected': meta.corrected || meta.status === 'correction' ? 'true' : null, onsubmit: (event) => {
@@ -211,18 +215,25 @@ function editBatchRow(row, meta, ctx, pendingId) {
         'data-say': `एंट्री ${row.id} बदलें|entry ${row.id} badlein|edit row ${row.id}` }, 'Badlein')),
     h('div', { class: 'close-row-note' },
       row.note ? h('small', {}, row.note) : null,
-      row.kind === 'cash_repayment' ? h('div', {},
+      ['cash_repayment', 'upi_repayment'].includes(row.kind) ? h('div', {},
         h('p', {}, row.customer_name),
         meta.customers?.map((name) => h('button', { class: 'btn', type: 'button',
           'data-say': spokenAliases(name, `एंट्री ${row.id} में ${name} चुनें`, `select ${name} for row ${row.id}`),
           onclick: () => send(`entry ${row.id} khata ${name}`) }, name))) : null)),
+    priorBalance ? h('form', { class: 'close-row', onsubmit: (event) => {
+      event.preventDefault();
+      if (priorBalance.reportValidity()) send(`${priorBalance.value} baaki tha`);
+    } }, h('span', { class: 'close-row-label' }, 'Pehle ka baaki'),
+    h('div', { class: 'galla-close-controls' }, priorBalance,
+      h('button', { type: 'submit', class: 'btn', 'data-say': 'पहले का बाकी दर्ज करें|record prior balance' }, 'Darj karein'))) : null,
   );
 }
 
 registerCard('galla.close_review', (card, ctx) => {
   return h('section', { class: 'close-review' },
     h('h2', { class: 'card-title' }, card.estimate ? 'Close today' : 'Entries dekhiye'),
-    h('ol', { class: 'galla-close-rows' }, card.rows.map((row) => editBatchRow(row, card.row_meta[row.id], ctx, card.pending_id))),
+    h('ol', { class: 'galla-close-rows' }, card.rows.map((row) => editBatchRow(
+      row, card.row_meta[row.id], ctx, card.pending_id, card.prior_balance_row_id === row.id))),
     card.problems.length ? h('ul', { class: 'close-missing' }, card.problems.map((problem) => h('li', {}, problem))) : null,
     card.estimate ? closePreview(card.estimate, ctx, true, card.estimate.lines.upi_received.entries) : null,
   );

@@ -40,9 +40,9 @@ The animation above is one close, from the spoken sentence to the saved record. 
 
 ## The first real close, from an empty shop
 
-In the demo, start with a paper-khata balance: Ramesh owes **₹450**. Record his **₹150** cash repayment and his due becomes **₹300**. For the close, count **₹4,200** in the drawer; the day also has **₹500** opening cash, a **₹260** milk payout, and UPI receipts of **₹350** classified as a sale and **₹150** still unclassified. The review derives **₹4,160 estimated paid sales**: ₹4,200 − ₹500 + ₹260 − ₹150 + ₹350. UPI cards can be marked sale, old udhaar, apna paisa, or split.
+Day one, nothing is in the app yet. The owner says *“Ramesh ne 150 purana udhaar cash diya”* and BolDukaan does not guess: the close asks **“₹150 dene se pehle Ramesh ka kitna baaki tha?”** Say **“450 baaki tha”** and ₹450 comes forward from the paper khata as an opening balance (it adds ₹0 to today’s new udhaar), the ₹150 is applied once, and the read-back says **₹300 abhi baaki**. Say **“abhi pata nahi”** and the close still finishes: the ₹150 counts as old-udhaar cash and Ramesh’s balance waits in the next-morning list. For the close, count **₹4,200** in the drawer; the day also has **₹500** opening cash, a **₹260** milk payout, and UPI receipts of **₹350** classified as a sale and **₹150** still unclassified. The review derives **₹4,160 estimated paid sales**: ₹4,200 − ₹500 + ₹260 − ₹150 + ₹350. UPI cards can be marked sale, old udhaar, apna paisa, or split.
 
-The next morning, **“kal ka baaki kaam”** brings back unresolved UPI and supplier decisions. Classifying a receipt can add a dated close update while preserving the original record. Use one separate demo shop per judge. The verified speech fixtures cover English (`en-IN`), Hindi as Devanagari recognition text, and mixed Hindi-English-regional commands.
+The next morning, **“kal ka baaki kaam”** brings back unresolved UPI, supplier and old-balance decisions. Classifying a receipt can add a dated close update while preserving the original record. A shared demo server can give every judge their own fresh demo shop (`BOLDUKAAN_VISITOR_DEMOS=1`). The verified speech fixtures cover English (`en-IN`), Hindi as Devanagari recognition text, and mixed Hindi-English-regional commands.
 
 ## Screenshot tour
 
@@ -137,17 +137,19 @@ Evidence is reported with the environment and scope so parser coverage is not co
 
 | Evidence | Result |
 |---|---|
-| Full test gate | Backend **1,000+ passed**, 2 skipped; frontend **56 passed**. CI runs the same gate, plus the no-key Docker start, on every push. |
-| Phrase evaluations | **206/206 core, 53/53 feature, 80/80 English, 306/306 Devanagari and 640/640 regional + mixed** (all 100%). The English set is 40 typed commands plus the same 40 as Google en-IN speech recognition heard them; the Devanagari set is written the way Chrome and Edge Hindi recognition returns it, including real misheard words. |
+| Full test gate | Backend **1,075 passed**; CI runs it with the phrase sets, the frontend tests and a no-key Docker start on every push. |
+| Phrase evaluations | All **100%**: 206 core, 57 feature, 306 Devanagari, 80 English, 73 English heard as Devanagari, 83 close answers, 106 three-language phrases (Kannada, Sindhi, Marathi, Hindi and English), and 640 regional phrases. |
 | Independent acceptance | **23/23** checks: the 14 issues from an outside review, real-recognizer transcripts and the money safeguards. |
 | Real-use owner sentences | **44/44** everyday sentences (units, amount lines, payments, returns, supplier, summaries, English) behave as an owner expects. |
-| Page sync | **92/92** cross-page checks: Home, Galla, Khata, UPI and the spoken summary show the same numbers. |
-| Real voice in Chrome | Maintainer-run zero-click flow: Khata → ₹200 review → “haan” → save → Undo; spoken replies used Google Hindi (`hi-IN`). This is one recorded run, not a reliability rate. |
-| Real voice in Edge | Edge listened, but did not route the WAV command. It did not complete the same flow. |
-| Prerecorded recognizer replay | On an earlier build, **25/25 wake phrases** were detected and both negative sentences were ignored. Full intent-plus-amount outcomes were **28/37**; this replay is not a live-shop accuracy estimate. |
+| Real speech, Google recognizer | **132 recorded clips** re-recognized byte-identically. Hindi (`hi-IN`): 49/52 correct on first reply, 50/52 after one clarification. English with Hindi speech language: 39/40, then 40/40. English (`en-IN`): 39/40, then 40/40. |
+| Real voice in Chrome | Native Chrome, Hindi speech language, zero clicks and fresh profiles: **4/4** commands—show khata, add two kg sugar, Kannada mix and Sindhi mix. Earlier runs also covered Hindi khata and the 60-second demo. |
+| Wake word | **25/25** recorded “Hey BolDukaan” variants detected, including how Google writes them (*ही बोल दुकान*, *he bol dukaan*); both non-wake sentences ignored. |
+| Page sync | **84/84** Chrome checks on the clean demo: Home, Galla and spoken summary update from ₹4,160 to ₹4,190 after classifying ₹30 as sale and ₹120 as old udhaar; Ramesh moves ₹300 → ₹180 and the original ₹4,160 close remains. |
+| Phone end-to-end | `tests/e2e/phase5-hisaab.mjs` drives the real UI in headless Chrome at 390×844 from a fresh shop: the close saves at ₹4,160 with ₹150 UPI to classify, and Khata shows Ramesh at ₹300. |
+| Edge | Edge has not been retested with recorded audio. |
 | Owner-day simulation | Three scripted owner days (UP/Bihar Hinglish, Surat Gujarati-Marwari, Bengaluru Kannada-English): **183/183 turns**, and every cash, khata, stock and UPI checkpoint matches. This is a simulation, not a pilot. |
 
-Parser phrase sets are regression examples, not recognition accuracy in a noisy shop. The recognizer replay uses recorded audio and the owner-day run is scripted simulation; neither is a shopkeeper pilot. The Chrome and Edge results are single-browser runs, not comparative accuracy measurements.
+Phrase evaluations are fixed regression sets, not a promise of recognition accuracy in a noisy shop. The recognizer clips are recorded audio, the Chrome runs are controlled browser sessions, and the owner-day run is a simulation, not a shopkeeper pilot.
 
 ## 30-second quickstart
 
