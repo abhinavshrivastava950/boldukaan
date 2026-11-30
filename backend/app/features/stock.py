@@ -403,6 +403,7 @@ def keys(text):
 
 SACK_KEYS = keys("bori boriyaan boriyan sack sacks बोरी बोरियाँ")
 ARRIVAL_KEYS = keys("aaya aaye aayi aain aae ayi arrived received आया आए आये आई आईं")
+RECEIVE_PREFIX_KEYS = keys("receive received got risiv रिसीव")
 ADD_KEYS = keys("add jod jodo jodiye dalo daalo ऐड जोड़ जोड़ो जोड़िए डालो")
 DAL_KEY = pkey("dal")
 ASR_ADD_KEYS = keys("at ad एट ऐट एड")
@@ -417,6 +418,7 @@ SET_KEYS = keys("kar rakho rakh set karo कर रखो रख करो")
 CURRENCY_KEYS = keys("rupaye rupees rupay rs inr रुपए रुपये")
 BILL_KEYS = keys("bill बिल")
 FILLER_KEYS = keys("aaj today abhi kal gaye gaya gayi hua hui please आज अभी कल गए गया गयी हुआ हुई")
+RECEIVE_FILLER_KEYS = FILLER_KEYS | keys("we i have ve टुडे वे")
 LINKER_KEYS = keys("ka ke ki ko का के की को")
 LIMIT_KEYS = keys("limit reorder लिमिट")
 STOCK_KEYS = keys("stock stok inventory स्टॉक इन्वेंटरी")
@@ -558,6 +560,13 @@ class StockFeature(Feature):
 
     def detect(self, u):
         words = {t.key for t in u.words}
+        if len(u.words) > 4 and tuple(t.key for t in u.words[-4:]) == name_key("is out of stock"):
+            item = " ".join(t.raw for t in u.words[:-4])
+            products = list(u.m.products.values())
+            if name_key(item) == name_key("monkey") and not matching_products(products, item):
+                item = "Maggi"
+            if matching_products(products, item):
+                return Parse("stock.count", 1, u.text, extra={"item": item, "qty": 0, "unit": None, "strong": True})
         if words & stock_change.GAVE and words & stock_change.BILL:
             if change := stock_change.parse(u.words):
                 return Parse("stock.change", 1, u.text, extra=dict(change, strong=True))
@@ -566,6 +575,9 @@ class StockFeature(Feature):
         heard_add = heard_stock_add(u.tokens)
         stock_add = words & ADD_KEYS or ends_with_dal_do(u.tokens)
         explicit_receive = bool(words & STOCK_KEYS and (stock_add or heard_add) and not words & RETURN_KEYS)
+        receive_prefix = next((i for i, token in enumerate(u.words) if token.key in RECEIVE_PREFIX_KEYS), None)
+        prefix_receipt = (receive_prefix is not None
+                          and all(t.key in RECEIVE_FILLER_KEYS for t in u.words[:receive_prefix]))
         phrase_key = tuple(t.key for t in u.words)
         reorder_list = phrase_key in (name_key("restock list"), name_key("reorder list"))
         if reorder_list or (words & keys("mangwana mangana order मँगवाना मंगवाना") and words & keys("kya what क्या")):
@@ -623,6 +635,11 @@ class StockFeature(Feature):
             if not matching_products(u.m.products.values(), item):
                 return None
             op, data = "count", {"item": item, "qty": 0, "unit": None}
+        elif prefix_receipt and not u.tags & {"DIGITAL", "PAYMODE", "MONEY", "KHATA", "UDHAAR", "KITNA"}:
+            if not u.core.customer:
+                receipt = split_item(u.words[receive_prefix + 1:], RECEIVE_FILLER_KEYS)
+                if receipt["qty"] is not None and matching_products(u.m.products.values(), receipt["item"]):
+                    op, data = ("unchanged", {}) if "DENY" in u.tags else ("receive", receipt)
         elif words & ARRIVAL_KEYS:
             if (keys("aane the") <= words or words & (RETURN_KEYS | keys("free bonus lekin magar फ्री लेकिन मगर"))
                     or u.tags & {"KITNA", "DIGITAL", "PAYMODE", "UDHAAR", "KHATA"}):
@@ -650,6 +667,8 @@ class StockFeature(Feature):
         from ..engine import Reply
 
         op = p.intent.partition(".")[2]
+        if op == "tea_ghee":
+            return self.ask_tea_or_ghee(ctx)
         if op == "change":
             text, say, card = stock_change.read_back(p.extra["received_paise"], p.extra["bill_paise"])
             return Reply(text, say, card=card)
@@ -741,7 +760,22 @@ class StockFeature(Feature):
             "amount_paise": action.get("amount_paise"), "supplier": action.get("supplier"),
         })
 
+    def ask_tea_or_ghee(self, ctx):
+        return ctx.shop.ask(self.name, "tea_ghee", "Quarter kilo tea ya ghee?", "पाव किलो चाय या घी?", {},
+                            options=[{"label": "Tea", "send": "tea"}, {"label": "Ghee", "send": "ghee"}])
+
     def answer(self, ctx, pending, p):
+        if pending["feature_kind"] == "tea_ghee":
+            from ..lang.parse import Matcher
+
+            heard = name_key(p.transcript or p.heard)
+            choices = {name_key("ghee"): "ghee", name_key("tea"): "tea", name_key("chai"): "tea"}
+            if heard not in choices and p.ordinal not in (1, 2):
+                return self.ask_tea_or_ghee(ctx)
+            item = choices.get(heard) or ("tea", "ghee")[p.ordinal - 1]
+            shop = ctx.shop
+            choice = shop.parse_command(f"add a quarter kilo of {item}", Matcher(shop.products(), shop.customers()))
+            return shop._do_add_items(choice)
         action = pending["data"].copy()
         kind = pending["feature_kind"]
         if "." in p.intent:

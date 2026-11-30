@@ -17,7 +17,7 @@ _SPOKEN_LIMIT = 2
 _TRIGGERS = {
     "aaj ka hisaab shuru", "subah ki report", "aaj kya karna hai",
     "आज का हिसाब शुरू", "सुबह की रिपोर्ट", "आज क्या करना है",
-    "morning briefing", "morning report",
+    "morning briefing", "morning report", "show my morning briefing",
 }
 
 

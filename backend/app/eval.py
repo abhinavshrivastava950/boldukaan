@@ -1,6 +1,6 @@
 """Measure how well BolDukaan understands real counter phrases.
 
-    python -m app.eval                      # core, feature and Devanagari phrases
+    python -m app.eval                      # core, feature, Devanagari and English phrases
     python -m app.eval my_shop_phrases.tsv  # your own recordings
 
 A phrase passes only if the intent, every item (quantity, unit and product),
@@ -21,6 +21,8 @@ from .lang.parse import Matcher
 DEFAULT = Path(__file__).resolve().parents[1] / "tests" / "phrases.tsv"
 FEATURE_PHRASES = DEFAULT.with_name("phrases_features.tsv")
 DEVANAGARI_PHRASES = DEFAULT.parent.parent / "evals" / "phrases_devanagari.tsv"
+ENGLISH_PHRASES = DEVANAGARI_PHRASES.with_name("phrases_english.tsv")
+ENGLISH_DEVANAGARI_PHRASES = DEVANAGARI_PHRASES.with_name("phrases_english_devanagari.tsv")
 
 
 def load(path: Path) -> list[dict]:
@@ -28,11 +30,13 @@ def load(path: Path) -> list[dict]:
     for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
         if not line.strip() or line.startswith("#"):
             continue
-        cols = line.split("\t") + [""] * 9
+        cols = line.split("\t") + [""] * 14
         cases.append({"line": n, "phrase": cols[0].strip(), "intent": cols[1].strip(),
                       "items": cols[2].strip(), "customer": cols[3].strip(), "amount": cols[4].strip(),
                       "payments": cols[5].strip(), "language": cols[6].strip(),
-                      "flow": cols[7].strip(), "required_reply": cols[8].strip(), "forbidden_reply": cols[9].strip()})
+                      "flow": cols[7].strip(), "required_reply": cols[8].strip(), "forbidden_reply": cols[9].strip(),
+                      "status": cols[10].strip(), "setup": cols[11].strip(), "answer": cols[12].strip(),
+                      "answer_reply": cols[13].strip()})
     return cases
 
 
@@ -40,21 +44,36 @@ def _fmt_qty(q: float) -> str:
     return str(int(q)) if float(q).is_integer() else f"{q:g}"
 
 
-def check(shop: Shop, matcher: Matcher, case: dict) -> tuple[bool, str]:
-    language = "hi-IN" if case["language"] == "hi" else None
-    if case["flow"] == "voice":
-        db = Database(":memory:")
-        with closing(db.conn):
-            result = Shop(db).handle(case["phrase"], source="voice", language=language)
+def check_flow(case: dict, language: str | None) -> tuple[bool, str]:
+    db = Database(":memory:")
+    problems = []
+    with closing(db.conn):
+        shop = Shop(db)
+        if case["setup"] and not shop.handle(case["setup"])["ok"]:
+            return False, f"setup rejected: {case['setup']!r}"
+        result = shop.handle(case["phrase"], source=case["flow"], language=language)
         reply = " ".join([result["reply"]["text"], *(action["label"] for action in result.get("actions") or [])])
-        problems = []
         if result["intent"] != case["intent"]:
             problems.append(f"intent {result['intent']} (want {case['intent']})")
+        if case["status"] and result["status"] != case["status"]:
+            problems.append(f"status {result['status']} (want {case['status']})")
         if case["required_reply"] and case["required_reply"] not in reply:
             problems.append(f"reply missing {case['required_reply']!r}, got {reply!r}")
         if case["forbidden_reply"] and case["forbidden_reply"] in reply:
             problems.append(f"reply contains {case['forbidden_reply']!r}, got {reply!r}")
-        return not problems, "; ".join(problems)
+        if case["answer"]:
+            if result["events"] or result["state"]["bill"]["items"]:
+                problems.append("changed data before the clarification")
+            answer = shop.handle(case["answer"], source=case["flow"], language=language)
+            if answer["status"] != "done" or case["answer_reply"] not in answer["reply"]["text"]:
+                problems.append(f"clarification reply {answer['reply']['text']!r}, wanted {case['answer_reply']!r}")
+    return not problems, "; ".join(problems)
+
+
+def check(shop: Shop, matcher: Matcher, case: dict) -> tuple[bool, str]:
+    language = {"hi": "hi-IN", "en-IN": "en-IN"}.get(case["language"])
+    if case["flow"] in {"voice", "text"}:
+        return check_flow(case, language)
     p = shop.parse_command(case["phrase"], matcher, language)
     problems = []
     if p.intent != case["intent"]:
@@ -121,6 +140,8 @@ def run(path: Path = DEFAULT, verbose: bool = True) -> tuple[int, int, list[str]
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
-    targets = [Path(sys.argv[1])] if len(sys.argv) > 1 else [DEFAULT, FEATURE_PHRASES, DEVANAGARI_PHRASES]
+    targets = ([Path(sys.argv[1])] if len(sys.argv) > 1
+               else [DEFAULT, FEATURE_PHRASES, DEVANAGARI_PHRASES, ENGLISH_PHRASES,
+                     ENGLISH_DEVANAGARI_PHRASES])
     results = [run(target) for target in targets]
     sys.exit(0 if all(passed == total for passed, total, _ in results) else 1)

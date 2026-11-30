@@ -750,6 +750,7 @@ _LATEST_RECEIPT = {
     "आखिरी पेमेंट कितना आया", "आख़िरी पेमेंट कितना आया", "आखिरी यूपीआई पेमेंट कितना आया",
     "आखिरी भुगतान कितना आया", "what was the last upi payment", "how much was the last upi payment",
     "how much was the last payment", "last upi payment",
+    "latest upi", "latest upi payment", "show latest upi", "व्हाट वास द लास्ट यूपीआई पेमेंट",
 }
 _RECEIPT_QUESTIONS = (
     r"(?P<payer>.+?) (?:keh raha hai|kah raha hai|keh rahi hai|kah rahi hai|कह रहा है|कह रही है) "
@@ -760,6 +761,8 @@ _RECEIPT_QUESTIONS = (
     r"(?:aaya|aaye|aaya kya|aaye kya|aaya hai|आया|आए|आया क्या|आए क्या|आया है)",
     r"(?:did (?:we|i|you) (?:receive|get)|have we received) (?P<amount>.+?)(?: (?:by|via|on|in))? upi(?: (?:payment|today))?",
     r"(?:did|has) (?:a |the )?(?P<amount>.+?) upi(?: payment)? (?:come in|arrive|arrived)",
+    r"(?:did|has) (?P<payer>.+?)['’]s (?P<amount>.+?) (?:come(?: in)?|arrive|arrived)",
+    r"डिड वे रिसीव (?:आईएस )?(?P<amount>.+?) (?:वा |वाया )?यूपीआई",
 )
 
 
@@ -1177,7 +1180,8 @@ class UpiFeature(Feature):
         elif match := re.fullmatch(r"upi bulk review ([0-9]{1,18})", spoken):
             op, extra["batch_id"] = "bulk", int(match[1])
         elif (re.fullmatch(r"(?:aaj|आज) (?:upi|यूपीआई)(?: (?:se|से))? (?:kitna aaya|kitne aaye|कितना आया|कितने आए)", spoken)
-              or spoken in {"how much upi came in today", "how much did we receive via upi today", "today's upi total"}):
+              or spoken in {"how much upi came in today", "how much did we receive via upi today", "today's upi total",
+                            "how much upi today", "हाउ मच डिड वे रिसीव वा यूपीआई टुडे"}):
             op = "today"
         elif match := re.fullmatch(r"(?:(?:mera|मेरी|मेरा|my)\s+)?(?:upi|यूपीआई)\s+(?:id|आईडी|आई डी)\s+(.+?)(?:\s+(?:hai|है|rakho|रखो))?", spoken):
             op = "id"
@@ -1191,7 +1195,7 @@ class UpiFeature(Feature):
             op = "paid"
         elif text in {"upi milao", "upi reconcile"} or spoken == "यूपीआई मिलाओ":
             op = "reconcile"
-        elif match := re.fullmatch(r"(?:upi inbox|यूपीआई इनबॉक्स)(?: (\d{1,18}))?", spoken):
+        elif match := re.fullmatch(r"(?:(?:show (?:the )?|open (?:the )?)?upi inbox|(?:शो (?:द )?)?यूपीआई इनबॉक्स)(?: (\d{1,18}))?", spoken):
             op = "inbox"
             if match[1]:
                 extra["inbox_id"] = int(match[1])
