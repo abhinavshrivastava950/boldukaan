@@ -38,6 +38,12 @@ BolDukaan drafts four editable rows. Check them, correct anything that is wrong,
 
 The animation above is one close, from the spoken sentence to the saved record. Amounts in the screenshots are synthetic demo data, not a claim about a real shop.
 
+## Beats BolMunim on the first real close
+
+In the demo, start with a paper-khata balance: Ramesh owes **₹450**. Record his **₹150** cash repayment and his due becomes **₹300**. For the close, count **₹4,200** in the drawer; the day also has **₹500** opening cash, a **₹260** milk payout, and UPI receipts of **₹350** classified as a sale and **₹150** still unclassified. The review derives **₹4,160 estimated paid sales**: ₹4,200 − ₹500 + ₹260 − ₹150 + ₹350. UPI cards can be marked sale, old udhaar, apna paisa, or split.
+
+The next morning, **“kal ka baaki kaam”** brings back unresolved UPI and supplier decisions. Classifying a receipt can add a dated close update while preserving the original record. Use one separate demo shop per judge. The verified speech fixtures cover English (`en-IN`), Hindi as Devanagari recognition text, and mixed Hindi-English-regional commands.
+
 ## Screenshot tour
 
 <div align="center">
