@@ -47,6 +47,14 @@ din ka hisaab	insights.day
 aaj ka poora hisaab	insights.day
 aaj ki bikri kitni hui	insights.sales
 hafte ka hisaab	insights.week
+Maggi ka kharid 12 hai	profit.cost
+Maggi 12 mein aata hai	profit.cost
+cost of Maggi is 12	profit.cost
+मैगी की ख़रीद 12 रुपये है	profit.cost
+aaj ka munafa kitna	stock.profit
+is hafte ka profit	stock.profit
+what is my profit today	stock.profit
+आज का मुनाफ़ा कितना	stock.profit
 kisse paise lene hain	insights.dues
 Ramesh ki aakhiri sale dikhao	insights.latest		Ramesh Kumar
 bill number 432 dikhao	insights.bill

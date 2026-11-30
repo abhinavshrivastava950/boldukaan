@@ -16,6 +16,7 @@ from ..lang.normalize import pkey, tokenize
 from ..lang.numbers import read_number
 from ..lang.parse import Matcher, Parse, pretty_name
 from ..lang.translit import has_devanagari
+from ..services import MissingRecord
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS suppliers (
@@ -441,6 +442,27 @@ def _price(words):
     return quote[0] if quote else None
 
 
+def _report_prices(words):
+    fields = {}
+    while quote := _price_quote(words):
+        amount, start = quote
+        _, _, end = _quantity_span(words, start)
+        tail = words[end + 1:]
+        if _marker(tail[:1], "per", "prati"):
+            unit = UNIT_KEYS.get(tail[1].key) if len(tail) > 1 else None
+            rate_unit = unit[0] if unit and unit[1] == 1 else ""
+            if "unit_price_paise" in fields and (fields["unit_price_paise"], fields["unit_price_unit"]) != (
+                amount, rate_unit
+            ):
+                fields["unit_price_unit"] = ""
+            else:
+                fields.update(unit_price_paise=amount, unit_price_unit=rate_unit)
+        else:
+            fields.setdefault("total_paise", amount)
+        words = tail
+    return fields
+
+
 def _to_paise(amount):
     if isfinite(amount) and 0 <= amount < 2**63 / 100:
         return to_paise(amount)
@@ -494,7 +516,7 @@ def _report_fields(words, matcher):
         missing, unit, end = _quantity_span(words)
         return _item_details(words[end:shortage[0]], matcher) | {
             "shortage_qty": missing, "unit": unit, "shortage_only": True,
-        }
+        } | _report_prices(words[shortage[1]:])
     else:
         return {}
     contrast = _marker(rest, "lekin", "sirf", "par")
@@ -507,7 +529,7 @@ def _report_fields(words, matcher):
     units = set(filter(None, [*units, unit]))
     return item | {"promised_qty": promised, "received_qty": received,
                    "unit": next(iter(units)) if len(units) == 1 else None,
-                   "unit_conflict": len(units) > 1, "total_paise": _price(rest)}
+                   "unit_conflict": len(units) > 1} | _report_prices(rest)
 
 
 def _received_then_promised(words, matcher, *, vendor_marker=False):
@@ -529,8 +551,8 @@ def _received_then_promised(words, matcher, *, vendor_marker=False):
         return {}
     return item | {"received_qty": received, "promised_qty": promised,
                    "unit": received_unit or promised_unit,
-                   "unit_conflict": bool(received_unit and promised_unit and received_unit != promised_unit),
-                   "total_paise": _price(words[expected[1]:])}
+                   "unit_conflict": bool(received_unit and promised_unit and received_unit != promised_unit)} | (
+                       _report_prices(words[expected[1]:]))
 
 
 def _promised_then_received(words, matcher, *, prefix_promise):
@@ -559,8 +581,8 @@ def _promised_then_received(words, matcher, *, prefix_promise):
         return {}
     return item | {"promised_qty": promised, "received_qty": received,
                    "unit": promised_unit or received_unit,
-                   "unit_conflict": bool(promised_unit and received_unit and promised_unit != received_unit),
-                   "total_paise": quote[0] if quote else None}
+                   "unit_conflict": bool(promised_unit and received_unit and promised_unit != received_unit)} | (
+                       _report_prices(delivery[received_end:]) | _report_prices(promised_words[item_end:]))
 
 
 def _reference_and_date(words):
@@ -698,6 +720,8 @@ def _qty(qty, unit, *, spoken=False):
 
 
 def _review_report(ctx, action, supplier):
+    from .profit import supplier_rate
+
     for field in ("item", "promised_qty", "received_qty", "shortage_qty"):
         if field == "item":
             if not action.get("item") and action.get("product_id") is None:
@@ -710,6 +734,8 @@ def _review_report(ctx, action, supplier):
         return _failed("unit")
     details = report_details(ctx, **{field: action[field] for field in _REPORT_FIELDS if field in action})
     unit = details["unit"]
+    if "unit_price_unit" in action and action["unit_price_unit"] != unit:
+        return _failed("unit")
     item_hi = details["item"]
     if details["product_id"] is not None:
         product = ctx.shop.product(details["product_id"])
@@ -743,6 +769,9 @@ def _review_report(ctx, action, supplier):
     if card["quoted_unit_paise"] is not None and card["received_unit_paise"] is not None:
         text += (f" Har {unit} ka daam vaade par {money(card['quoted_unit_paise'])}, "
                  f"mili ginti par {money(card['received_unit_paise'])}.")
+    if (rate := supplier_rate(details, card["quoted_unit_paise"])) is not None:
+        text += f" Kharid daam {money(rate)} per {unit} bhi likhun?"
+        say += f" ख़रीद दाम {money_say(rate)} प्रति {UNIT_SAY.get(unit, unit)} भी लिखूँ?"
     return ctx.shop.confirm(action, text + " Likhun?", say + " लिखूँ?", card=card)
 
 
@@ -897,6 +926,8 @@ def answer(ctx, pending, p):
 
 
 def confirmed(ctx, action):
+    from .profit import apply_cost, supplier_rate
+
     op, request_id = action["op"], action["request_id"]
     try:
         with ctx.db.transaction():
@@ -914,17 +945,27 @@ def confirmed(ctx, action):
                                                  **{key: action.get(key) for key in ("qty", "unit", "amount_paise")})
             issue = get_issue(ctx, event["issue_id"])
             if created:
+                undo_entry = {"feature": "supplier", "label": issue["item"], "event_id": event["id"]}
+                if op == "report" and (rate := supplier_rate(issue, issue["quoted_unit_paise"])) is not None:
+                    try:
+                        item = ctx.shop.product(issue["product_id"])
+                    except MissingRecord:
+                        raise SupplierError("item") from None
+                    if change := apply_cost(ctx, item, rate):
+                        undo_entry["profit_cost"] = change
                 if op in ("report", "replacement"):
                     ctx.shop.emit("supplier_reported" if op == "report" else "supplier_replacement",
                                   issue_id=event["issue_id"], event_id=event["id"],
                                   product_id=issue["product_id"], qty=event["qty"])
-                ctx.shop.push_undo({"feature": "supplier", "label": issue["item"], "event_id": event["id"]})
+                ctx.shop.push_undo(undo_entry)
     except SupplierError as error:
         return _failed(error)
     return _reply("Likh liya.", "लिख लिया।", card={"type": "supplier.saved", "issue": issue})
 
 
 def undo(ctx, entry):
+    from .profit import restore_cost
+
     event_id = entry["event_id"]
     try:
         with ctx.db.transaction():
@@ -933,6 +974,8 @@ def undo(ctx, entry):
                 "SELECT type, qty FROM supplier_events WHERE shop_id = ? AND id = ?",
                 (ctx.shop_id, event_id),
             )
+            if created and entry.get("profit_cost"):
+                restore_cost(ctx, entry["profit_cost"])
             if created and original["type"] == "replacement":
                 issue = get_issue(ctx, event["issue_id"])
                 ctx.shop.emit("supplier_replacement", issue_id=issue["id"], event_id=event["id"],
