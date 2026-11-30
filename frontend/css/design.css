@@ -1628,3 +1628,39 @@ body:has(#voice-bar:not([data-placement="hero"])) #view-root {
     display: grid !important;
   }
 }
+
+/* Desktop Counter: the voice console spans the main column so the mic sits at
+   its centre; Today and Khata sit side by side underneath. */
+@media (min-width: 1024px) {
+  #counter-view,
+  #counter-view.simple-home {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 24px;
+  }
+
+  #counter-view .console.card {
+    padding-block: 36px 32px;
+  }
+
+  #counter-view #voice-bar.voice-bar[data-placement="hero"] {
+    width: min(640px, 100%);
+  }
+
+  #counter-view .dock,
+  #counter-view #judge-tour .tour-launch {
+    width: min(640px, 100%);
+    max-width: 640px;
+    margin-inline: auto;
+  }
+
+  #counter-view .home-ledger {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 24px;
+    align-items: start;
+  }
+
+  #counter-view .home-ledger > .card {
+    margin: 0;
+  }
+}
