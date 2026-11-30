@@ -153,3 +153,14 @@ def test_missing_opening_and_suggested_customer_can_be_resolved_in_place(counter
     assert shop.handle("haan")["status"] == "done"
     assert drawer(shop)["lines"]["opening"]["amount_paise"] == 50000
     assert shop.balance(customer_id) == 35000
+
+
+def test_chained_navigation_preserves_a_single_batch_review(counter):
+    shop, customer_id = counter
+    result = shop.handle("galla kholo, " + DAY_CLOSE)
+    assert result["intent"] == "command_chain"
+    assert result["reply"]["navigate"] == "galla"
+    assert result["card"]["type"] == "galla.batch"
+    assert result["card"]["ready"]
+    assert len(result["card"]["rows"]) == 4
+    assert shop.balance(customer_id) == 50000

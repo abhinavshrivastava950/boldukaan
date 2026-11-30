@@ -15,7 +15,7 @@ import json
 import math
 import urllib.parse
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Literal
 
 from . import ai, counter_batch, features, seed
@@ -24,6 +24,7 @@ from .fmt import (UNIT_SAY, days_ago_say, days_ago_text, join_en, join_hi, line_
                   qty_label, qty_say, to_paise)
 from .lang.langs import rewrite
 from .lang.chatter import split_chatter
+from .lang.clauses import split_clauses
 from .lang.normalize import Token, canonical, tokenize
 from .lang.lexicon import tags_for
 from .lang.navigation import SCREENS
@@ -309,6 +310,8 @@ class Shop:
     def _requires_khata(self, p: Parse) -> bool:
         if p.intent.startswith("nav."):
             return False
+        if p.intent == "command_chain":
+            return any(self._requires_khata(step) for step in p.extra["steps"])
         if "." in p.intent or p.extra.get("reply_feature") or p.intent in {
             "checkout_udhaar", "credit_amount", "record_payment", "balance_query", "all_dues", "send_reminder",
             "open_customer_bill", "sales_today", "counter_batch",
@@ -391,6 +394,20 @@ class Shop:
                 return claim
         return core
 
+    def _parse_chain(self, text: str, matcher: Matcher, language: str | None) -> Parse | None:
+        parts = split_clauses(text)
+        if len(parts) < 2:
+            return None
+        first = self.parse_command(parts[0], matcher, language)
+        if not first.intent.startswith("nav."):
+            return None
+        tail = ", ".join(parts[1:])
+        if batch := counter_batch.propose(self, tail, matcher, language):
+            steps = [first, Parse("counter_batch", 1, tail, extra=batch)]
+        else:
+            steps = [first, *(self.parse_command(part, matcher, language) for part in parts[1:])]
+        return Parse("command_chain", min(step.confidence for step in steps), text, extra={"steps": steps})
+
     def handle(self, text: str, source: str = "text", request_id: str | None = None,
                language: str | None = None, *, pending_id: str | None = None) -> dict:
         with self.db.lock, self.db.transaction():
@@ -424,10 +441,11 @@ class Shop:
             else:
                 matcher = Matcher(self.products(), self.customers())
                 batch_pending = (pending or {}).get("action", {}).get("type") == "counter_batch"
+                chain = self._parse_chain(clean, matcher, language) if source != "share" else None
                 batch = (counter_batch.propose(self, clean, matcher, language)
-                         if (not pending or batch_pending) and source != "share" else None)
-                p = (Parse("counter_batch", 1, clean, extra=batch) if batch is not None
-                     else self.parse_command(clean, matcher, language))
+                         if not chain and (not pending or batch_pending) and source != "share" else None)
+                p = chain or (Parse("counter_batch", 1, clean, extra=batch) if batch is not None
+                              else self.parse_command(clean, matcher, language))
                 if batch_pending:
                     p.extra["batch_language"] = language
                 used_ai = False
@@ -441,7 +459,7 @@ class Shop:
                             p.confidence = round(min(p.confidence, 0.8), 2)
                 protected = self._requires_khata(p)
                 p.transcript = clean
-                reply = (_locked_reply() if protected and not self.khata_unlocked
+                reply = (_locked_reply() if protected and not self.khata_unlocked and chain is None
                          else self._respond_with_events(p, events))
                 if used_ai and reply.status != "failed":
                     reply.text += "  (AI se samjha)"
@@ -474,6 +492,8 @@ class Shop:
         }
 
     def _respond(self, p: Parse) -> Reply:
+        if p.intent == "command_chain":
+            return self._respond_chain(p.extra["steps"])
         if p.intent.startswith("nav."):
             view = p.intent.removeprefix("nav.")
             label, spoken, _ = SCREENS[view]
@@ -521,6 +541,33 @@ class Shop:
         if handler is None:
             return self._do_unknown(p)
         return handler(p)
+
+    def _respond_chain(self, steps: list[Parse]) -> Reply:
+        replies = [self._respond(steps[0])]
+        if pending := self._pending():
+            # A chain may change screens while a review is open. Answers are separate turns.
+            if not self.khata_unlocked and _protected_pending(pending):
+                replies.append(_locked_reply())
+            else:
+                replies.append(Reply(pending["prompt"], "पहले खुले सवाल का जवाब दीजिए।",
+                                     "ask", actions=pending["options"], status="asked", card=pending.get("card")))
+        else:
+            customer = None
+            for step in steps[1:]:
+                if not self.khata_unlocked and self._requires_khata(step):
+                    replies.append(_locked_reply())
+                    break
+                if step.intent == "send_reminder" and not step.customer and not step.new_name:
+                    step = replace(step, customer=customer)
+                reply = self._respond(step)
+                replies.append(reply)
+                if reply.status != "done" or reply.link:
+                    break
+                customer = step.customer if step.intent == "balance_query" and reply.highlight else None
+        navigate = next(reply.navigate for reply in reversed(replies) if reply.navigate is not None)
+        return replace(replies[-1], navigate=navigate,
+                       text=" ".join(reply.text for reply in replies),
+                       say=" ".join(reply.say for reply in replies))
 
     # =====================================================================
     # Answering a question we asked
