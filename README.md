@@ -100,13 +100,15 @@ Evidence is reported with the environment and scope so parser coverage is not co
 
 | Evidence | Result |
 |---|---|
-| Pinned test environment | **657 passed, 1 deselected** with the pinned civenv. The importer module was excluded after its provider/async tests stalled in this sandbox; `test_statement_stream_limits_bytes_before_parsing` was also deselected after the same stall. |
-| Phrase evaluations | **166/166 core, 51/51 feature, and 594/594 regional + mixed** (all 100%). |
-| Real-audio wake and speech trials | **[PENDING: results from `docs/voice-tests.md`; distinguish pass rate from transcript tests]** |
-| Owner-day simulation | **[PENDING: result and scenario scope from `docs/owner-day-simulation.md`]** |
+| Pinned test environment | Python 3.13.7 / pytest 9.2.0. The full suite did not complete in this sandbox; it stopped making progress at 42%. The importer module was excluded after provider/async stalls and one UPI stream-limit test was deselected. After the latest merge, focused drawer/Galla and UPI-classification tests passed **52/52**. |
+| Independent acceptance | **23/23 pass** on round2 f099a19, as reported by the maintainers. |
+| Phrase evaluations | **166/166 core, 51/51 feature, and 607/607 regional + mixed** (all 100%). |
+| ASR/wake transcript fixtures | **42 passed, 2 skipped** in the frontend fixture and wake tests; the skipped UPI clip has no returned transcripts. |
+| Prerecorded audio replay | 37 clip/locale trials yielded 35 transcripts. Wake detection passed **25/25 decoded** trials and **25/27 planned** wake trials. Full expected intent and amount passed **28/37 (75.7%)**. Native Chrome WAV playback passed **13/20 planned** trials; one failed during harness startup. |
+| Owner-day simulation | Recorded three-persona run at `adc8d26`: **158/183 scheduled turns (86.3%)**; 11 approvals were withheld. A rerun on this branch could not start its loopback server in this sandbox. This was scripted simulation, not a shopkeeper pilot. |
 | Reproducible screenshot demo | Four close rows; ₹4,420 estimated paid sales; ₹150 unclassified UPI; zero itemised bills, using synthetic inputs on 2026-11-30. |
 
-The parser phrase sets are regression examples. They do not measure recognition accuracy in a noisy shop. Real-audio and owner-day results will be added here when their evidence files are available.
+Parser phrase sets are regression examples, not recognition accuracy in a noisy shop. The audio matrix uses prerecorded neural-TTS clips, not live shopkeeper speech. The owner-day run is scripted simulation, not a field pilot; its result and failed scenarios are summarized above.
 
 ## 30-second quickstart
 
@@ -120,7 +122,7 @@ Open [http://localhost:8000](http://localhost:8000). On first run, choose a lang
 
 ## Honest limits
 
-- Browser speech recognition depends on browser support and its speech service; it may require internet access. Typed commands remain available. Real-audio accuracy must be judged from the separate voice-test results, not parser fixtures.
+- Browser speech recognition depends on browser support and its speech service; it may require internet access. Typed commands remain available. The prerecorded audio result above is not a live-shop accuracy estimate.
 - The demo uses synthetic shop activity. Its balances and close estimates do not represent a live business.
 - Estimated paid sales depend on the entered drawer count, cash rows, and receipt classifications. Unclassified UPI stays visible until a person chooses how to classify it.
 - Supplier shortfall wording is phrase-sensitive. A reported mixed-language HTTP case mentioning the promised quantity, bill amount, and actual delivery was misrouted both with and without an open bill; inspect the returned card before confirming. The Hindi supplier-review baseline is covered separately.
