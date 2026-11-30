@@ -118,15 +118,15 @@ Evidence is reported with the environment and scope so parser coverage is not co
 
 | Evidence | Result |
 |---|---|
-| Full test gate | At commit `896050d`: **930 passed, 2 skipped, 1 xfailed**; no failures. Frontend tests: **55 passed**. |
-| Phrase evaluations | Locally rerun on this merge: **188/188 core, 51/51 feature, and 640/640 regional + mixed** (all 100%). The regional set contains 10 regional packs plus mixed fixtures. |
-| Independent acceptance | **23/23 pass**, as reported by the maintainers. |
+| Full test gate | Backend **938 passed**, 2 skipped, 1 expected failure; frontend **55 passed**. CI runs the same gate, plus the no-key Docker start, on every push. |
+| Phrase evaluations | **188/188 core, 53/53 feature and 640/640 regional + mixed** (all 100%). The regional set covers 10 regional packs plus mixed-language sentences. |
+| Independent acceptance | **23/23** checks: the 14 issues from an outside review, real-recognizer transcripts and the money safeguards. |
 | Real-use owner sentences | **44/44** everyday sentences (units, amount lines, payments, returns, supplier, summaries, English) behave as an owner expects. |
 | Page sync | **92/92** cross-page checks: Home, Galla, Khata, UPI and the spoken summary show the same numbers. |
 | Real voice in Chrome | Maintainer-run zero-click flow: Khata → ₹200 review → “haan” → save → Undo; spoken replies used Google Hindi (`hi-IN`). This is one recorded run, not a reliability rate. |
 | Real voice in Edge | Edge listened, but did not route the WAV command. It did not complete the same flow. |
 | Prerecorded recognizer replay | On an earlier build, **25/25 wake phrases** were detected and both negative sentences were ignored. Full intent-plus-amount outcomes were **28/37**; this replay is not a live-shop accuracy estimate. |
-| Owner-day simulation | Three-persona scripted day (UP/Bihar Hinglish, Surat Gujarati-Marwari, Bengaluru Kannada-English): **162/183 turns (88.5%)** on a recent build. This is a simulation, not a pilot. |
+| Owner-day simulation | Three scripted owner days (UP/Bihar Hinglish, Surat Gujarati-Marwari, Bengaluru Kannada-English): **183/183 turns**, and every cash, khata, stock and UPI checkpoint matches. This is a simulation, not a pilot. |
 
 Parser phrase sets are regression examples, not recognition accuracy in a noisy shop. The recognizer replay uses recorded audio and the owner-day run is scripted simulation; neither is a shopkeeper pilot. The Chrome and Edge results are single-browser runs, not comparative accuracy measurements.
 
