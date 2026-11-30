@@ -221,4 +221,83 @@ def test_item_before_english_return_verb_keeps_quantity_after_it(counter):
     assert preview["intent"] == "returns.return"
     assert preview["card"]["returned"]["qty"] == 1
     assert preview["card"]["returned_paise"] == 3000
+
+
+@pytest.mark.parametrize("phrase", [
+    "ek kilo aaloo customer ne wapas kiya, 30 rupaye cash wapas do",
+    "customer e એક kilo બટાકા return karya, 30 rupiya cash refund",
+    "customer ಒಂದು kilo ಆಲೂಗಡ್ಡೆ return maadidru, cash refund 30 rupees",
+])
+def test_spoken_cash_refund_with_no_customer_gets_one_review(counter, phrase):
+    shop, customer, products = counter
+    aloo = shop.product(products["Aloo"])
+    # Two anonymous/matching-looking sales, including a same-second posting.
+    with shop.db.transaction():
+        sales.close(shop.ctx, [(aloo, 2)], customer, [{"mode": "udhaar", "amount_paise": 6000}], at=NOW)
+        sales.close(shop.ctx, [(dict(aloo, price_paise=4500), 3)], None,
+                    [{"mode": "cash", "amount_paise": 13500}], at=NOW)
+    before = shelf(shop, products, "Aloo")
+    before_cash = sales.summary(shop.ctx)["payments_paise"]["cash"]
+    before_due = shop.balance(customer)
+    proposal = shop.handle(phrase, source="voice")
+    assert proposal["intent"] == "returns.return" and proposal["status"] == "asked"
+    assert proposal["card"]["returned"] == {"name": "Aloo", "qty": 1, "unit": "kg"}
+    assert (proposal["card"]["mode"], proposal["card"]["returned_paise"], proposal["card"]["bill_id"]) == (
+        "cash", 3000, None,
+    )
+    assert "1 kg Aloo" in proposal["reply"]["text"] and "₹30 cash wapas doon?" in proposal["reply"]["text"]
+    assert shelf(shop, products, "Aloo") == before
+    assert sales.summary(shop.ctx)["payments_paise"]["cash"] == before_cash
+    assert not proposal["state"]["bill"]["items"]
+
+    saved = shop.handle("haan", source="voice")
+    assert saved["card"]["type"] == "returns.saved"
+    assert shelf(shop, products, "Aloo") == [before[0] + 1]
+    assert shop.balance(customer) == before_due
+    entries = sales.payment_entries(shop.db, shop.shop_id, NOW - timedelta(hours=1), NOW)
+    assert [(row["bill_id"], row["amount_paise"]) for row in entries if row.get("return_id")] == [(None, -3000)]
+    assert sales.summary(shop.ctx)["payments_paise"]["cash"] == before_cash - 3000
+    assert shop.handle("hafte ka hisaab")["card"]["days"][-1]["bill_count"] == 2
+    assert shop.handle("galat ho gaya", source="voice")["status"] == "done"
+    assert shelf(shop, products, "Aloo") == before
+    assert sales.summary(shop.ctx)["payments_paise"]["cash"] == before_cash
+
+
+@pytest.mark.parametrize("phrase", [
+    "ek packet Parle-G wapas leke ek packet naya do, paise wahi",
+    "એક packet Parle-G exchange karo, paise same",
+    "ಒಂದು packet Parle-G exchange maadi, same price",
+])
+def test_like_for_like_exchange_logs_without_moving_stock_or_money(counter, phrase):
+    shop, _, products = counter
+    products["Parle-G"] = inventory.add_product(
+        shop.ctx, name="Parle-G", name_hi="पारले जी", unit="packet", price_paise=1000, opening_stock=10,
+    )
+    purchase(shop, products["Parle-G"], 1, "cash")
+    before = shelf(shop, products, "Parle-G")
+    counted_tables = ("bills", "bill_payments", "ledger", "stock_movements")
+    counts = {table: len(shop.db.q(f"SELECT id FROM {table}")) for table in counted_tables}
+    proposal = shop.handle(phrase, source="voice")
+    assert proposal["intent"] == "returns.exchange" and proposal["status"] == "asked"
+    assert proposal["card"]["returned"] == {"name": "Parle-G", "qty": 1, "unit": "packet"}
+    assert proposal["card"]["stock_neutral"] is True
+    assert proposal["card"]["difference_paise"] == 0
+    assert "Parle-G badla, paise wahi. Likhun?" in proposal["reply"]["text"]
+    assert not proposal["state"]["bill"]["items"]
+    assert not shop.db.q("SELECT id FROM counter_returns")
+
+    saved = shop.handle("haan", source="voice", request_id="like-for-like")
+    assert saved["card"]["type"] == "returns.saved"
+    assert saved["card"]["exchange_bill_id"] is None
+    assert shop.handle("haan", request_id="like-for-like") == saved
+    assert shelf(shop, products, "Parle-G") == before
+    assert {table: len(shop.db.q(f"SELECT id FROM {table}")) for table in counted_tables} == counts
+    rows = shop.db.q("SELECT stock_neutral, amount_paise, reverses_id FROM counter_returns ORDER BY id")
+    assert [tuple(row) for row in rows] == [(1, 0, None)]
+
+    assert shop.handle("galat ho gaya", source="voice")["status"] == "done"
+    assert shelf(shop, products, "Parle-G") == before
+    assert {table: len(shop.db.q(f"SELECT id FROM {table}")) for table in counted_tables} == counts
+    rows = shop.db.q("SELECT stock_neutral, amount_paise, reverses_id FROM counter_returns ORDER BY id")
+    assert [tuple(row) for row in rows] == [(1, 0, None), (1, 0, saved["card"]["return_id"])]
     assert not shop.open_bill_state()[0]["items"]

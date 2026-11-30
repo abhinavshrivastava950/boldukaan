@@ -4,6 +4,11 @@ import { formatMoney, h } from '../ui.js';
 function returnCard(card) {
   const { returned, replacement } = card;
   const total = (paise) => formatMoney(paise / 100);
+  if (card.stock_neutral) {
+    return h('section', { class: 'card', 'aria-label': 'Saamaan badla' },
+      h('h2', { class: 'card-title' }, card.type === 'returns.saved' ? 'Badla likh diya' : 'Saamaan badla'),
+      h('p', {}, `${returned.qty} ${returned.unit} ${returned.name} · Paise wahi`));
+  }
   return h('section', { class: 'card', 'aria-label': 'Saamaan ki wapsi' },
     h('h2', { class: 'card-title' }, card.type === 'returns.saved' ? 'Wapsi likh di' : 'Saamaan ki wapsi'),
     h('dl', {},

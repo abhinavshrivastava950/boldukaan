@@ -135,6 +135,7 @@ CREATE TABLE IF NOT EXISTS counter_returns (
     product_id INTEGER NOT NULL,
     qty REAL NOT NULL CHECK (qty > 0),
     amount_paise INTEGER NOT NULL CHECK (amount_paise >= 0),
+    stock_neutral INTEGER NOT NULL DEFAULT 0 CHECK (stock_neutral IN (0, 1)),
     mode TEXT NOT NULL CHECK (mode IN ('cash', 'udhaar', 'stock')),
     exchange_bill_id INTEGER,
     ledger_id INTEGER,
@@ -267,6 +268,9 @@ class Database:
             if not any(column["name"] == "quantity_known" for column in self.q("PRAGMA table_info(bill_items)")):
                 self.run("ALTER TABLE bill_items ADD COLUMN quantity_known INTEGER NOT NULL DEFAULT 1"
                          " CHECK (quantity_known IN (0, 1))")
+            if not any(column["name"] == "stock_neutral" for column in self.q("PRAGMA table_info(counter_returns)")):
+                self.run("ALTER TABLE counter_returns ADD COLUMN stock_neutral INTEGER NOT NULL DEFAULT 0"
+                         " CHECK (stock_neutral IN (0, 1))")
             for schema in feature_schemas:
                 self._apply_schema(schema)
             self.run("INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?)", (SCHEMA_VERSION,))

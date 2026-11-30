@@ -135,7 +135,7 @@ def _payment_entries(db: Database, shop_id: int, start: datetime, end: datetime,
     payments = [dict(row) for row in rows]
     refunds = _refund_entries(db, shop_id, iso(start), stop, pay_mode=pay_mode,
                               inclusive=True, as_of_cutoff=as_of_cutoff)
-    return sorted([*payments, *refunds], key=lambda row: (row["created_at"], row["bill_id"], row["mode"]))
+    return sorted([*payments, *refunds], key=lambda row: (row["created_at"], row["bill_id"] or 0, row["mode"]))
 
 
 def _refund_entries(db: Database, shop_id: int, start: str | None, stop: str | None, *,
