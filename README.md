@@ -137,17 +137,18 @@ Evidence is reported with the environment and scope so parser coverage is not co
 
 | Evidence | Result |
 |---|---|
-| Full test gate | Backend **1,000+ passed**, 2 skipped; frontend **56 passed**. CI runs the same gate, plus the no-key Docker start, on every push. |
-| Phrase evaluations | **206/206 core, 53/53 feature, 80/80 English, 306/306 Devanagari and 640/640 regional + mixed** (all 100%). The English set is 40 typed commands plus the same 40 as Google en-IN speech recognition heard them; the Devanagari set is written the way Chrome and Edge Hindi recognition returns it, including real misheard words. |
+| Full test gate | Backend **1,075 passed**. |
+| Phrase evaluations | All **100%**: 206 core, 57 feature, 306 Devanagari, 80 English, 73 English heard as Devanagari, 83 close answers, 106 three-language phrases (Kannada, Sindhi, Marathi, Hindi and English), and 640 regional phrases. |
 | Independent acceptance | **23/23** checks: the 14 issues from an outside review, real-recognizer transcripts and the money safeguards. |
 | Real-use owner sentences | **44/44** everyday sentences (units, amount lines, payments, returns, supplier, summaries, English) behave as an owner expects. |
-| Page sync | **92/92** cross-page checks: Home, Galla, Khata, UPI and the spoken summary show the same numbers. |
-| Real voice in Chrome | Maintainer-run zero-click flow: Khata → ₹200 review → “haan” → save → Undo; spoken replies used Google Hindi (`hi-IN`). This is one recorded run, not a reliability rate. |
-| Real voice in Edge | Edge listened, but did not route the WAV command. It did not complete the same flow. |
-| Prerecorded recognizer replay | On an earlier build, **25/25 wake phrases** were detected and both negative sentences were ignored. Full intent-plus-amount outcomes were **28/37**; this replay is not a live-shop accuracy estimate. |
+| Real speech, Google recognizer | **132 recorded clips** re-recognized byte-identically. Hindi (`hi-IN`): 49/52 correct on first reply, 50/52 after one clarification. English with Hindi speech language: 39/40, then 40/40. English (`en-IN`): 39/40, then 40/40. |
+| Real voice in Chrome | Native Chrome, Hindi speech language, zero clicks and fresh profiles: **4/4** commands—show khata, add two kg sugar, Kannada mix and Sindhi mix. Earlier runs also covered Hindi khata and the 60-second demo. |
+| Page sync | **84/84** Chrome checks on the clean demo: Home, Galla and spoken summary update from ₹4,160 to ₹4,190 after classifying ₹30 as sale and ₹120 as old udhaar; Ramesh moves ₹300 → ₹180 and the original ₹4,160 close remains. |
+| Phone end-to-end | Seth-reported `tests/e2e/phase5-hisaab.mjs` run: fresh shop at 390×844, close saved at ₹4,160 with ₹150 UPI to classify, Khata shows Ramesh at ₹300. The harness is not present in the merged round2 tree. |
+| Edge | Edge has not been retested with recorded audio. |
 | Owner-day simulation | Three scripted owner days (UP/Bihar Hinglish, Surat Gujarati-Marwari, Bengaluru Kannada-English): **183/183 turns**, and every cash, khata, stock and UPI checkpoint matches. This is a simulation, not a pilot. |
 
-Parser phrase sets are regression examples, not recognition accuracy in a noisy shop. The recognizer replay uses recorded audio and the owner-day run is scripted simulation; neither is a shopkeeper pilot. The Chrome and Edge results are single-browser runs, not comparative accuracy measurements.
+Phrase evaluations are fixed regression sets, not a promise of recognition accuracy in a noisy shop. The recognizer clips are recorded audio, the Chrome runs are controlled browser sessions, and the owner-day run is a simulation, not a shopkeeper pilot.
 
 ## 30-second quickstart
 
