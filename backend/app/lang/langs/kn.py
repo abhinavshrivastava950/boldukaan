@@ -43,6 +43,8 @@ WORDS = {
     "de do": "ಕೊಡಿ|ಕೊಡು|kodi|kodu", "khata mein likho": "ಖಾತೆಗೆ ಹಾಕಿ|ಖಾತೆಗೆ ಬರೆಯಿರಿ|khatege haaki|khaatege bareyiri|ಉಧಾರಕ್ಕೆ ಹಾಕಿ|udharakke haaki",
     "chuka diya": "ಕೊಟ್ಟರು|kottaru|ಪಾವತಿಸಿದರು|paavatisidaru", "paid": "ಪಾವತಿಯಾಯಿತು|paavatiyaayitu",
     "aaye": "stock ge bantu|ಸ್ಟಾಕಿಗೆ ಬಂತು",
+    "aaya": "ಬಂತು|ಬಂದಿದೆ|ಬಂದವು|bantu|bandide|bandavu",
+    "khatam": "ಖಾಲಿಯಾಗಿದೆ|ಮುಗಿದಿದೆ|ಮುಗಿದು ಹೋಯಿತು|khaaliyaagide|mugidide|mugidu hoyitu",
     "kitna": "ಎಷ್ಟು|eshtu|estu", "baaki": "ಬಾಕಿ|baaki|ಉಳಿದಿದೆ|ulidide",
     "remind": "ನೆನಪಿಸಿ|nenapisi", "hatao": "ತೆಗೆದು ಹಾಕಿ|ತೆಗೆದುಹಾಕಿ|tegedu haaki|ತೆಗೆದುಹಾಕು|ತೆಗೆದುಬಿಡಿ",
     "aaj ki bikri": "ಇವತ್ತಿನ ಮಾರಾಟ|ಇಂದಿನ ಮಾರಾಟ|ivattina maaraata|indina maarata",
