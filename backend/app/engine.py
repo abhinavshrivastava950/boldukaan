@@ -21,7 +21,7 @@ from datetime import timedelta
 from typing import Literal
 from uuid import uuid4
 
-from . import ai, counter_batch, features, seed, suggest
+from . import ai, counter_batch, features, seed
 from .db import Database, iso, now, parse_iso
 from .fmt import (UNIT_SAY, days_ago_say, days_ago_text, join_en, join_hi, line_amount, money, money_say,
                   qty_label, qty_say, to_paise)
@@ -340,11 +340,9 @@ class Shop:
 
     def _suspended_questions(self) -> list[dict]:
         return [pending for pending in self.db.get_kv("pending_stack", [], shop_id=self.shop_id)
-                if pending["kind"] not in {"fallback", "suggestion"} and self._question_is_current(pending)]
+                if pending["kind"] != "fallback" and self._question_is_current(pending)]
 
     def _is_new_command(self, p: Parse, pending: dict) -> bool:
-        if pending["kind"] == "suggestion" and p.intent == "unknown":
-            return True
         if p.intent in {"unknown", "empty", "confirm", "deny", "cancel", "undo", "choose", "name"}:
             return False
         heard = canonical(p.transcript or p.heard)
@@ -392,7 +390,7 @@ class Shop:
         pending = self._pending()
         stack = self._suspended_questions()
         if pending and self._is_new_command(p, pending):
-            if pending["kind"] not in {"fallback", "suggestion"}:
+            if pending["kind"] != "fallback":
                 stack = [*stack, pending][-3:]
             self._set_pending(None)
         if p.intent == "cancel" and not pending and canonical(p.transcript or p.heard) in {"chhodo", "chodo"}:
@@ -597,10 +595,6 @@ class Shop:
                 reply = Reply("Sawaal badal gaya. Naya sawaal dekh lijiye.",
                               "सवाल बदल गया। नया सवाल देख लीजिए।", "warn", status="failed")
             else:
-                if pending and pending["kind"] == "suggestion":
-                    if selected := suggest.selection(clean, pending["options"]):
-                        self._set_pending(None)
-                        pending, clean = None, selected
                 matcher = Matcher(self.products(), self.customers())
                 batch_pending = (pending or {}).get("action", {}).get("type") == "counter_batch"
                 chain = self._parse_chain(clean, matcher, language) if source != "share" else None
@@ -2318,13 +2312,6 @@ class Shop:
         heard = (p.transcript or p.heard)[:160]
         if not heard:
             return self._do_empty(p)
-        # An identified person and amount already have a meaningful clarification:
-        # the missing choice is whether the money is due or was received.
-        if not (p.amount is not None and (p.customer or p.new_name)) and (phrases := suggest.closest(heard)):
-            text, say = "Shayad aap ye keh rahe the:", "शायद आप ये कह रहे थे:"
-            options = [{"label": phrase, "send": phrase} for phrase in phrases]
-            self._set_pending({"kind": "suggestion", "prompt": text, "say": say, "options": options})
-            return Reply(text, say, "ask", actions=options, status="asked")
         choices = self._fallback_choices(p)
         options = [{"label": FALLBACK_OPTIONS[key][0], "send": FALLBACK_OPTIONS[key][1]} for key in choices]
         questions = {"items": "Saamaan bill mein jodun", "credit": "udhaar likhun",
