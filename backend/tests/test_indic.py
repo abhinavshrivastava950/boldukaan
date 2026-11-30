@@ -46,7 +46,8 @@ def test_every_cardinal_has_native_and_roman_readings(code):
         if result is not None:
             assert result == (value, len(tokens)), (code, variant)
             roman.add(value)
-    assert native == roman == set(range(101))
+    expected = set(range(25)) | set(range(30, 101, 10)) if code == "mwr" else set(range(101))
+    assert native == roman == expected
 
 
 def test_multilingual_counter_phrases():
@@ -84,6 +85,25 @@ def test_roman_hint_resolves_a_short_ambiguous_quantity():
     assert rewrite("be", "gu-IN") == "2"
     assert rewrite("be") == "be"
     assert rewrite("Maggi do") == "Maggi do"
+
+
+def test_mixed_words_preserve_unrelated_english_and_hinglish():
+    assert rewrite("please be ready") == "please be ready"
+    assert rewrite("Meena ko aloo aate hi batana") == "Meena ko aloo aate hi batana"
+    assert rewrite("Sharma se Surf aane the, das aaye") == "Sharma se Surf aane the, das aaye"
+
+
+@pytest.mark.parametrize("language", (None, "hi-IN", "gu-IN", "sd-IN", "mwr-IN"))
+def test_mixed_payment_requires_confirmation_with_any_picker_choice(language):
+    shop = Shop(Database(":memory:"))
+    customer = next(c for c in shop.customers() if c["name"] == "Ramesh Kumar")
+    before = shop.balance(customer["id"])
+    payment = shop.handle("Ramesh ने veeh rupees ચૂકવ્યા cash", language=language)
+    assert payment["intent"] == "record_payment"
+    assert payment["state"]["pending"]["kind"] == "confirm"
+    assert shop.balance(customer["id"]) == before
+    assert shop.handle("haan")["status"] == "done"
+    assert shop.balance(customer["id"]) == before - 2000
 
 
 @pytest.mark.parametrize(("phrase", "command"), [

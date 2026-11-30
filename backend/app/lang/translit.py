@@ -35,6 +35,7 @@ CONSONANTS = {
     "प": "p", "फ": "ph", "ब": "b", "भ": "bh", "म": "m",
     "य": "y", "र": "r", "ऱ": "r", "ल": "l", "ळ": "l", "ऴ": "zh", "व": "v", "ऩ": "n",
     "श": "sh", "ष": "sh", "स": "s", "ह": "h",
+    "ॻ": "g", "ॼ": "j", "ॾ": "d", "ॿ": "b",  # Sindhi implosives
 }
 
 # Consonant + nukta, both precomposed and as base + combining nukta.

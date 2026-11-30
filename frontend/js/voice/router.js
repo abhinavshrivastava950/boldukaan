@@ -195,7 +195,7 @@ export function createVoiceRouter(ctx, root = document) {
         handled = true;
       } else {
         const edit = parseCorrection(step);
-        if (edit && ctx.state()?.pending?.card?.type !== 'galla.batch') {
+        if (edit && !['galla.batch', 'galla.close_review'].includes(ctx.state()?.pending?.card?.type)) {
           const outcome = editReview(root, edit);
           if (outcome === 'ambiguous') return report('Kaunsi rakam ya naam badalna hai? Saaf boliye.');
           if (outcome === 'edited') {

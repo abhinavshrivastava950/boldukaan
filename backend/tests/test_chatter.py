@@ -23,8 +23,8 @@ NOISE = "Chhotu baraf le aa jaldi are Sunita bhabhi kal aana doodh khatam ho gay
      "Rames ko dedh sau rupaye jama karo", ["are bhai khulle nahi hai abhi", "kal le lena", "ha dedh sau jama"]),
     ("Sharma ji ko aadha kilo cheeni aur pav kilo dal udhaar likho chhotu dhyan kidhar hai tera",
      "Sharma ji ko aadha kilo cheeni aur pav kilo dal udhaar likho", ["chhotu dhyan kidhar hai tera"]),
-    ("Pintu auto ko 1 packet tel 1500 rupaye udhaar likh do are ruko 140 ka hai",
-     "Pintu auto ko 1 packet tel 1500 rupaye udhaar likh do", ["are ruko 140 ka hai"]),
+    ("Pintu auto ko 1 packet tel udhaar likh do are ruko 140 ka hai",
+     "Pintu auto ko 1 packet tel udhaar likh do", ["are ruko 140 ka hai"]),
     ("Ramesh ko bhaiya doodh kitne ka hai do kilo cheeni udhaar likho",
      "Ramesh ko do kilo cheeni udhaar likho", ["bhaiya doodh kitne ka hai"]),
     ("रमेश को दूध अब ४० का हो गया हाँ तो दो किलो चीनी उधार लिखो",
@@ -56,6 +56,7 @@ def test_conversation_only(heard):
 @pytest.mark.parametrize("heard", [
     "bhaiya doodh kitne ka hai", "Chhotu ne 150 rupaye jama karo", "haan", "aloo 30 rupaye kilo",
     "are do packet tel de do", "Chhotu ko do Cheeni de do", "doodh ka stock dikhao", "Kal ka hisaab dikhao",
+    "Pintu auto ko 1 packet tel 1500 rupaye udhaar likh do are ruko 140 ka hai",
     "You received ₹40 from Demo Payer",
 ])
 def test_intent_without_chatter_stays_intact(heard):

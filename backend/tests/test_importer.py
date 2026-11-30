@@ -59,7 +59,7 @@ def test_parse_photo_rows_preserves_script_and_uncertain_cells():
         importer.parse_photo_rows('{"rows": []}')
 
 
-def test_photo_endpoint_uses_configured_model_and_only_returns_draft(shop, monkeypatch):
+def test_photo_endpoint_uses_configured_model_and_only_returns_draft(shop, monkeypatch, frozen_clock):
     monkeypatch.setenv("OPENAI_API_KEY", "test-token")
     monkeypatch.setenv("OPENAI_MODEL", "test-vision")
     monkeypatch.setenv("OPENAI_BASE_URL", "https://vision.invalid/v1/")

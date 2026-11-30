@@ -8,12 +8,14 @@ from .. import fmt
 from ..db import IST, iso
 from ..lang.normalize import tokenize
 from ..services import credit, sales
+from ..services.inventory import MAX_PAISE
 from . import Feature
+from . import close_today
 from .expenses import expense_entries, has_phrase, spoken_amount
 from .upi import received_entries
 
 
-SCHEMA = """
+SCHEMA = close_today.SCHEMA + """
 CREATE TABLE IF NOT EXISTS drawer_entries (
     id INTEGER PRIMARY KEY,
     shop_id INTEGER NOT NULL REFERENCES shops(id),
@@ -28,6 +30,14 @@ CREATE TABLE IF NOT EXISTS drawer_entries (
     FOREIGN KEY (shop_id, reverses_id) REFERENCES drawer_entries(shop_id, id)
 );
 CREATE INDEX IF NOT EXISTS drawer_shop_time ON drawer_entries(shop_id, created_at);
+CREATE TABLE IF NOT EXISTS drawer_opening_corrections (
+    shop_id INTEGER NOT NULL REFERENCES shops(id),
+    id INTEGER NOT NULL,
+    supersedes_id INTEGER NOT NULL,
+    PRIMARY KEY (shop_id, id),
+    FOREIGN KEY (shop_id, id) REFERENCES drawer_entries(shop_id, id),
+    FOREIGN KEY (shop_id, supersedes_id) REFERENCES drawer_entries(shop_id, id)
+);
 """
 
 
@@ -54,11 +64,14 @@ def parse_drawer(tokens):
 
 
 def _active_entries(db, shop_id, at):
-    return [dict(row) for row in db.q("""SELECT e.* FROM drawer_entries e
+    rows = db.q("""SELECT e.*, c.supersedes_id FROM drawer_entries e
+        LEFT JOIN drawer_opening_corrections c ON c.shop_id = e.shop_id AND c.id = e.id
         WHERE e.shop_id = ? AND e.created_at BETWEEN ? AND ? AND e.reverses_id IS NULL
         AND NOT EXISTS (SELECT 1 FROM drawer_entries r
             WHERE r.shop_id = e.shop_id AND r.reverses_id = e.id AND r.created_at <= ?)
-        ORDER BY e.created_at, e.id""", (shop_id, iso(day_start(at)), iso(at), iso(at)))]
+        ORDER BY e.created_at, e.id""", (shop_id, iso(day_start(at)), iso(at), iso(at)))
+    opening = next((row for row in reversed(rows) if row["kind"] == "opening"), None)
+    return [dict(row) for row in rows if row["kind"] != "opening" or row["id"] == opening["id"]]
 
 
 def sale_payments(db, shop_id, start, end):
@@ -104,9 +117,13 @@ def sales_estimate(db, shop_id, at, *, drawer=None, count=None, classified_at=No
                            "amount_paise": sum(row["amount_paise"] for row in upi_collected)},
     }
     opening = lines["opening"]
+    for kind in ("owner_cash", "supplier_refund"):
+        if kind in cash_lines:
+            lines[kind] = cash_lines[kind]
     cash = None if not count or not opening["entries"] else (
         count["amount_paise"] - opening["amount_paise"] + lines["payouts"]["amount_paise"]
         - lines["cash_repayments"]["amount_paise"]
+        - sum(lines[kind]["amount_paise"] for kind in ("owner_cash", "supplier_refund") if kind in lines)
     )
     upi = lines["upi_received"]["amount_paise"] - lines["upi_repayments"]["amount_paise"]
     return {"estimated": True, "start": drawer["start"], "end": drawer["end"], "lines": lines,
@@ -122,13 +139,23 @@ def estimate_message(estimate):
     return ("Bikri ka andaaza lagane ke liye galla giniye.", "बिक्री का अंदाज़ा लगाने के लिए गल्ला गिनिए।")
 
 
-def register_cash(db, shop_id, at, kind, amount_paise, note=""):
+def register_cash(db, shop_id, at, kind, amount_paise, note="", *, supersedes=None):
     """Record a confirmed opening, payout or count in the caller's transaction."""
+    if kind in close_today.CASH_ADDITIONS:
+        return close_today.add_cash(db, shop_id, at, kind, amount_paise, note)
     if kind not in ("opening", "payout", "count"):
         raise ValueError("Unknown drawer entry")
     if type(amount_paise) is not int or not int(kind == "payout") <= amount_paise <= 2**63 - 1:
         raise ValueError("Enter a valid cash amount in paise")
     if kind == "opening":
+        if supersedes is not None:
+            entries = drawer_report(db, shop_id, at)["lines"]["opening"]["entries"]
+            if not entries or entries[0]["id"] != supersedes:
+                return None
+            entry_id = db.run("""INSERT INTO drawer_entries (shop_id, kind, amount_paise, note, created_at)
+                VALUES (?, 'opening', ?, ?, ?)""", (shop_id, amount_paise, note, iso(at)))
+            db.run("INSERT INTO drawer_opening_corrections VALUES (?, ?, ?)", (shop_id, entry_id, supersedes))
+            return entry_id
         row = db.one("""INSERT INTO drawer_entries (shop_id, kind, amount_paise, note, created_at)
             SELECT ?, 'opening', ?, ?, ? WHERE NOT EXISTS (
                 SELECT 1 FROM drawer_entries e
@@ -174,10 +201,13 @@ def drawer_report(db, shop_id, at):
         "cash_repayments": credit.payment_entries(db, shop_id, start, at, pay_mode="cash"),
         "payouts": payouts,
     }
+    for entry in close_today.cash_additions(db, shop_id, start, at):
+        groups.setdefault(entry["kind"], []).append(entry)
     lines = {key: {"entries": rows, "amount_paise": sum(row["amount_paise"] for row in rows)}
              for key, rows in groups.items()}
     expected = (lines["opening"]["amount_paise"] + lines["cash_sales"]["amount_paise"]
-                + lines["cash_repayments"]["amount_paise"] - lines["payouts"]["amount_paise"])
+                + lines["cash_repayments"]["amount_paise"] - lines["payouts"]["amount_paise"]
+                + sum(lines[kind]["amount_paise"] for kind in ("owner_cash", "supplier_refund") if kind in lines))
     latest_count = next((row for row in reversed(entries) if row["kind"] == "count"), None)
     if latest_count:
         snapshot = json.loads(latest_count.pop("reconciliation"))
@@ -219,23 +249,260 @@ def today_summary(ctx, at, drawer, estimate):
     }
 
 
+def _public_close(record):
+    return dict(record, evidence={key: val for key, val in record["evidence"].items() if key != "posted"})
+
+
+def close_card(ctx, record):
+    history = close_today.close_history(ctx.db, ctx.shop_id, record["id"])
+    original = next((entry for entry in history if entry["kind"] == "close"), None)
+    record = _public_close(record)
+    return {"type": "galla.close_saved", **record, "close_id": record["id"],
+            "estimate": close_estimate(record["evidence"]),
+            "original": _public_close(original) if original and original["id"] != record["id"] else None}
+
+
+def close_estimate(value):
+    """Expose receipt rows alongside the cash calculation for the close UI."""
+    return {**value, "lines": {**value["cash_lines"],
+                               "upi_received": {"entries": value["receipts"],
+                                                "amount_paise": sum(row["amount_paise"] for row in value["receipts"])}}}
+
+
+def close_message(value):
+    sales = value["estimated_paid_sales_paise"]
+    if sales is None:
+        return " ".join(value["questions"][:1]), "गल्ले की बची जानकारी बताइए।"
+    open_upi = value["unclassified_paise"]
+    return (f"{fmt.money(sales)} estimated paid sales · {fmt.money(open_upi)} UPI ka hisaab baaki. "
+            f"Naya udhaar {fmt.money(value['udhaar_given_paise'])}.",
+            f"भुगतान वाली अंदाज़ी बिक्री {fmt.money_say(sales)}। "
+            f"यूपीआई का हिसाब बाकी {fmt.money_say(open_upi)}। नया उधार {fmt.money_say(value['udhaar_given_paise'])}।")
+
+
+def close_evidence(ctx, day, at, rows=(), cash_checked=()):
+    report = drawer_report(ctx.db, ctx.shop_id, at)
+    count = report["latest_count"]
+    source = report["lines"] if rows or not count else count["lines"]
+    lines = {key: {"entries": list(source.get(key, {}).get("entries", [])),
+                   "amount_paise": source.get(key, {}).get("amount_paise", 0)}
+             for key in close_today.CASH_FACTORS}
+    if count:
+        lines["counted"] = {"entries": [{key: count[key] for key in ("id", "created_at", "amount_paise")}],
+                            "amount_paise": count["amount_paise"]}
+    udhaar = credit_given(ctx.db, ctx.shop_id, day_start(at), at)
+    keys = {"count": "counted", "payout": "payouts", "repayment": "cash_repayments",
+            "cash_repayment": "cash_repayments",
+            "opening": "opening", **{key: key for key in close_today.CASH_ADDITIONS}}
+    for row in rows:
+        amount, kind = row["amount_paise"], row["kind"]
+        if amount is None:
+            continue
+        if kind == "credit":
+            udhaar += amount
+        key = keys.get(kind)
+        if not key or (key == "cash_repayments" and
+                       (not row["customer_id"] or (kind == "repayment" and row["pay_mode"] != "cash"))):
+            continue
+        if kind in {"opening", "count"}:
+            lines[key] = {"amount_paise": 0, "entries": []}
+        lines[key]["amount_paise"] += amount
+        lines[key]["entries"].append({"amount_paise": amount, "note": row["customer_name"] or row["note"],
+                                      "draft_row": row["id"]})
+    return close_today.evidence(ctx, day, at, lines, udhaar, cash_checked)
+
+
+def save_close_review(ctx, action):
+    at = ctx.now()
+    day = action["day"]
+    current = close_today.latest_close(ctx.db, ctx.shop_id, day)
+    # An earlier saved close remains available if the new draft is cancelled.
+    previous = current["id"] if current and current["kind"] == "draft" else None
+    data = {key: action[key] for key in ("type", "rows", "unresolved", "day", "close", "cash_checked") if key in action}
+    if previous and data == current["evidence"]["action"]:
+        return current
+    evidence = {"action": data}
+    record_id = close_today.append_close(ctx.db, ctx.shop_id, at, day, "draft", evidence, previous=previous)
+    return close_today.close_history(ctx.db, ctx.shop_id, record_id)[-1]
+
+
+def build_close_review(ctx, draft):
+    card = {"type": "galla.close_review", **draft}
+    if "business_date" in draft:
+        card["estimate"] = close_estimate(draft["estimate"])
+    return card
+
+
+def save_close(ctx, rows, count_card):
+    """Post the reviewed close inside the engine's transaction."""
+    at = ctx.now()
+    opening = count_card["opening"]
+    posted = []
+    for row in sorted(rows, key=lambda row: row["kind"] == "count"):
+        kind, amount = row["kind"], row["amount_paise"]
+        if kind == "opening" and opening and opening["amount_paise"] == amount:
+            continue
+        if kind == "cash_repayment":
+            entry_id = credit.record(ctx, row["customer_id"], "payment", amount, row["note"] or "Nakad jama",
+                                     at=at, pay_mode="cash")
+        else:
+            supersedes = opening["id"] if kind == "opening" and opening else None
+            entry_id = register_cash(ctx.db, ctx.shop_id, at, kind, amount, row["note"], supersedes=supersedes)
+        if entry_id is None:
+            raise ValueError("Opening changed")
+        posted.append({"id": entry_id, "kind": kind})
+        if kind == "count":
+            count = drawer_report(ctx.db, ctx.shop_id, at)["latest_count"]
+            ctx.shop.emit("drawer_counted", entry_id=entry_id, counted_paise=amount,
+                          difference_paise=count["difference_paise"])
+    day = count_card["day"]
+    evidence = close_evidence(ctx, day, at, cash_checked=count_card.get("cash_checked", ()))
+    record_id = close_today.append_close(ctx.db, ctx.shop_id, at, day, "close", {**evidence, "posted": posted},
+                                        previous=count_card["draft_id"])
+    return close_card(ctx, close_today.close_history(ctx.db, ctx.shop_id, record_id)[-1])
+
+
+def undo_close(ctx, close_id):
+    at = ctx.now()
+    history = close_today.close_history(ctx.db, ctx.shop_id, close_id)
+    original = next((row for row in history if row["id"] == close_id and row["kind"] == "close"), None)
+    if not original or history[-1]["kind"] == "reversal":
+        raise ValueError("Close already reversed")
+    current = history[-1]
+    for entry in reversed(original["evidence"].get("posted", ())):
+        kind, entry_id = entry["kind"], entry["id"]
+        if kind == "cash_repayment":
+            reversed_id = credit.reverse(ctx, entry_id, "Din ka hisaab radd")
+        elif kind in close_today.CASH_ADDITIONS:
+            reversed_id = close_today.reverse_added_cash(ctx.db, ctx.shop_id, entry_id, at)
+        else:
+            reversed_id = reverse_cash(ctx.db, ctx.shop_id, entry_id, at)
+        if not reversed_id:
+            raise ValueError("Close entries changed")
+        if kind == "count":
+            ctx.shop.emit("drawer_count_reversed", entry_id=reversed_id, reverses_id=entry_id)
+    close_today.append_close(ctx.db, ctx.shop_id, at, current["business_date"], "reversal", {},
+                             previous=current["id"])
+
+
+def cancel_close(ctx, action):
+    if action.get("draft_id"):
+        close_today.append_close(ctx.db, ctx.shop_id, ctx.now(), action["day"], "reversal", {},
+                                 previous=action["draft_id"])
+
+
 class GallaFeature(Feature):
     name = "galla"
     schema = SCHEMA
     priority = 65
 
     def detect(self, u):
+        heard = " ".join(token.roman for token in u.tokens if not token.sep)
+        intent = None
+        if heard in {"close today", "try a no bill close", "aaj ka hisaab band karo", "aaj ka galla band karo",
+                     "aaj ka din band karo", "bina bill ka hisaab"}:
+            intent = "close"
+        elif heard in {"kal ka close milao", "kal ka hisaab milao", "reconcile yesterday", "aaj ka close milao"}:
+            intent = "reconcile"
+        elif heard.startswith("maalik ne nakad rakhe") or heard.startswith("supplier se nakad wapas"):
+            kind = "owner_cash" if heard.startswith("maalik") else "supplier_refund"
+            return replace(u.core, intent="galla.cash_addition", confidence=1, extra={"strong": True, "kind": kind})
+        if intent:
+            return replace(u.core, intent=f"galla.{intent}", confidence=1, extra={"strong": True})
         data = parse_drawer(u.tokens)
         if data is None:
             return None
         return replace(u.core, intent=f"galla.{data['kind']}", confidence=1, extra={**data, "strong": True})
 
     def handle(self, ctx, p):
+        if p.intent == "galla.close":
+            return replace(self._close(ctx), navigate="galla")
+        if p.intent == "galla.reconcile":
+            day = day_start(ctx.now()).date()
+            if not has_phrase(tokenize(p.heard), "aaj"):
+                day -= timedelta(days=1)
+            return self._reconcile(ctx, day)
+        if p.intent == "galla.cash_addition":
+            return self._cash_addition(ctx, p)
         kind = p.extra["kind"]
         return self._review(ctx, {"feature": self.name, "op": kind, "amount_paise": p.extra["amount_paise"],
                                   "estimate_first": any(has_phrase(tokenize(p.heard), phrase)
                                                         for phrase in ("aaj galle mein", "आज गल्ले में")),
                                   "note": p.heard if kind == "payout" else ""})
+
+    def _close(self, ctx):
+        from .. import counter_batch
+        from ..engine import Reply
+
+        at = ctx.now()
+        day = day_start(at).date().isoformat()
+        current = close_today.latest_close(ctx.db, ctx.shop_id, day)
+        if current and current["kind"] == "draft":
+            return counter_batch.review(ctx.shop, current["evidence"]["action"])
+        if current:
+            card = close_card(ctx, current)
+            text, say = close_message(card["evidence"])
+            return Reply(text, say, card=card)
+        report = drawer_report(ctx.db, ctx.shop_id, at)
+        count = report["latest_count"]
+        missing = [] if report["lines"]["opening"]["entries"] else ["opening"]
+        rows = [self._close_row(i, key) for i, key in enumerate([*missing, "count"], 1)]
+        if count:
+            rows[-1]["amount_paise"] = count["amount_paise"]
+        return counter_batch.review(ctx.shop, {"type": "counter_batch", "day": day, "rows": rows,
+                                              "unresolved": [], "close": True})
+
+    @staticmethod
+    def _close_row(index, kind, amount=None):
+        return {"id": index, "kind": kind, "amount_paise": amount, "note": "", "customer_name": None,
+                "customer_id": None, "candidates": [], "pay_mode": None}
+
+    def _cash_addition(self, ctx, p):
+        from .. import counter_batch
+        from ..engine import Reply
+
+        at = ctx.now()
+        day = day_start(at).date().isoformat()
+        current = close_today.latest_close(ctx.db, ctx.shop_id, day)
+        if not current or current["kind"] != "draft":
+            return Reply("Pehle 'close today' boliye.", "पहले आज का हिसाब खोलिए।", "ask", status="asked")
+        tokens = tokenize(p.heard)
+        kind = p.extra["kind"]
+        amount = 0 if has_phrase(tokens, "nahi") else spoken_amount(tokens)
+        if amount is None or not 0 <= amount <= MAX_PAISE:
+            return Reply("Nakad rakam batayein, ya nahi boliye.", "नकद रकम बताइए, या नहीं बोलिए।",
+                         "ask", status="asked")
+        action = current["evidence"]["action"]
+        rows = action["rows"]
+        existing = next((row for row in rows if row["kind"] == kind), None)
+        rows = [row for row in rows if row["kind"] != kind]
+        if amount:
+            index = existing["id"] if existing else max(row["id"] for row in rows) + 1
+            rows.append(self._close_row(index, kind, amount))
+        cash_checked = sorted(set(action.get("cash_checked", ())) | {kind})
+        return counter_batch.review(ctx.shop, dict(action, rows=rows, cash_checked=cash_checked))
+
+    def _reconcile(self, ctx, day):
+        from ..engine import Reply
+
+        at = ctx.now()
+        day = day.isoformat()
+        current = close_today.latest_close(ctx.db, ctx.shop_id, day)
+        if not current or current["kind"] == "draft":
+            return Reply("Is din ka close abhi saved nahi hai.", "इस दिन का हिसाब अभी बंद नहीं हुआ।",
+                         "warn", status="failed")
+        base = _public_close(current)["evidence"]
+        value = close_today.evidence(ctx, day, at, base["cash_lines"],
+                                     base["udhaar_given_paise"], base["cash_checked"])
+        text, say = close_message(value)
+        if value == base:
+            return Reply(text, say, card=close_card(ctx, current))
+        action = {"feature": self.name, "op": "close_correction", "close_id": current["id"],
+                  "day": day, "evidence": value}
+        return ctx.shop.confirm(action, f"{text} Sudhaar save karun?", f"{say} सुधार लिखूँ?",
+                                {"type": "galla.close_saved", "business_date": day, "kind": "correction",
+                                 "evidence": value, "original": close_card(ctx, current)["original"] or _public_close(current),
+                                 "preview": True})
 
     def _count_card(self, ctx, at, report, count, estimate_first=False):
         estimate = sales_estimate(ctx.db, ctx.shop_id, at, drawer=report, count=count)
@@ -284,6 +551,23 @@ class GallaFeature(Feature):
         from ..engine import Reply
 
         at, kind = ctx.now(), action["op"]
+        if kind == "close_correction":
+            current = close_today.latest_close(ctx.db, ctx.shop_id, action["day"])
+            value = action["evidence"]
+            if (not current or current["id"] != action["close_id"] or
+                    value != close_today.evidence(ctx, action["day"], at, value["cash_lines"],
+                                                  value["udhaar_given_paise"], value["cash_checked"])):
+                return Reply("Hisaab badal gaya. Dobara milaiye.", "हिसाब बदल गया। दोबारा मिलाइए।",
+                             "warn", status="failed")
+            record_id = close_today.append_close(ctx.db, ctx.shop_id, at, action["day"], "correction", value,
+                                                previous=current["id"])
+            ctx.shop.push_undo({"feature": self.name, "label": "Close ka sudhaar", "correction_id": record_id})
+            text, say = close_message(value)
+            return Reply(text, say, card=close_card(ctx, close_today.close_history(ctx.db, ctx.shop_id, record_id)[-1]))
+        if kind in close_today.CASH_ADDITIONS:
+            entry_id = close_today.add_cash(ctx.db, ctx.shop_id, at, kind, action["amount_paise"], action["note"])
+            ctx.shop.push_undo({"feature": self.name, "label": close_today.CASH_ADDITIONS[kind], "added_cash_id": entry_id})
+            return Reply("Nakad likh diya.", "नकद लिख दिया।")
         entry_id = register_cash(ctx.db, ctx.shop_id, at, kind, action["amount_paise"], action["note"])
         if entry_id is None:
             return Reply("Aaj ka galla pehle hi shuru ho gaya.", "आज का गल्ला पहले ही शुरू हो गया।",
@@ -303,6 +587,29 @@ class GallaFeature(Feature):
     def undo(self, ctx, entry):
         from ..engine import Reply
 
+        if entry.get("close_id"):
+            try:
+                with ctx.shop._batch_transaction():
+                    undo_close(ctx, entry["close_id"])
+            except ValueError:
+                ctx.shop.push_undo(entry)
+                return Reply("Entries badal gayi hain. Close radd nahi hua.", "एंट्रियाँ बदल गई हैं। हिसाब रद्द नहीं हुआ।",
+                             "warn", status="failed")
+            return Reply("Close radd kiya.", "आज का बंद हिसाब रद्द किया।")
+        if entry.get("correction_id"):
+            history = close_today.close_history(ctx.db, ctx.shop_id, entry["correction_id"])
+            revision = next(i for i, value in enumerate(history) if value["id"] == entry["correction_id"])
+            previous, current = history[revision - 1], history[-1]
+            record_id = close_today.append_close(ctx.db, ctx.shop_id, ctx.now(), current["business_date"],
+                                                "correction", previous["evidence"], previous=current["id"])
+            return Reply("Close ka sudhaar wapas liya.", "बंद हिसाब का सुधार वापस लिया।",
+                         card=close_card(ctx, close_today.close_history(ctx.db, ctx.shop_id, record_id)[-1]))
+        if entry.get("added_cash_id") and close_today.reverse_added_cash(
+                ctx.db, ctx.shop_id, entry["added_cash_id"], ctx.now()):
+            return Reply("Nakad ki entry radd ki.", "नकद की एंट्री रद्द की।")
+        if entry.get("added_cash_id"):
+            return Reply("Nakad ki entry pehle hi radd hai.", "नकद की एंट्री पहले ही रद्द है।",
+                         "warn", status="failed")
         undo_id = reverse_cash(ctx.db, ctx.shop_id, entry["id"], ctx.now())
         if undo_id:
             original = ctx.db.one("SELECT kind FROM drawer_entries WHERE shop_id = ? AND id = ?",
@@ -320,7 +627,24 @@ class GallaFeature(Feature):
         at = ctx.now()
         report = drawer_report(ctx.db, ctx.shop_id, at)
         estimate = sales_estimate(ctx.db, ctx.shop_id, at, drawer=report)
-        return {**report, "sales_estimate": estimate, "today": today_summary(ctx, at, report, estimate)}
+        day = day_start(at).date()
+        record = close_today.latest_close(ctx.db, ctx.shop_id, day.isoformat())
+        yesterday = close_today.latest_close(ctx.db, ctx.shop_id, (day - timedelta(days=1)).isoformat())
+        closing = {"day": day.isoformat(), "draft": None, "record": None, "updated_evidence": None,
+                   "yesterday": close_card(ctx, yesterday) if yesterday and yesterday["kind"] != "draft" else None}
+        if record and record["kind"] == "draft":
+            action = record["evidence"]["action"]
+            value = close_evidence(ctx, day.isoformat(), at, action["rows"], action.get("cash_checked", ()))
+            closing["draft"] = {"id": record["id"], "evidence": value, "estimate": close_estimate(value)}
+        elif record:
+            closing["record"] = close_card(ctx, record)
+            base = closing["record"]["evidence"]
+            revised = close_today.evidence(ctx, day.isoformat(), at, base["cash_lines"],
+                                           base["udhaar_given_paise"], base["cash_checked"])
+            if revised != base:
+                closing["updated_evidence"] = revised
+        return {**report, "sales_estimate": estimate, "today": today_summary(ctx, at, report, estimate),
+                "close_today": closing}
 
 
 FEATURE = GallaFeature()

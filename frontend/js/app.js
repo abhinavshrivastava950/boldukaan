@@ -54,6 +54,16 @@ const TONES = {
   error: { icon: 'error', label: 'Problem' },
 };
 
+const deepLink = (() => {
+  const url = new URL(window.location.href);
+  const say = url.searchParams.get('say')?.trim() ?? '';
+  const view = url.searchParams.get('view')?.trim() ?? '';
+  const language = url.searchParams.get('lang')?.trim() ?? '';
+  if (say || view) window.history.replaceState(window.history.state, '', `${url.pathname}${url.hash}`);
+  return { say, view, language };
+})();
+let deepLinkHandled = false;
+
 const els = {
   shopName: $('#shop-name'),
   shopMode: $('#shop-mode'),
@@ -166,11 +176,15 @@ const setup = mountSetup(setupDialog, {
     return demoShop && await changeShop(`/api/shops/${demoShop.id}/select`, undefined,
       'Demo dukaan nahi khuli.', { allowReload: false });
   },
-  onComplete({ demo, upi }) {
+  onComplete({ demo, upi, tryClose }) {
     voice.dismissIntro();
-    if (demo) judgeTour.open();
+    if (tryClose && demo) {
+      void resetDemo({ forTour: true }).then(async (state) => {
+        if (state) { screen.navigate('galla'); await sendCommand('close today', { source: 'button' }); runDeepLink(); }
+      });
+    } else if (demo) judgeTour.open();
     if (upi) void ctx.send(`Mera UPI ID ${upi} hai`, { source: 'button' });
-    void offline.run();
+    if (!tryClose) void offline.run().then(runDeepLink);
   },
 });
 let reviewDraft;
@@ -238,6 +252,16 @@ async function sendCommand(text, { source = 'text', language = voice.language, i
     voice.onIdle();
     if (!replay) void offline.run();
     showTranscript('');
+  }
+}
+
+function runDeepLink() {
+  if (deepLinkHandled || !ui.state || setup.required) return;
+  deepLinkHandled = true;
+  if (deepLink.view) screen.navigate(deepLink.view);
+  if (deepLink.say) {
+    const language = /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i.test(deepLink.language) ? deepLink.language : voice.language;
+    void sendCommand(deepLink.say, { source: 'link', language, liveResult: true });
   }
 }
 
@@ -487,7 +511,8 @@ function paintReply({ tone = 'idle', heard = '', filtered = [], text = '', inten
   els.replyMeta.hidden = meta.length === 0;
 
   // When choosing between people, no option is pushed as the default.
-  const controls = buttons.map((action, index) => actionButton(action, index === 0 && !choose, choose ? index : null));
+  const controls = buttons.map((action, index) =>
+    actionButton(action, index === 0 && !choose, choose ? index : null, card?.type === 'galla.close_review'));
   const href = link && safeUrl(link.url);
   if (href) {
     // A real link opened by the click itself, so popup blockers leave it alone.
@@ -552,6 +577,7 @@ function mergeButtons(actions = [], options = []) {
 const REPLY_SAY = new Map([
   ['haan', ['हाँ', 'haan', 'yes', 'confirm']],
   ['nahi', ['नहीं', 'nahi', 'no', 'decline']],
+  ['galat ho gaya', ['गलत हो गया', 'galat ho gaya', 'undo']],
 ]);
 const CHOICE_SAY = [
   ['पहला वाला', 'pehla wala', 'first option'],
@@ -559,15 +585,16 @@ const CHOICE_SAY = [
   ['तीसरा वाला', 'teesra wala', 'third option'],
 ];
 
-function actionButton(action, primary, choice) {
+function actionButton(action, primary, choice, closeReview) {
   const ordinal = choice ?? (/^[1-3]$/.test(action.send) ? Number(action.send) - 1 : null);
+  const closeAliases = closeReview && action.send === 'haan' ? ['हिसाब सहेजें', 'hisaab save karein', 'save close'] : [];
   return h(
     'button',
     {
       type: 'button',
       class: primary ? 'action action--primary' : 'action',
       lang: langOf(action.label),
-      'data-say': spokenAliases(action.label, ...(REPLY_SAY.get(action.send) ?? []), ...(CHOICE_SAY[ordinal] ?? []),
+      'data-say': spokenAliases(action.label, ...(REPLY_SAY.get(action.send) ?? []), ...(CHOICE_SAY[ordinal] ?? []), ...closeAliases,
         `${action.label} चुनें`, `choose ${action.label}`),
       dataset: action.run ? undefined : { voiceCommand: action.send, pendingId: action.pending_id ?? '' },
       onclick: () => (action.run ? action.run() : ctx.send(action.send, { source: 'button', pendingId: action.pending_id })),
@@ -744,6 +771,10 @@ function toast(text, tone = 'ok') {
 /* ------------------------------------------------------------------ */
 
 function wire() {
+  $('#home-close-today').addEventListener('click', () => {
+    screen.navigate('galla');
+    void sendCommand('close today', { source: 'button' });
+  });
   els.createShopBtn.addEventListener('click', async () => {
     screen.navigate('settings');
     await shopControls.openCreate();
@@ -817,6 +848,6 @@ if (setup.required) {
   setup.show();
   void endpoints.config().then(applyConfig).catch(() => {});
 } else {
-  loadEverything().then(offline.run);
+  loadEverything().then(() => offline.run()).then(runDeepLink);
 }
 void registerOfflineShell();

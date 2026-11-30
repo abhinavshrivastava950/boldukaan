@@ -1,5 +1,6 @@
 import { registerCard } from '../registry.js';
 import { formatMoney, h, spokenAliases } from '../ui.js';
+import { renderCloseUpi } from './upi.js';
 
 const clock = new Intl.DateTimeFormat('en-IN', {
   hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata',
@@ -17,21 +18,35 @@ export function dataTable(label, headers, rows) {
   );
 }
 
-export function commandButton(label, command, ctx, english) {
-  return h('button', { class: 'btn', type: 'button', 'data-say': spokenAliases(label, command, english),
+export function commandButton(label, command, ctx, aliases = label) {
+  return h('button', { class: 'btn', type: 'button', 'data-say': aliases,
     onclick: () => ctx.send(command, { source: 'button' }) }, label);
 }
 
 const DRAWER_LINES = {
-  opening: ['Shuru ki rakam', 'opening cash'],
-  cash_sales: ['Nakad bikri', 'cash sales'],
-  cash_repayments: ['Nakad jama', 'cash repayments'],
-  payouts: ['Galle se diye', 'cash paid out'],
+  opening: 'Shuru ki rakam',
+  cash_sales: 'Nakad bikri',
+  cash_repayments: 'Nakad jama',
+  payouts: 'Galle se diye',
+  owner_cash: 'Maalik ne nakad rakhe',
+  supplier_refund: 'Supplier se nakad wapas',
+};
+
+const LINE_EN = {
+  counted: 'counted cash',
+  opening: 'opening cash',
+  cash_sales: 'cash sales',
+  cash_repayments: 'cash repayments',
+  payouts: 'cash paid out',
+  owner_cash: 'owner cash',
+  supplier_refund: 'supplier cash refund',
+  upi_received: 'UPI received',
+  upi_repayments: 'UPI khata payments',
 };
 
 function entryLabel(key, entry, ctx) {
   if (key === 'cash_sales') return commandButton(`Bill ${entry.bill_id}`, `bill number ${entry.bill_id} dikhao`, ctx,
-    `show bill ${entry.bill_id}`);
+    `बिल ${entry.bill_id} दिखाएँ|bill number ${entry.bill_id} dikhao|show bill ${entry.bill_id}`);
   if (key === 'cash_repayments') return `${entry.note || 'Khata jama'} · #${entry.id}`;
   if (key === 'payouts' && entry.source === 'expense') return `Kharcha ${entry.category.replace('_', ' ')} · #${entry.id}`;
   if (key === 'opening') return `Shuruat · #${entry.id}`;
@@ -39,11 +54,11 @@ function entryLabel(key, entry, ctx) {
 }
 
 export function drawerLines(lines, ctx) {
-  return Object.entries(DRAWER_LINES).map(([key, [label, english]]) => {
+  return Object.entries(DRAWER_LINES).filter(([key]) => key in lines).map(([key, label]) => {
     const line = lines[key];
     const total = moneyPaise(key === 'payouts' ? -line.amount_paise : line.amount_paise);
     return h('details', { class: 'galla-detail' },
-      h('summary', { 'data-say': spokenAliases(label, english) }, h('span', {}, label), h('span', { class: 'num' }, total)),
+      h('summary', { 'data-say': spokenAliases(label, LINE_EN[key]) }, h('span', {}, label), h('span', { class: 'num' }, total)),
       line.entries.length ? dataTable(label, ['Entry', 'Samay', 'Rakam'], line.entries.map((entry) => [
         entryLabel(key, entry, ctx), timeOf(entry.created_at), moneyPaise(entry.amount_paise),
       ])) : h('p', { class: 'empty' }, 'Koi entry nahi.'),
@@ -52,19 +67,21 @@ export function drawerLines(lines, ctx) {
 }
 
 const ESTIMATE_LINES = [
-  ['counted', 'Gine hue nakad', 1, 'counted cash'],
-  ['opening', 'Shuru ki rakam', -1, 'opening cash'],
-  ['payouts', 'Galle se diye', 1, 'cash paid out'],
-  ['cash_repayments', 'Nakad khata jama', -1, 'cash khata payments'],
-  ['upi_received', 'UPI se aaye', 1, 'UPI received'],
-  ['upi_repayments', 'UPI khata jama', -1, 'UPI khata payments'],
+  ['counted', 'Gine hue nakad', 1],
+  ['opening', 'Shuru ki rakam', -1],
+  ['payouts', 'Galle se diye', 1],
+  ['cash_repayments', 'Nakad khata jama', -1],
+  ['owner_cash', 'Maalik ne nakad rakhe', -1],
+  ['supplier_refund', 'Supplier se nakad wapas', -1],
+  ['upi_received', 'UPI se aaye', 1],
+  ['upi_repayments', 'UPI khata jama', -1],
 ];
 
 function estimateEntry(key, entry, ctx) {
   if (key === 'counted') return entry.id ? `Ginti #${entry.id}` : 'Abhi ki ginti';
   if (entry.source === 'upi_inbox') {
     return commandButton(entry.reference || `UPI receipt #${entry.id}`, `UPI inbox ${entry.id}`, ctx,
-      `show UPI receipt ${entry.id}`);
+      `यूपीआई रसीद ${entry.id} देखें|UPI receipt ${entry.id} dekhein|show UPI receipt ${entry.id}`);
   }
   if (entry.source === 'bill_payment') return entryLabel('cash_sales', entry, ctx);
   if (key === 'upi_repayments' || entry.source === 'ledger') return `Khata jama · #${entry.id}`;
@@ -80,12 +97,12 @@ export function estimateCard(estimate, ctx) {
       total == null ? null : h('strong', { class: 'num galla-estimate-total' }, moneyPaise(total))),
     total == null ? h('p', { class: 'empty' }, missing) : null,
     h('p', {}, `Nakad ${cash == null ? '—' : moneyPaise(cash)} · UPI ${moneyPaise(upi)}`),
-    ESTIMATE_LINES.map(([key, label, sign, english]) => {
+    ESTIMATE_LINES.filter(([key]) => key in lines).map(([key, label, sign]) => {
       const { entries, amount_paise: amount } = lines[key];
       const change = amount == null || (key === 'opening' && !entries.length)
         ? '—' : `${sign < 0 ? '−' : '+'}${moneyPaise(amount)}`;
       return h('details', { class: 'galla-detail' },
-        h('summary', { 'data-say': spokenAliases(label, english) }, h('span', {}, label), h('span', { class: 'num' }, change)),
+        h('summary', { 'data-say': spokenAliases(label, LINE_EN[key]) }, h('span', {}, label), h('span', { class: 'num' }, change)),
         entries.length ? dataTable(label, ['Entry', 'Samay', 'Rakam'], entries.map((entry) => [
           estimateEntry(key, entry, ctx), timeOf(entry.created_at), moneyPaise(entry.amount_paise),
         ])) : h('p', { class: 'empty' }, 'Koi entry nahi.'),
@@ -119,4 +136,161 @@ export function drawerCard(drawer, ctx) {
 }
 
 registerCard('galla.drawer', drawerCard);
-registerCard('galla.count', drawerCard);
+registerCard('galla.count', (card, ctx) => card.close_today ? closeRecord(card.close_today, ctx) : drawerCard(card, ctx));
+
+const CLOSE_LINES = [
+  ['counted', 'Gine hue nakad', '+'],
+  ['opening', 'Shuru ki rakam', '−'],
+  ['payouts', 'Galle se diye', '+'],
+  ['cash_repayments', 'Purana udhaar nakad jama', '−'],
+  ['owner_cash', 'Maalik ne nakad rakhe', '−'],
+  ['supplier_refund', 'Supplier se nakad wapas', '−'],
+];
+
+function closeTotals(value) {
+  const paid = value.estimated_paid_sales_paise;
+  return h('div', { class: 'close-today' },
+    h('div', { class: 'close-estimate' }, h('span', { class: 'close-estimate-label' }, 'Estimated paid sales'),
+      h('strong', { class: 'close-estimate-amount num' }, paid == null ? '—' : moneyPaise(paid))),
+    h('div', { class: 'close-unclassified', hidden: !value.unclassified_paise }, 'UPI still to classify',
+      h('strong', { class: 'close-unclassified-amount num' }, moneyPaise(value.unclassified_paise))),
+    h('div', { class: 'close-row' }, 'Naya udhaar',
+      h('strong', { class: 'close-row-amount num' }, moneyPaise(value.udhaar_given_paise))),
+  );
+}
+
+export function closePreview(value, ctx, editable = true, upiEntries = value.receipts) {
+  return h('section', { class: 'close-today', 'aria-label': 'Close today' },
+    closeTotals(value),
+    value.questions.length ? h('ul', { class: 'close-missing' }, value.questions.map((question) => h('li', {}, question))) : null,
+    ...CLOSE_LINES.slice(-2).filter(([key]) => editable && !value.cash_checked.includes(key) && !value.cash_lines[key].entries.length)
+      .map(([key, label]) => {
+        const english = key === 'owner_cash' ? 'Owner cash' : 'Supplier cash refund';
+        const amount = h('input', { class: 'close-row-amount num', type: 'number', min: '0.01', step: '0.01', required: true,
+          inputmode: 'decimal', 'aria-label': label, 'data-say': `${label}|${english} amount` });
+        return h('form', { class: 'close-row', 'data-kind': key, onsubmit: (event) => {
+          event.preventDefault();
+          if (amount.reportValidity()) ctx.send(`${label} ${amount.value}`, { source: 'button' });
+        } },
+        h('span', { class: 'close-row-label' }, label),
+        h('div', { class: 'galla-close-controls' }, amount,
+          h('button', { type: 'submit', class: 'btn', 'data-say': `${label} likhein|Record ${english}` }, 'Rakam rakhein'),
+          commandButton(`${label} nahi`, `${label} nahi`, ctx, `${label} nahi|No ${english}`)),
+        h('small', { class: 'close-row-note' }, 'Is rakam ko bikri se ghataayenge.'));
+      }),
+    editable ? renderCloseUpi(upiEntries, ctx) : null,
+  );
+}
+
+function editBatchRow(row, meta, ctx, pendingId) {
+  const label = meta.label;
+  const amount = h('input', { class: 'close-row-amount num', type: 'number',
+    value: row.amount_paise == null ? '' : row.amount_paise / 100,
+    step: '0.01', min: ['opening', 'count'].includes(row.kind) ? 0 : '0.01', required: true,
+    inputmode: 'decimal', 'aria-label': label,
+    'data-say': `एंट्री ${row.id} की रकम|entry ${row.id} ki rakam|row ${row.id} amount` });
+  const send = (command) => ctx.send(command, { source: 'button', pendingId });
+  return h('li', {},
+    h('form', { class: 'close-row', 'data-kind': row.kind,
+      'data-corrected': meta.corrected || meta.status === 'correction' ? 'true' : null, onsubmit: (event) => {
+      event.preventDefault();
+      if (amount.reportValidity()) send(`entry ${row.id} rakam ${amount.value}`);
+    } }, h('span', { class: 'close-row-label' }, label),
+    h('div', { class: 'galla-close-controls' }, amount,
+      h('button', { type: 'submit', class: 'btn',
+        'data-say': `एंट्री ${row.id} बदलें|entry ${row.id} badlein|edit row ${row.id}` }, 'Badlein')),
+    h('div', { class: 'close-row-note' },
+      row.note ? h('small', {}, row.note) : null,
+      row.kind === 'cash_repayment' ? h('div', {},
+        h('p', {}, row.customer_name),
+        meta.customers?.map((name) => h('button', { class: 'btn', type: 'button',
+          'data-say': spokenAliases(name, `एंट्री ${row.id} में ${name} चुनें`, `select ${name} for row ${row.id}`),
+          onclick: () => send(`entry ${row.id} khata ${name}`) }, name))) : null)),
+  );
+}
+
+registerCard('galla.close_review', (card, ctx) => {
+  return h('section', { class: 'close-review' },
+    h('h2', { class: 'card-title' }, card.estimate ? 'Close today' : 'Entries dekhiye'),
+    h('ol', { class: 'galla-close-rows' }, card.rows.map((row) => editBatchRow(row, card.row_meta[row.id], ctx, card.pending_id))),
+    card.problems.length ? h('ul', { class: 'close-missing' }, card.problems.map((problem) => h('li', {}, problem))) : null,
+    card.estimate ? closePreview(card.estimate, ctx, true, card.estimate.lines.upi_received.entries) : null,
+  );
+});
+
+function cashBreakdown(value) {
+  return CLOSE_LINES.map(([key, label, sign]) => {
+    const { entries, amount_paise } = value.cash_lines[key];
+    return h('details', { class: 'galla-detail' },
+      h('summary', { 'data-say': spokenAliases(`${label} dekhein`, `show ${LINE_EN[key]}`) },
+        label, h('span', { class: 'num' }, `${sign}${moneyPaise(amount_paise)}`)),
+      entries.length ? dataTable(label, ['Entry', 'Samay', 'Rakam'], entries.map((entry) => [
+        [entry.id ? `#${entry.id}` : '', entry.note].filter(Boolean).join(' · '),
+        entry.created_at ? timeOf(entry.created_at) : '—', moneyPaise(entry.amount_paise),
+      ])) : h('p', { class: 'empty' }, 'Koi entry nahi.'));
+  });
+}
+
+function shareClose(record) {
+  const value = record.evidence;
+  return [
+    `BolDukaan · ${record.business_date} · Close #${record.id}`,
+    `Estimated paid sales ${moneyPaise(value.estimated_paid_sales_paise)}`,
+    ...CLOSE_LINES.map(([key, label, sign]) => `${label} ${sign}${moneyPaise(value.cash_lines[key].amount_paise)}`),
+    `UPI ki bikri +${moneyPaise(value.sale_paise)}`,
+    `Naya udhaar ${moneyPaise(value.udhaar_given_paise)}`,
+    `UPI still to classify ${moneyPaise(value.unclassified_paise)}`,
+    ...value.receipts.map((row) => [
+      row.reference || row.receipt_id, moneyPaise(row.amount_paise), `sale ${moneyPaise(row.sale_paise)}`,
+      `purana udhaar ${moneyPaise(row.old_udhaar_paise)}`, row.statement_match ? 'statement mila' : '',
+    ].filter(Boolean).join(' · ')),
+    ...value.questions,
+    record.original ? `Pehla close #${record.original.id} · ${moneyPaise(record.original.evidence.estimated_paid_sales_paise)}` : '',
+  ].filter(Boolean).join('\n');
+}
+
+export function closeRecord(record, ctx, upiEntries = record.estimate?.lines.upi_received.entries) {
+  const { evidence: value, original } = record;
+  const status = h('span', { role: 'status' });
+  return h('section', { class: 'close-record', 'aria-label': 'Saved day close' },
+    h('header', { class: 'card-head close-record-date' }, h('h2', { class: 'card-title' }, `Close · ${record.business_date}`),
+      h('span', { class: 'pill' }, record.preview ? 'Review' : record.kind === 'correction' ? 'Sudhaar' : 'Saved')),
+    closeTotals(value),
+    original ? h('details', { class: 'galla-detail close-record-correction' },
+      h('summary', { 'data-say': 'Pehla close dekhein|Show original close' },
+        `Pehla close #${original.id} · ${moneyPaise(original.evidence.estimated_paid_sales_paise)}`),
+      closeTotals(original.evidence), receiptEvidence(original.evidence)) : null,
+    h('div', { class: 'close-record-lines' }, cashBreakdown(value)),
+    receiptEvidence(value),
+    ctx && !record.preview ? renderCloseUpi(upiEntries, ctx) : null,
+    value.questions.length ? h('ul', {}, value.questions.map((question) => h('li', {}, question))) : null,
+    record.preview ? null : h('div', { class: 'galla-actions' },
+      h('button', { type: 'button', class: 'btn', 'data-say': 'Share close|Hisaab share karein', onclick: async () => {
+        const text = shareClose(record);
+        try {
+          if (navigator.share) await navigator.share({ text });
+          else {
+            await navigator.clipboard.writeText(text);
+            status.textContent = 'Hisaab copy ho gaya.';
+          }
+        } catch (error) {
+          if (error.name !== 'AbortError') status.textContent = 'Hisaab share nahi hua.';
+        }
+      } }, 'Share close'), status),
+  );
+}
+
+function receiptEvidence(value) {
+  return h('details', { class: 'galla-detail close-record-evidence' },
+    h('summary', { 'data-say': 'UPI ki bikri dekhein|Show UPI sales' }, 'UPI ki bikri',
+      h('span', { class: 'num' }, moneyPaise(value.sale_paise))),
+    value.receipts.length ? dataTable('UPI receipts', ['Receipt', 'Bikri', 'Purana udhaar', 'Baaki'], value.receipts.map((row) => [
+      [row.reference || row.receipt_id, row.statement_match ? 'Statement mila' : ''].filter(Boolean).join(' · '),
+      moneyPaise(row.sale_paise), moneyPaise(row.old_udhaar_paise), moneyPaise(row.unclassified_paise),
+    ])) : h('p', { class: 'empty' }, 'Koi UPI entry nahi.'),
+    value.statement_only.length ? dataTable('Statement ki bina-mili entries', ['Reference', 'Rakam'],
+      value.statement_only.map((row) => [row.reference || timeOf(row.created_at), moneyPaise(row.amount_paise)])) : null,
+  );
+}
+
+registerCard('galla.close_saved', closeRecord);

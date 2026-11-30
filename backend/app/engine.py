@@ -25,12 +25,13 @@ from .fmt import (UNIT_SAY, days_ago_say, days_ago_text, join_en, join_hi, line_
 from .lang.langs import rewrite
 from .lang.chatter import split_chatter
 from .lang.clauses import split_clauses
+from .lang.corrections import correct_inline, has_checkout_price_correction
 from .lang.normalize import Token, canonical, tokenize
 from .lang.lexicon import tags_for
 from .lang.navigation import SCREENS
 from .lang.numbers import read_number
 from .lang.translit import has_devanagari
-from .lang.parse import CustomerRef, ItemReq, Matcher, Parse, parse, parse_price_answer, pretty_name
+from .lang.parse import CustomerRef, ItemReq, Matcher, Parse, parse, parse_normalized, parse_price_answer, pretty_name
 from .services import InvalidRecord, MissingRecord, analytics, credit, inventory, sales
 from .services.inventory import MAX_PAISE, MAX_QTY
 
@@ -372,17 +373,22 @@ class Shop:
     # The command entry point
     # =====================================================================
     def parse_command(self, text: str, matcher: Matcher, language: str | None = None) -> Parse:
-        core = parse(text, matcher, language)
+        normalized = rewrite(text, language)
+        corrected = correct_inline(normalized, matcher)
+        core = parse_normalized(corrected, matcher)
         core.transcript = text
+        if corrected != normalized and has_checkout_price_correction(normalized):
+            core.extra["corrected_spoken_price"] = True
         if core.intent == "set_price":
             return core
         navigates = core.intent.startswith("nav.")
         if navigates and core.intent != "nav.online":
             return core
-        tokens = tokenize(rewrite(text, language))
+        tokens = tokenize(corrected)
         words = [token for token in tokens if not token.sep]
         tags = set().union(*(tags_for(token.key) for token in words))
-        utterance = features.Utterance(text, tokens, words, tags, core, matcher, language)
+        utterance = features.Utterance(text if corrected == normalized else corrected,
+                                       tokens, words, tags, core, matcher, language)
         for feature in features.FEATURES:
             claim = feature.detect(utterance)
             if claim is None:
@@ -502,6 +508,19 @@ class Shop:
         if p.intent == "counter_batch":
             return counter_batch.review(self, p.extra)
         if pending and pending.get("action", {}).get("type") == "counter_batch":
+            action = pending["action"]
+            if pending["card"]["type"] == "galla.batch":
+                return counter_batch.review(self, action)
+            if action.get("close") and p.intent in {"galla.opening", "galla.count"}:
+                row = next((row for row in action["rows"] if row["kind"] == p.extra["kind"]), None)
+                if row and p.extra["amount_paise"] is not None:
+                    return counter_batch.review(self, dict(action, rows=[
+                        dict(entry, amount_paise=p.extra["amount_paise"]) if entry is row else entry
+                        for entry in action["rows"]
+                    ]))
+            if action.get("close") and (p.intent.startswith("upi.") or
+                                       p.intent in {"galla.close", "galla.cash_addition", "galla.reconcile"}):
+                return features.get(p.intent.partition(".")[0]).handle(self.ctx, p)
             correction = counter_batch.edit(self, pending, p.transcript or p.heard, p.extra.get("batch_language"))
             if correction is not None:
                 p.intent = "counter_batch_edit"
@@ -575,6 +594,10 @@ class Shop:
     def _answer_pending(self, p: Parse, pending: dict) -> Reply | None:
         kind = pending["kind"]
         if p.intent in ("deny", "cancel", "undo"):
+            if pending.get("action", {}).get("close"):
+                from .features.galla import cancel_close
+
+                cancel_close(self.ctx, pending["action"])
             self._set_pending(None)
             return Reply("Theek hai, kuch nahi likha.", "ठीक है, कुछ नहीं लिखा।", "ok")
         if kind == "feature":
@@ -880,7 +903,8 @@ class Shop:
             if action.get("checkout"):
                 p = Parse("checkout_udhaar", 1, "", items=items,
                           customer=CustomerRef(**action["customer"]) if action.get("customer") else None,
-                          new_name=CustomerRef(**action["new_name_ref"]) if action.get("new_name_ref") else None)
+                          new_name=CustomerRef(**action["new_name_ref"]) if action.get("new_name_ref") else None,
+                          extra={"corrected_spoken_price": action.get("corrected_spoken_price", False)})
                 return self._start_udhaar_checkout(p, action.get("spoken_amount_paise"))
             return self._add_to_bill(items)
         if kind == "edit_checked":
@@ -923,21 +947,44 @@ class Shop:
         return Reply("Ye kaam abhi nahi hota.", "यह काम अभी नहीं होता।", "error", status="failed")
 
     def _apply_counter_batch(self, action: dict) -> Reply:
-        from .features.galla import day_start
+        from .features.galla import close_evidence, close_message, day_start, reverse_cash, save_close
 
-        if action["day"] is not None and action["day"] != day_start(self.ctx.now()).date().isoformat():
+        at = self.ctx.now()
+        if action["day"] is not None and action["day"] != day_start(at).date().isoformat():
             return Reply("Din badal gaya. Aaj ka hisaab phir boliye.", "दिन बदल गया। आज का हिसाब फिर बोलिए।",
                          "warn", status="failed")
         kinds = {row["kind"] for row in action["rows"]}
-        if "count" in kinds and "opening" not in kinds and not counter_batch.opening_exists(self):
+        opening = counter_batch.opening_snapshot(self)
+        if kinds & {"opening", "count"} and opening != action.get("opening"):
             return counter_batch.review(self, action)
+        if action.get("close"):
+            evidence = close_evidence(self.ctx, action["day"], at, action["rows"], action.get("cash_checked", ()))
+            if (evidence["receipts"] != action.get("reviewed_receipts")
+                    or evidence["statement_only"] != action.get("reviewed_statement_only")):
+                return counter_batch.review(self, action)
+            try:
+                with self._batch_transaction():
+                    saved = save_close(self.ctx, action["rows"], action)
+                    self.push_undo({"feature": "galla", "label": "Aaj ka hisaab", "close_id": saved["close_id"]})
+            except (ValueError, MissingRecord):
+                return Reply("Hisaab badal gaya. Entries phir boliye.", "हिसाब बदल गया। एंट्रियाँ फिर बोलिए।",
+                             "warn", status="failed")
+            text, say = close_message(saved["evidence"])
+            return Reply(f"Hisaab save kiya. {text}", f"हिसाब लिख दिया। {say}", card=saved)
         rows = sorted(action["rows"], key=lambda row: row["kind"] == "count")
         entries = []
         count = None
+        replaced_opening = None
         self._batch_undo = entries
         try:
             with self._batch_transaction():
                 for row in rows:
+                    if row["kind"] == "opening" and opening:
+                        if opening["amount_paise"] == row["amount_paise"]:
+                            continue
+                        if not reverse_cash(self.db, self.shop_id, opening["id"], at):
+                            raise InvalidRecord("opening changed")
+                        replaced_opening = opening
                     reply = self._run_action(counter_batch.entry_action(row))
                     if reply.status != "done":
                         raise _AbortBatch(reply)
@@ -945,14 +992,15 @@ class Shop:
                         count = reply
         except _AbortBatch as aborted:
             return aborted.reply
-        except (InvalidRecord, MissingRecord):
+        except (ValueError, MissingRecord):
             return Reply("Hisaab badal gaya. Entries phir boliye.", "हिसाब बदल गया। एंट्रियाँ फिर बोलिए।",
                          "warn", status="failed")
         finally:
             self._batch_undo = None
         self.push_undo({"type": "counter_batch", "entries": entries, "label": "Galle aur khaate ki entries",
-                        "has_udhaar": True})
-        text, say = f"{len(rows)} entries likh di.", f"{len(rows)} एंट्रियाँ लिख दीं।"
+                        "has_udhaar": True, "replaced_opening": replaced_opening})
+        row_count = len(rows) - int("opening" in kinds and opening is not None and replaced_opening is None)
+        text, say = f"{row_count} entries likh di.", f"{row_count} एंट्रियाँ लिख दीं।"
         if count:
             return Reply(f"{text} {count.text}", f"{say} {count.say}", card=count.card)
         return Reply(text, say)
@@ -1327,6 +1375,7 @@ class Shop:
         spoken_amount_paise = _positive_paise(p.amount)
         action = {"type": "add_checked", "checkout": True, "items": [asdict(item) for item in p.items],
                   "spoken_amount_paise": spoken_amount_paise,
+                  "corrected_spoken_price": p.extra.get("corrected_spoken_price", False),
                   "customer": asdict(p.customer) if p.customer else None,
                   "new_name_ref": asdict(p.new_name) if p.new_name else None}
         warning = self._check_items(p.items, action)
@@ -1348,6 +1397,7 @@ class Shop:
         if spoken_amount_paise is not None and added and len(added) == len(p.items):
             price_check = {
                 "spoken_amount_paise": spoken_amount_paise,
+                "corrected_spoken_price": p.extra.get("corrected_spoken_price", False),
                 "spoken_items": [{"product_id": product["id"], "qty": qty} for product, qty in added],
             }
         return self._start_checkout(p, "udhaar_bill", [_payment("udhaar", total)], total, price_check=price_check)
@@ -1646,12 +1696,23 @@ class Shop:
         if not entry:
             return Reply("Hatane ke liye kuch nahi hai.", "हटाने के लिए कुछ नहीं है।", "warn", status="failed")
         if entry.get("type") == "counter_batch":
+            from .features.galla import day_start, register_cash
+
             try:
                 with self._batch_transaction():
                     for item in reversed(entry["entries"]):
                         reply = self._undo_entry(p, item)
                         if reply.status != "done":
                             raise _AbortBatch(reply)
+                    if old := entry.get("replaced_opening"):
+                        at = self.ctx.now()
+                        originally = parse_iso(old["created_at"])
+                        restored = register_cash(self.db, self.shop_id, at if day_start(at) == day_start(originally) else originally,
+                                                 "opening", old["amount_paise"], old["note"])
+                        if restored is None:
+                            raise _AbortBatch(Reply("Shuru ka galla badal gaya. Entries waapas nahi hui.",
+                                                    "शुरू का गल्ला बदल गया। एंट्रियाँ वापस नहीं हुईं।",
+                                                    "warn", status="failed"))
             except _AbortBatch as aborted:
                 self.push_undo(entry)
                 return aborted.reply
@@ -1893,7 +1954,7 @@ def _locked_state(state: dict) -> dict:
         return dict(bill, customer_id=None, customer_name=None, label=f"Bill {bill['id'][1:]}")
 
     pending = state["pending"]
-    if pending and (pending.get("card") or {}).get("type") == "galla.batch":
+    if pending and (pending.get("card") or {}).get("type") in {"galla.batch", "galla.close_review"}:
         pending = None
     return dict(
         state, shop=dict(state["shop"], pin_set=True, locked=True),

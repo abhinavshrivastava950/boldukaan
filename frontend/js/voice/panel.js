@@ -10,6 +10,7 @@ export const flowShortcut = android
 export function createVoicePanel(settingsRoot, bubbleRoot) {
   settingsRoot.innerHTML = `
     <div class="voice-settings">
+      <span class="wake-indicator" data-voice="wake-indicator" data-state="off" role="status">Mic off</span>
       <label>Speech language <select data-voice="language" data-say="बोलने की भाषा|bolne ki bhasha|speech language"></select></label>
       <button class="btn" type="button" data-voice="open" aria-expanded="false" data-say="आवाज़ के विकल्प|awaaz ke vikalp|voice options">Voice options</button>
       <button class="btn" type="button" data-voice="ears" aria-pressed="false" data-say="ears mode|start ears mode|sunne ka mode|सुनने का मोड">Ears mode</button>

@@ -168,6 +168,45 @@ def test_payment_and_undo_are_append_only(shop):
     assert types[-2:] == ["payment", "reversal"]  # corrected, not erased
 
 
+@pytest.mark.parametrize("marker", [
+    "nahi", "no wait", "matlab", "arre nahi", "sorry", "galti se",
+    "नहीं", "नो वेट", "अरे नहीं", "मतलब", "सॉरी", "गलती से",
+])
+def test_inline_self_correction_reads_back_replacement_payment(shop, marker):
+    fatima = credit.add_customer(shop.ctx, "Fatima Begum", "फ़ातिमा बेगम")
+    result = say(shop, f"Fatima ne 1200 {marker} 1000 diye")
+    assert result["intent"] == "record_payment"
+    assert result["status"] == "asked"
+    assert "Fatima Begum se ₹1,000 jama karun?" in result["reply"]["text"]
+    assert "₹1,200" not in result["reply"]["text"]
+    assert shop.balance(fatima) == 0
+    assert say(shop, "haan")["status"] == "done"
+    assert shop.balance(fatima) == -100000
+
+
+def test_inline_self_correction_handles_quantity_money_and_names(shop):
+    bill = say(shop, "do kilo, nahi teen kilo cheeni")["state"]["bill"]
+    assert [(item["name"], item["qty"]) for item in bill["items"]] == [("Cheeni", 3)]
+    total = bill["total_paise"]
+    bill = say(shop, "tel 1500 nahi 140 ka")["state"]["bill"]
+    assert bill["total_paise"] == total + 14000
+    ramesh_before = balance(shop, "Ramesh Kumar")
+    mohan_before = balance(shop, "Mohan Lal")
+    result = say(shop, "Ramesh, nahi Mohan ko 200 udhaar")
+    assert "Mohan Lal ke khaate mein ₹200" in result["reply"]["text"]
+    assert balance(shop, "Mohan Lal") == mohan_before
+    say(shop, "haan")
+    assert balance(shop, "Mohan Lal") == mohan_before + 20000
+    assert balance(shop, "Ramesh Kumar") == ramesh_before
+
+
+def test_plain_negation_stays_an_item_removal(shop):
+    say(shop, "ek bread")
+    result = say(shop, "bread nahi chahiye")
+    assert result["intent"] == "remove_item"
+    assert not result["state"]["bill"]["items"]
+
+
 def test_undo_paid_bill_puts_goods_back_on_counter(shop):
     sales_before = shop.today()["sales_total_paise"]
     say(shop, "do kilo cheeni aur ek Maggi")

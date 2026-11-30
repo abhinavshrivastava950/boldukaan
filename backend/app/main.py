@@ -54,7 +54,7 @@ SelectedShop = Annotated[Shop, Depends(get_shop)]
 
 class Command(BaseModel):
     text: str = Field(..., max_length=500)
-    source: Literal["voice", "text", "chip", "button", "flow", "share", "stt", "offline"] = "text"
+    source: Literal["voice", "text", "chip", "button", "flow", "share", "stt", "offline", "link"] = "text"
     language: str | None = Field(None, max_length=35)
     id: str | None = Field(None, max_length=64, description="optional request id; a retry with the same id is not applied twice")
     pending_id: str | None = Field(None, max_length=64)

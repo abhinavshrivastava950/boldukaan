@@ -45,13 +45,21 @@
 
 ## 4. Coordinated Markup & View Contracts
 
+- **Close today (`frontend/js/features/insights.js`):** the Galla view exposes `#close-today.close-today`, `#close-today-summary.close-today-summary`, `.close-today-head`, `.close-today-sales`, `.close-today-totals` / `.close-today-total`, `#close-today-classification.close-today-classification`, and `#close-today-review.close-today-review`. The summary shows sales basis, cash and UPI sales, new udhaar, repayments, expenses, counted cash, and expected cash. The review slot holds estimate evidence and the command reply sheet continues to host typed review cards.
+- **Ears mode shell (`frontend/index.html`):** Awaaz can open `#ears-mode[data-ears-shell]` as a modal dialog, announce recognized text in `[data-ears-heard]`, the spoken reply in `[data-ears-reply]`, and voice-confirmation buttons in `[data-ears-actions]`. `[data-ears-exit]` is the exit control. Chitrakar owns its visual styling; this shell defines the structure and live regions.
+
 - **Simple home (`styles.css`, `css/shell.css`):**
   - `#counter-view.simple-home`, `.home-voice`, `.home-ledger`
   - `#today.home-hisaab` with `.home-hisaab-metrics` / `.home-hisaab-metric` (plus `.today .tiles` / `.tile`) in a responsive 2-column UPI grid (`1fr` below `350px`), hiding `.sales-chart` on home.
   - `#khata.home-dues` with `.khata-list` / `.khata-row` / `.khata-amount` (`28px`, clean 2-line grid without avatars).
 - **Cash-memo hooks (`styles.css`):** `#bill`, `.cash-memo-head` (`.cash-memo-shop`, `.cash-memo-label`, `.cash-memo-date`), `.cash-memo-closed` (`.cash-memo-closed-label`), and `.cash-memo-stamp[data-payment="paid"|"udhaar"|"split"]`.
 - **Phone `'More'` navigation (`css/shell.css`):** `<nav class="view-nav">` 5-tab bar (`Counter`, `Khata`, `Stock`, `Galla`, `More`) opening `<dialog class="drawer view-more">` / `.view-more-sheet` / `.more-sheet` (`50px+` `.view-tab` / `.more-sheet-item` rows for `Bills`, `Suppliers`, `Online`, `Settings`).
-- **All secondary views restyled:** `styles.css`, `css/shell.css`, `css/galla.css`, `css/stock.css`, `css/upi.css`, `css/online.css`, `css/requests.css`, `css/score.css`, `css/supplier.css`, `css/importer.css`, `styleguide.html`.
+- **Global reply sheet & per-screen hints (`css/shell.css`, `styles.css`):** `#reply-sheet` / `.reply-sheet` harmonized on `--card` with uniform source/tone perimeter borders (zero coloured left stripes) and `200%` zoom height safety; `#chips-label.screen-hint-copy` + wrapping `48px+` `.chip` examples above the voice composer.
+- **Wave 5 · Close Today (`css/galla.css`, `css/upi.css`, `css/shell.css`):**
+  - `.close-today`, `.close-review`, `.close-row[data-kind="opening"|"payout"|"cash_repayment"|"count"|"owner_cash"|"supplier_refund"]` with small text kind tags (`Shuruat`, `Galle se diye`, `Nakad jama`, `Galla ginti`, `Owner cash`, `Supplier refund` — zero coloured left stripes), `.close-row-label`, `.close-row-amount` text or `<input>`, `.close-row-note`, `.close-estimate` (`.close-estimate-label`, `.close-estimate-amount`), `.close-unclassified` (`.close-unclassified-amount`), `.close-missing`, `.close-classify` (`.upi-classify-row`, `.upi-classify-btn[data-choice="sale"|"old_udhaar"|"split"]`), `.close-record` (`.close-record-date`, `.close-record-lines`, `.close-record-evidence`, `.close-record-correction`), and `.btn-no-bill-close`.
+- **Wave 5 · Hands-Free Ears Mode & Wake Indicator (`css/shell.css`):**
+  - `body[data-ears="on"]`, `.ears` full-screen calm `--paper` stage (`.ears-state[data-state="sleeping"|"waking"|"listening"|"thinking"|"speaking"|"asking"]`, large `.ears-heard` & `.ears-reply` `22px–44px`, `56px` `.ears-actions` buttons with `[data-say]`, `52px` `.ears-exit`, zero glow), plus header `.wake-indicator[data-state="off"|"sleeping"|"listening"]`.
+- **All secondary views restyled:** `styles.css`, `css/shell.css`, `css/galla.css`, `css/stock.css`, `css/upi.css`, `css/online.css`, `css/requests.css`, `css/score.css`, `css/supplier.css`, `css/importer.css`, `css/tour.css`, `styleguide.html`.
 
 ---
 

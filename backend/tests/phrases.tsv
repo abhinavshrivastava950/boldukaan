@@ -157,6 +157,15 @@ Raamesh ne 150 rupaye diye	record_payment		Ramesh Kumar	150
 Sohan se 150 mile	record_payment		+Sohan	150
 Sohan Lal paid 150	record_payment		+Sohan Lal	150
 Sharma ji ko 100 udhaar likho	credit_amount		Sunil Sharma	100
+Ramesh ne 1200 no wait 1000 diye	record_payment		Ramesh Kumar	1000
+रमेश ने 1200 अरे नहीं 1000 दिए	record_payment		Ramesh Kumar	1000
+tel 1500 nahi 140 ka	add_items	0.8485 litre Sarson Tel		140
+tel 1500 nahi 140 ka udhaar Ramesh ko	checkout_udhaar	0.8485 litre Sarson Tel	Ramesh Kumar	140
+Pintu auto ko 1 packet tel 1500 rupaye udhaar likh do are ruko 140 ka hai	checkout_udhaar	1 litre Sarson Tel	+Pintu Auto	140
+do kilo, nahi teen kilo cheeni	add_items	3 kg Cheeni
+दो किलो, नहीं तीन किलो चीनी	add_items	3 kg Cheeni
+Ramesh, nahi Mohan ko 200 udhaar	credit_amount		Mohan Lal	200
+रमेश, नहीं मोहन को 200 उधार	credit_amount		Mohan Lal	200
 # Spoken yes/no and total dues, found in live voice testing (30 Nov)
 हाँ, लिख दो।	confirm
 haan kar do	confirm

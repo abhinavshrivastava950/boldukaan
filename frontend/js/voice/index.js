@@ -49,7 +49,7 @@ export function mountVoice(ctx, {
 } = {}) {
   const controls = createVoicePanel(settingsRoot, bubbleRoot);
   const gate = createWakeGate();
-  const ears = createEars(bubbleRoot, stop);
+  const ears = createEars(bubbleRoot, stop, (text, source) => (ctx.route ?? ctx.send)(text, { source, language }));
   let handsFree = false;
   let earsActive = false;
   let pendingReply = false;
@@ -172,6 +172,8 @@ export function mountVoice(ctx, {
       : 'बिना हाथ लगाए|bina haath lagaye|turn on hands-free|hands-free';
     controls.ears.disabled = flowEnabled;
     controls.ears.setAttribute('aria-pressed', String(earsActive));
+    controls['wake-indicator'].dataset.state = !handsFree ? 'off' : voice.listening ? 'listening' : 'sleeping';
+    controls['wake-indicator'].textContent = !handsFree ? 'Mic off' : voice.listening ? 'Sun raha hai' : 'Wake word ready';
     controls.review.hidden = !previewField;
     controls.preview.textContent = previewField?.value.trim() ?? '';
     const command = previewField === inlineField() || previewField === controls.draft;
@@ -180,7 +182,7 @@ export function mountVoice(ctx, {
     controls.use.hidden = !command;
     controls.use.disabled = sending;
     if (earsActive) {
-      ears.update({ mode: error || (speaker.speaking ? 'Jawab bol raha hai…' : prompt), transcript, reply });
+      ears.update({ mode: error || (speaker.speaking ? 'Jawab bol raha hai…' : prompt), transcript, reply, asking: pendingReply });
     }
   }
 

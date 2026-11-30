@@ -44,7 +44,10 @@ export function mountSetup(dialog, { prefs, voice, pause, create, demo, onComple
         <p data-setup="flow-status" role="status"></p>
         <p>BolDukaan mein Wispr Flow ka text pehle dikhta hai. Chalane ke liye Run command dabaiye ya Enter dabaiye.</p>
       </div>
-      <button type="button" class="btn btn--primary" data-setup="next" data-say="आगे बढ़ें|aage badhein|continue|next">आगे बढ़ें <span lang="en">Continue</span></button>
+      <div class="setup-actions">
+        <button type="button" class="btn" data-setup="try-close" data-say="बिना बिल हिसाब बंद करें|aaj ka close shuru karein|try a no-bill close">Try a no-bill close</button>
+        <button type="button" class="btn btn--primary" data-setup="next" data-say="आगे बढ़ें|aage badhein|continue|next">आगे बढ़ें <span lang="en">Continue</span></button>
+      </div>
     </section>
     <section class="setup-step" data-setup="shop-step" aria-labelledby="setup-shop-title" hidden>
       <h2 class="card-title" id="setup-shop-title" tabindex="-1"><span lang="hi">अपनी दुकान शुरू करें</span> <span class="card-title-en">Start your shop</span></h2>
@@ -79,6 +82,7 @@ export function mountSetup(dialog, { prefs, voice, pause, create, demo, onComple
 
   const controls = Object.fromEntries(Array.from(dialog.querySelectorAll('[data-setup]'),
     (node) => [node.dataset.setup, node]));
+  controls['try-close'].classList.add('btn-no-bill-close');
   const fieldset = controls.form.querySelector('fieldset');
   const fields = controls.form.elements;
   let required = prefs.get(completeKey, '') !== '1';
@@ -178,7 +182,7 @@ export function mountSetup(dialog, { prefs, voice, pause, create, demo, onComple
     controls.language.value = options.some(([code]) => code === voice.language) ? voice.language : options[0][0];
   }
 
-  async function select(action, upi = '') {
+  async function select(action, upi = '', tryClose = false) {
     if (working) return;
     working = true;
     stop();
@@ -195,7 +199,7 @@ export function mountSetup(dialog, { prefs, voice, pause, create, demo, onComple
       controls.form.reset();
       draftNames = draftKey = null;
       dialog.close();
-      onComplete({ demo: action === demo, upi });
+      onComplete({ demo: action === demo, upi, tryClose });
     } catch {
       controls['shop-status'].textContent = 'दुकान नहीं खुली। Internet check karke dobara try karein.';
     } finally {
@@ -230,6 +234,7 @@ export function mountSetup(dialog, { prefs, voice, pause, create, demo, onComple
   controls['owner-mic'].addEventListener('click', () => record(fields.owner));
   controls.next.addEventListener('click', () => chooseStep(true));
   controls.back.addEventListener('click', () => chooseStep(false));
+  controls['try-close'].addEventListener('click', () => void select(demo, '', true));
   controls.close.addEventListener('click', () => dialog.close());
   dialog.addEventListener('cancel', (event) => { if (required || working) event.preventDefault(); });
   dialog.addEventListener('close', stop);

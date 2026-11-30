@@ -250,19 +250,19 @@ Writes through REST follow the same validation as voice and accept an
 
 ### 6.1 Screen-facing contracts (_binding_)
 
-**Multi-entry review** — a single utterance with several drawer or khata entries
-returns an asked reply with `card.type = "galla.batch"`. The review is also
-available at `state.pending.card`. The card has `rows`, `ready`, `problems`,
-and `unresolved` (unrecognized clauses). Each row has a stable, 1-based `id`,
-`kind` (`opening`, `payout`, `repayment`, `credit`, or `count`), `label`,
-`amount_paise`, `note`, `pay_mode`, `customer_id`, `customer_name`, and
-`missing`. Rows that still need a customer may include `customers` with the
-suggested full names. Amounts and customer IDs can be null while a review is
-incomplete. If a count needs an opening float, the engine adds a row for it.
-Use the confirmation action's `pending_id` for taps. Confirmation writes the
-reviewed entries in one transaction, recording the count after its inputs.
-The closing reply uses the usual `galla.count` card. One undo reverses the
-entire batch.
+**Multi-entry close review** — the engine passes parsed rows to Galla and
+returns `card.type = "galla.close_review"`, also available at
+`state.pending.card`. The card has `rows`, `pending_id`, `ready`,
+`problems`, `unresolved`, and `row_meta`. Rows contain `id` (1-based,
+in spoken order), `kind`, `amount_paise`, `note`, `customer_id`, and
+`customer_name`. Kinds are `opening`, `payout`, `cash_repayment`, `count`,
+`owner_cash`, and `supplier_refund`. Display labels, missing fields and
+suggested customers are keyed by row ID in `row_meta`. A matching opening
+float stays in the review and is reused. A changed float shows both
+amounts so the shopkeeper can review the correction.
+
+Confirmation posts the rows in one transaction, recording the count after
+its inputs. One undo reverses the entries and the saved close.
 
 The open review accepts corrections such as `260 nahi 250`,
 `Ramesh nahi Mohan`, and `dusri entry 250 karo`. Screen controls may send
@@ -270,6 +270,12 @@ The open review accepts corrections such as `260 nahi 250`,
 Each applied correction reads back the draft and issues a new confirmation
 ID. An ambiguous correction keeps the review open and asks for the row number
 or full customer name.
+
+**Inline voice corrections** — a correction inside the original utterance
+updates the affected name, amount or quantity before intent parsing.
+For example, `Ramesh, nahi Mohan ko 200 udhaar` reads back Mohan's account
+and `do kilo, nahi teen kilo cheeni` adds 3 kg. The original transcript
+remains in the command history.
 
 **Chained commands** — submit the transcript after the wake word to
 `POST /api/command`. A chain starts with a screen command, followed by
@@ -368,6 +374,27 @@ float support a cash plus UPI sales estimate. Otherwise `basis: "bills"` and
 `counted_cash_paise` is null before a count. `expected_cash_paise` is null when
 there are no bills or no opening record for a drawer comparison. `collected_paise`
 includes cash and UPI khata repayments. `updated_at` is the IST reporting cutoff.
+
+**Close today** uses `state.features.galla.close_today` for the active shop.
+`day` is the IST business date. `draft` exposes a saved review ID and
+projected evidence. `record` is the saved close for that date and
+`updated_evidence` shows newer UPI details pending reconciliation.
+`yesterday` provides the preceding day's saved record. A `galla.close_review`
+card gives numbered editable rows and one confirmation. On confirmation the
+drawer, khata and close entries post together and share one undo.
+
+Close evidence includes signed cash lines with source entries, sale and
+old-udhaar parts of each UPI receipt, unclassified UPI, new udhaar and open
+questions. Only classified sales UPI enters the paid-sales estimate.
+`galla.close_saved` carries the dated record and its original version when
+showing a statement correction. A statement-only entry remains a question
+until it is recorded and classified. Confirmed corrections append a revision.
+An opening row matching today's float reuses the original entry. A different
+amount appends an opening revision. Reversing the close restores the original
+active opening and reverses all rows written by that close.
+Both cards expose the UPI controls' receipt rows at
+`estimate.lines.upi_received.entries`. Each row includes `receipt_id`,
+`classification_id`, `sale_paise`, `old_udhaar_paise`, and `unclassified_paise`.
 
 `state.features.upi.today` supplies the corresponding UPI receipt detail as
 `{received_paise, khata_paise, unassigned_paise}`. Range traces come from
