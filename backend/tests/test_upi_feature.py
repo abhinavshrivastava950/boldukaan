@@ -209,7 +209,10 @@ def test_inbox_bill_payment_joins_book_reconciliation_and_void(counter):
     posted = _post_statement(request, _StatementBody(csv=csv))
     assert len(posted["matched"]) == 1
     assert counter.handle("galat ho gaya")["status"] == "done"
-    assert counter.handle("UPI milao")["card"]["statement_only"][0]["reference"] == "DEMO0005"
+    card = counter.handle("UPI milao")["card"]
+    assert card["matched"][0]["book"]["id"].startswith("upi_inbox:")
+    assert not card["statement_only"]
+    assert counter.state()["features"]["upi"]["inbox"][0]["matched"] is False
     assert len(counter.db.q("SELECT id FROM upi_statements")) == 1
 
 
@@ -240,6 +243,22 @@ def test_statement_retries_use_the_original_upload(counter):
     assert len(counter.db.q("SELECT id FROM upi_statements")) == 1
     counter.reset()
     assert not counter.db.q("SELECT request_key FROM upi_statement_requests")
+
+
+def test_reconciliation_keeps_older_matches_across_overlapping_uploads(counter):
+    request = Request({"type": "http", "app": app})
+    counter.handle("You received Rs 150 on 03/04/2025. UPI Ref WAVE6401")
+    header = "timestamp,amount,reference\n"
+    first_row = "2025-04-03T10:00:00,150,WAVE6401\n"
+    second_row = "2025-04-04T10:00:00,90,WAVE6402\n"
+    first = _post_statement(request, _StatementBody(csv=header + first_row), "first")
+    assert len(first["matched"]) == 1
+    second = _post_statement(request, _StatementBody(csv=header + second_row), "second")
+    assert second["matched"] == first["matched"]
+    assert [row["reference"] for row in second["statement_only"]] == ["WAVE6402"]
+    overlap = _post_statement(request, _StatementBody(csv=header + second_row + first_row), "overlap")
+    assert overlap == second == counter.handle("UPI milao")["card"]
+    assert _post_statement(request, _StatementBody(csv=header), "first") == second
 
 
 def test_named_bill_and_khata_are_distinct_inbox_targets(counter):
