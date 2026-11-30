@@ -171,3 +171,22 @@ def test_bare_close_today_asks_one_plain_question_at_a_time(shop, monkeypatch):
     assert opened["card"]["ready"]
     assert [row["amount_paise"] for row in opened["card"]["rows"]] == [50000, 420000]
     assert shop.handle("haan")["status"] == "done"
+
+
+def test_later_upi_decision_exposes_the_live_difference_and_readback(shop, monkeypatch):
+    monkeypatch.setattr(features, "now", lambda: NOW)
+    receipt = receive(shop, 150, "DEMO1610")
+    approve(shop, shop.handle("Subah 500 the aur ab galle mein 4200 hain"))
+    approve(shop, shop.handle(f"UPI classify {receipt} sale"))
+    view = shop.handle("close today")
+    saved = view["card"]
+    assert "₹3,850" in view["reply"]["text"] and "₹3,700" in view["reply"]["text"]
+    assert saved["evidence"]["estimated_paid_sales_paise"] == 370000
+    assert saved["update"]["evidence"]["estimated_paid_sales_paise"] == 385000
+    assert saved["update"]["sales_delta_paise"] == 15000
+    assert saved["update"]["unclassified_delta_paise"] == -15000
+    assert view["state"]["features"]["galla"]["close_today"]["record"] == saved
+    edited = approve(shop, shop.handle("close update karo"))["card"]
+    assert edited["evidence"]["estimated_paid_sales_paise"] == 385000
+    assert "update" not in shop.state()["features"]["galla"]["close_today"]["record"]
+    assert edited["original"]["id"] == saved["id"]
