@@ -2,7 +2,8 @@ from fastapi import Request
 
 from app.db import Database, IST, iso
 from app.engine import Shop
-from app.features.upi import _ClassificationBody, _classifications, _propose_classification
+from app.features import upi_classification
+from app.features.upi import _ClassificationBody, _StatementBody, _classifications, _post_statement, _propose_classification
 from app.main import app
 from app.services.shops import create
 
@@ -90,6 +91,62 @@ def test_owner_transfer_is_gross_upi_but_excluded_from_sales_and_open_amount(set
     assert shop.state()["features"]["upi"]["today"]["received_paise"] == 15000
     assert shop.handle("galat ho gaya")["status"] == "done"
     assert _classifications(request)["unclassified_paise"] == 15000
+
+
+def test_statement_only_credit_can_be_classified_through_api_and_undone(set_app_shop):
+    shop = Shop(Database(":memory:"))
+    set_app_shop(shop)
+    cid = next(row["id"] for row in shop.customers() if row["name"] == "Ramesh Kumar")
+    balance = shop.balance(cid)
+    csv = f"timestamp,amount,reference\n{iso(shop.ctx.now())},125,WAVE6901"
+    request = Request({"type": "http", "app": app})
+    receipt = _post_statement(request, _StatementBody(csv=csv))["statement_only"][0]
+    assert receipt["classifiable"]
+    rid = receipt["receipt_id"]
+    current = _classifications(request)
+    assert current["entries"][0]["receipt_id"] == rid
+    assert current["unclassified_paise"] == 12500
+    assert not shop.db.q("SELECT id FROM upi_inbox")
+
+    draft = _propose_classification(request, rid, _ClassificationBody(kind="old_udhaar"))
+    assert "Kiska khata?" in draft["reply"]["text"]
+    assert shop.handle("Ramesh Kumar")["state"]["pending"]["kind"] == "confirm"
+    assert shop.balance(cid) == balance
+    assert shop.handle("haan")["status"] == "done"
+    assert shop.balance(cid) == balance - 12500
+    assert shop.handle("You received Rs 125 from Ramesh Kumar. UPI Ref WAVE6901")["status"] == "done"
+    current = _classifications(request)
+    assert [row["receipt_id"] for row in current["entries"]] == [rid]
+    assert current["old_udhaar_paise"] == 12500
+    assert shop.state()["features"]["upi"]["today"]["received_paise"] == 12500
+    assert shop.handle("galat ho gaya")["status"] == "done"
+    assert shop.balance(cid) == balance
+    assert _classifications(request)["unclassified_paise"] == 12500
+    assert _propose_classification(request, rid, _ClassificationBody(kind="sale"))["status"] == "asked"
+    assert shop.handle("haan")["status"] == "done"
+    assert _classifications(request)["sale_paise"] == 12500
+
+
+def test_statement_reference_conflict_does_not_double_count_or_offer_classification(set_app_shop):
+    shop = Shop(Database(":memory:"))
+    set_app_shop(shop)
+    shop.handle("You received Rs 125. UPI Ref WAVE6902")
+    csv = f"timestamp,amount,reference\n{iso(shop.ctx.now())},135,WAVE6902"
+    request = Request({"type": "http", "app": app})
+    receipt = _post_statement(request, _StatementBody(csv=csv))["statement_only"][0]
+    assert not receipt["classifiable"]
+    assert shop.state()["features"]["upi"]["today"]["received_paise"] == 12500
+    assert _propose_classification(request, receipt["receipt_id"], _ClassificationBody(kind="sale"))["status"] == "failed"
+
+
+def test_legacy_udhaar_allocation_without_ledger_payment_needs_customer(set_app_shop):
+    shop = Shop(Database(":memory:"))
+    set_app_shop(shop)
+    rid = _receipt(shop)
+    upi_classification.append_classification(shop.ctx, rid, 3000, 12000)
+    amounts = _classifications(Request({"type": "http", "app": app}))
+    assert (amounts["sale_paise"], amounts["old_udhaar_paise"], amounts["unclassified_paise"]) == (3000, 0, 12000)
+    assert shop.handle(f"UPI {rid} ₹120 purana udhaar, ₹30 aaj ki sale")["state"]["pending"]["kind"] == "feature"
 
 
 def test_classification_is_shop_scoped_and_booked_receipt_cannot_be_reallocated():
