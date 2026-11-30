@@ -12,6 +12,7 @@ from ..db import IST, iso
 from ..lang.lexicon import UNIT_KEYS
 from ..lang.normalize import tokenize
 from ..lang.numbers import word_value
+from ..services import InvalidRecord, credit
 from . import Feature
 from .close_today import latest_close
 from .expenses import expense_entries, has_phrase, spoken_amount
@@ -275,6 +276,9 @@ _PHONE_END = re.compile(r"\s+(?:kar do|likh do|save karo|कर दो|लिख
 
 
 def parse_insight(text, tokens):
+    if any(has_phrase(tokens, phrase) for phrase in ("maaf kar do", "maaf karo", "माफ़ कर दो", "माफ़ करो")):
+        if any(has_phrase(tokens, marker) for marker in ("ka", "ki", "ke", "khata", "udhaar")):
+            return {"op": "write_off", "amount_paise": spoken_amount(tokens)}
     if any(has_phrase(tokens, phrase) for phrase in ("hafte ka hisaab", "pichhle saat din ki bikri", "हफ़्ते का हिसाब")):
         return {"op": "week"}
     if any(has_phrase(tokens, phrase) for phrase in ("aaj ki bikri kitni hui", "आज की बिक्री कितनी हुई")):
@@ -386,6 +390,14 @@ class InsightsFeature(Feature):
         at = ctx.now()
         action = {"feature": self.name, **{key: value for key, value in p.extra.items() if key != "strong"}}
         op = action["op"]
+        if op == "write_off":
+            if not p.customer or not p.customer.ids:
+                return Reply("Jis khate se udhaar maaf karna hai, uska poora naam boliye.",
+                             "जिस खाते से उधार माफ़ करना है, उसका पूरा नाम बोलिए।", "ask", status="asked")
+            if not action["amount_paise"]:
+                return Reply("Kitne rupaye maaf karne hain? Naam aur rakam boliye.",
+                             "कितने रुपये माफ़ करने हैं? नाम और रकम बोलिए।", "ask", status="asked")
+            return ctx.shop.resolve_customer(p, {**action, "op": "review_write_off"}, confirm=False)
         if op in ("day", "sales"):
             report = day_summary(ctx.db, ctx.shop_id, at)
             report["upi_received_paise"] = ctx.shop.today().get("upi_received_paise", report["sales_paise"]["upi"])
@@ -510,6 +522,25 @@ class InsightsFeature(Feature):
         from ..engine import Reply
 
         cid, op = action["customer_id"], action["op"]
+        if op in ("review_write_off", "write_off"):
+            amount = action["amount_paise"]
+            current = ctx.shop.customer(cid)
+            balance = ctx.shop.balance(cid)
+            if amount > balance:
+                return Reply(f"{current['name']} ka sirf {fmt.money(max(balance, 0))} udhaar baaki hai.",
+                             f"{current['name_hi']} का सिर्फ़ {fmt.money_say(max(balance, 0))} उधार बाकी है।",
+                             "warn", status="failed")
+            if op == "review_write_off":
+                return ctx.shop.confirm(dict(action, op="write_off"),
+                                        f"{current['name']} ke khaate se {fmt.money(amount)} maaf karun?",
+                                        f"{current['name_hi']} के खाते से {fmt.money_say(amount)} माफ़ करूँ?")
+            try:
+                entry_id = credit.write_off(ctx, cid, amount)
+            except InvalidRecord:
+                return Reply("Udhaar badal gaya. Dobara boliye.", "उधार बदल गया। दोबारा बोलिए।", "warn", status="failed")
+            ctx.shop.push_undo({"feature": self.name, "label": "Udhaar maaf", "write_off_id": entry_id})
+            return Reply(f"{fmt.money(amount)} udhaar maaf kiya.", f"{fmt.money_say(amount)} उधार माफ़ किया।",
+                         highlight={"type": "customer", "id": cid})
         if op == "latest":
             return self._trace(ctx, latest_bill_id(ctx.db, ctx.shop_id, cid))
         entry_id = change_setting(ctx.db, ctx.shop_id, cid, ctx.now(), op, action["value"])
@@ -520,6 +551,10 @@ class InsightsFeature(Feature):
     def undo(self, ctx, entry):
         from ..engine import Reply
 
+        if entry.get("write_off_id"):
+            if credit.reverse(ctx, entry["write_off_id"], "Udhaar maafi radd"):
+                return Reply("Maaf kiya udhaar wapas jod diya.", "माफ़ किया उधार वापस जोड़ दिया।")
+            return super().undo(ctx, entry)
         if reverse_setting(ctx.db, ctx.shop_id, entry["id"], ctx.now()):
             return Reply("Pehli jaankari wapas aa gayi.", "पहली जानकारी वापस आ गई।")
         return super().undo(ctx, entry)

@@ -1020,6 +1020,9 @@ class Shop:
 
     def _confirm(self, action: dict) -> Reply:
         text, say = self.credit_readback(action)
+        if action.get("note") == "Kal ki jama":
+            text += " Note: kal ki jama."
+            say += " नोट: कल की जमा।"
         return self.confirm(action, text, say)
 
     def credit_readback(self, action: dict) -> tuple[str, str]:
@@ -1818,6 +1821,8 @@ class Shop:
 
     def _do_record_payment(self, p: Parse) -> Reply:
         action = {"type": "payment", "pay_mode": p.pay_mode or "cash"}
+        if p.extra.get("payment_day_note") == "kal":
+            action["note"] = "Kal ki jama"
         if p.full:
             return self._with_customer(p, dict(action, full=True, amount_paise=0))
         amount = _positive_paise(p.amount)
