@@ -18,7 +18,8 @@ export function dataTable(label, headers, rows) {
 }
 
 export function commandButton(label, command, ctx) {
-  return h('button', { class: 'btn', type: 'button', onclick: () => ctx.send(command, { source: 'button' }) }, label);
+  return h('button', { class: 'btn', type: 'button', 'data-say': label,
+    onclick: () => ctx.send(command, { source: 'button' }) }, label);
 }
 
 const DRAWER_LINES = {
@@ -119,4 +120,146 @@ export function drawerCard(drawer, ctx) {
 }
 
 registerCard('galla.drawer', drawerCard);
-registerCard('galla.count', drawerCard);
+registerCard('galla.count', (card, ctx) => card.close_today ? closeRecord(card.close_today, ctx) : drawerCard(card, ctx));
+
+const CLOSE_LINES = [
+  ['counted', 'Gine hue nakad', '+'],
+  ['opening', 'Shuru ki rakam', '−'],
+  ['payouts', 'Galle se diye', '+'],
+  ['cash_repayments', 'Purana udhaar nakad jama', '−'],
+  ['owner_cash', 'Maalik ne nakad rakhe', '−'],
+  ['supplier_refund', 'Supplier se nakad wapas', '−'],
+];
+
+function closeTotals(value) {
+  const paid = value.estimated_paid_sales_paise;
+  return h('div', { class: 'galla-close-totals tiles' },
+    h('div', { class: 'tile' }, 'Estimated paid sales',
+      h('strong', { class: 'num' }, paid == null ? '—' : moneyPaise(paid))),
+    h('div', { class: 'tile' }, 'UPI still to classify',
+      h('strong', { class: 'num' }, moneyPaise(value.unclassified_paise))),
+    h('div', { class: 'tile' }, 'Naya udhaar',
+      h('strong', { class: 'num' }, moneyPaise(value.udhaar_given_paise))),
+  );
+}
+
+export function closePreview(value, ctx, editable = true) {
+  return h('section', { class: 'card galla-card', 'aria-label': 'Close today' },
+    closeTotals(value),
+    value.questions.length ? h('ul', {}, value.questions.map((question) => h('li', {}, question))) : null,
+    ...CLOSE_LINES.slice(-2).filter(([key]) => editable && !value.cash_checked.includes(key) && !value.cash_lines[key].entries.length)
+      .map(([key, label]) => {
+        const amount = h('input', { type: 'number', min: '0.01', step: '0.01', required: true,
+          inputmode: 'decimal', 'aria-label': label, 'data-say': label });
+        return h('form', { class: 'galla-close-edit', onsubmit: (event) => {
+          event.preventDefault();
+          if (amount.reportValidity()) ctx.send(`${label} ${amount.value}`, { source: 'button' });
+        } },
+        h('label', {}, label, amount),
+        h('button', { type: 'submit', class: 'btn', 'data-say': `${label} likhein` }, 'Rakam rakhein'),
+        commandButton(`${label} nahi`, `${label} nahi`, ctx));
+      }),
+  );
+}
+
+function editBatchRow(row, ctx, pendingId) {
+  const amount = h('input', { type: 'number', value: row.amount_paise == null ? '' : row.amount_paise / 100,
+    step: '0.01', min: ['opening', 'count'].includes(row.kind) ? 0 : '0.01', required: true,
+    inputmode: 'decimal', 'data-say': `${row.label} ki rakam` });
+  const send = (command) => ctx.send(command, { source: 'button', pendingId });
+  return h('li', {},
+    h('form', { class: 'galla-close-edit', onsubmit: (event) => {
+      event.preventDefault();
+      if (amount.reportValidity()) send(`entry ${row.id} rakam ${amount.value}`);
+    } }, h('label', {}, row.label, amount),
+    h('button', { type: 'submit', class: 'btn', 'data-say': `${row.label} badlein` }, 'Badlein')),
+    row.note ? h('small', {}, row.note) : null,
+    ['credit', 'repayment'].includes(row.kind) ? h('div', {},
+      h('p', {}, [row.customer_name, row.pay_mode].filter(Boolean).join(' · ')),
+      row.customers?.map((name) => h('button', { class: 'btn', type: 'button', 'data-say': name,
+        onclick: () => send(`entry ${row.id} khata ${name}`) }, name))) : null,
+  );
+}
+
+registerCard('galla.batch', (card, ctx) => {
+  const pendingId = card.confirmation_id;
+  return h('section', { class: 'card galla-card' },
+    h('h2', { class: 'card-title' }, card.close_today ? 'Close today' : 'Entries dekhiye'),
+    h('ol', { class: 'galla-close-rows' }, card.rows.map((row) => editBatchRow(row, ctx, pendingId))),
+    card.problems.length ? h('ul', {}, card.problems.map((problem) => h('li', {}, problem))) : null,
+    card.close_today ? closePreview(card.close_today, ctx) : null,
+  );
+});
+
+function cashBreakdown(value) {
+  return CLOSE_LINES.map(([key, label, sign]) => {
+    const { entries, amount_paise } = value.cash_lines[key];
+    return h('details', { class: 'galla-detail' },
+      h('summary', {}, label, h('span', { class: 'num' }, `${sign}${moneyPaise(amount_paise)}`)),
+      entries.length ? dataTable(label, ['Entry', 'Samay', 'Rakam'], entries.map((entry) => [
+        [entry.id ? `#${entry.id}` : '', entry.note].filter(Boolean).join(' · '),
+        entry.created_at ? timeOf(entry.created_at) : '—', moneyPaise(entry.amount_paise),
+      ])) : h('p', { class: 'empty' }, 'Koi entry nahi.'));
+  });
+}
+
+function shareClose(record) {
+  const value = record.evidence;
+  return [
+    `BolDukaan · ${record.business_date} · Close #${record.id}`,
+    `Estimated paid sales ${moneyPaise(value.estimated_paid_sales_paise)}`,
+    ...CLOSE_LINES.map(([key, label, sign]) => `${label} ${sign}${moneyPaise(value.cash_lines[key].amount_paise)}`),
+    `UPI ki bikri +${moneyPaise(value.sale_paise)}`,
+    `Naya udhaar ${moneyPaise(value.udhaar_given_paise)}`,
+    `UPI still to classify ${moneyPaise(value.unclassified_paise)}`,
+    ...value.receipts.map((row) => [
+      row.reference || row.receipt_id, moneyPaise(row.amount_paise), `sale ${moneyPaise(row.sale_paise)}`,
+      `purana udhaar ${moneyPaise(row.old_udhaar_paise)}`, row.statement_match ? 'statement mila' : '',
+    ].filter(Boolean).join(' · ')),
+    ...value.questions,
+    record.original ? `Pehla close #${record.original.id} · ${moneyPaise(record.original.evidence.estimated_paid_sales_paise)}` : '',
+  ].filter(Boolean).join('\n');
+}
+
+export function closeRecord(record) {
+  const { evidence: value, original } = record;
+  const status = h('span', { role: 'status' });
+  return h('section', { class: 'card galla-card', 'aria-label': 'Saved day close' },
+    h('header', { class: 'card-head' }, h('h2', { class: 'card-title' }, `Close · ${record.business_date}`),
+      h('span', { class: 'pill' }, record.preview ? 'Review' : record.kind === 'correction' ? 'Sudhaar' : 'Saved')),
+    closeTotals(value),
+    original ? h('details', { class: 'galla-detail' },
+      h('summary', {}, `Pehla close #${original.id} · ${moneyPaise(original.evidence.estimated_paid_sales_paise)}`),
+      closeTotals(original.evidence), receiptEvidence(original.evidence)) : null,
+    cashBreakdown(value),
+    receiptEvidence(value),
+    value.questions.length ? h('ul', {}, value.questions.map((question) => h('li', {}, question))) : null,
+    record.preview ? null : h('div', { class: 'galla-actions' },
+      h('button', { type: 'button', class: 'btn', 'data-say': 'Share close|Hisaab share karein', onclick: async () => {
+        const text = shareClose(record);
+        try {
+          if (navigator.share) await navigator.share({ text });
+          else {
+            await navigator.clipboard.writeText(text);
+            status.textContent = 'Hisaab copy ho gaya.';
+          }
+        } catch (error) {
+          if (error.name !== 'AbortError') status.textContent = 'Hisaab share nahi hua.';
+        }
+      } }, 'Share close'), status),
+  );
+}
+
+function receiptEvidence(value) {
+  return h('details', { class: 'galla-detail' },
+    h('summary', {}, 'UPI ki bikri', h('span', { class: 'num' }, moneyPaise(value.sale_paise))),
+    value.receipts.length ? dataTable('UPI receipts', ['Receipt', 'Bikri', 'Purana udhaar', 'Baaki'], value.receipts.map((row) => [
+      [row.reference || row.receipt_id, row.statement_match ? 'Statement mila' : ''].filter(Boolean).join(' · '),
+      moneyPaise(row.sale_paise), moneyPaise(row.old_udhaar_paise), moneyPaise(row.unclassified_paise),
+    ])) : h('p', { class: 'empty' }, 'Koi UPI entry nahi.'),
+    value.statement_only.length ? dataTable('Statement ki bina-mili entries', ['Reference', 'Rakam'],
+      value.statement_only.map((row) => [row.reference || timeOf(row.created_at), moneyPaise(row.amount_paise)])) : null,
+  );
+}
+
+registerCard('galla.close_saved', closeRecord);

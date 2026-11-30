@@ -1,6 +1,6 @@
 import { registerCard, registerView } from '../registry.js';
 import { formatQty, h } from '../ui.js';
-import { commandButton, dataTable, drawerCard, estimateCard, moneyPaise, timeOf } from './galla.js';
+import { closePreview, closeRecord, commandButton, dataTable, drawerCard, estimateCard, moneyPaise, timeOf } from './galla.js';
 import { renderExpenses } from './expenses.js';
 import { renderCloseUpi } from './upi.js';
 
@@ -113,14 +113,28 @@ registerView({
   render(state, ctx) {
     const drawer = state.features?.galla;
     if (!drawer) return h('p', { class: 'empty' }, 'Galla khul raha hai…');
+    const close = drawer.close_today;
+    const receipts = close?.draft?.evidence.receipts || close?.updated_evidence?.receipts
+      || close?.record?.evidence.receipts || drawer.sales_estimate?.lines?.upi_received?.entries;
     return h('div', { class: 'galla-view' },
       h('div', { class: 'galla-actions' },
+        commandButton(close?.draft ? 'Close today jaari rakhein' : 'Close today', 'close today', ctx),
         commandButton('Din ka hisaab', 'din ka hisaab', ctx),
         commandButton('Pichhle 7 din', 'hafte ka hisaab', ctx),
         commandButton('Kisse paise lene hain?', 'kisse paise lene hain', ctx),
       ),
-      estimateCard(drawer.sales_estimate, ctx),
-      renderCloseUpi(drawer.sales_estimate?.lines?.upi_received?.entries, ctx),
+      close?.draft ? closePreview(close.draft.evidence, ctx) : null,
+      close?.updated_evidence ? h('section', { class: 'card galla-card' },
+        h('h2', { class: 'card-title' }, 'Naya UPI hisaab'),
+        closePreview(close.updated_evidence, ctx, false),
+        commandButton('Aaj ka close milao', 'aaj ka close milao', ctx)) : null,
+      close?.record ? closeRecord(close.record) : null,
+      renderCloseUpi(receipts, ctx),
+      close?.yesterday ? h('details', { class: 'galla-detail' },
+        h('summary', { 'data-say': 'Kal ka close dekhein|Show yesterday’s close' }, 'Kal ka close'),
+        commandButton('Kal ka close milao', 'kal ka close milao', ctx),
+        closeRecord(close.yesterday)) : null,
+      close?.draft || close?.record ? null : estimateCard(drawer.sales_estimate, ctx),
       state.today?.bills_count === 0 ? null : drawerCard(drawer, ctx),
       renderExpenses(state.features?.expenses),
     );
