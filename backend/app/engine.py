@@ -37,6 +37,7 @@ from .lang.navigation import SCREENS
 from .lang.numbers import read_number
 from .lang.translit import has_devanagari, transliterate
 from .lang.parse import CustomerRef, ItemReq, Matcher, Parse, parse, parse_normalized, parse_price_answer, pretty_name
+from .lang.parse import rewrite_customer_case
 from .services import InvalidRecord, MissingRecord, analytics, credit, inventory, sales, write_review
 from .services.inventory import MAX_PAISE, MAX_QTY
 
@@ -537,7 +538,7 @@ class Shop:
     # =====================================================================
     def parse_command(self, text: str, matcher: Matcher, language: str | None = None) -> Parse:
         parsed = self._parse_command_once(text, matcher, language)
-        if parsed.intent == "unknown" and has_devanagari(text):
+        if parsed.intent == "unknown" and not parsed.extra.get("clarify_money") and has_devanagari(text):
             roman = transliterate(rewrite(text, language))
             if roman != text:
                 retry = self._parse_command_once(roman, matcher, language)
@@ -547,7 +548,7 @@ class Shop:
         return parsed
 
     def _parse_command_once(self, text: str, matcher: Matcher, language: str | None) -> Parse:
-        normalized = rewrite(text, language)
+        normalized = rewrite_customer_case(rewrite(text, language), matcher)
         corrected = correct_inline(normalized, matcher)
         core = parse_normalized(corrected, matcher)
         core.transcript = text
@@ -563,7 +564,7 @@ class Shop:
         tags = set().union(*(tags_for(token.key) for token in words))
         feature_text = text if corrected == normalized and normalize_recognizer_text(text) == text else corrected
         utterance = features.Utterance(feature_text,
-                                       tokens, words, tags, core, matcher, language)
+                                       tokens, words, tags, core, matcher, language, normalized=corrected)
         for feature in features.FEATURES:
             claim = feature.detect(utterance)
             if claim is None:
@@ -580,7 +581,7 @@ class Shop:
             core.intent == "checkout_udhaar" and core.tags == {"KHATA"}
             and not (core.customer or core.new_name or core.items or core.amount is not None)
         ):
-            return rules.infer(core, words)
+            return rules.infer(core, words, matcher)
         return core
 
     def _parse_chain(self, text: str, matcher: Matcher, language: str | None) -> Parse | None:
