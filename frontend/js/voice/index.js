@@ -1,3 +1,4 @@
+import { bindVoiceBar } from './bar.js';
 import { insertDictation, textField, watchDictation } from './dictation.js';
 import { createEars } from './ears.js';
 import { speechLanguageOption, speechLanguages } from './languages.js';
@@ -10,6 +11,8 @@ export { Speaker };
 
 const HOLD_MS = 350;
 const FOLLOW_UP_MS = 10000;
+const REPLY_MS = 3500;
+const HEARD_MS = 180;
 const errorMessages = {
   'audio-capture': 'Mic nahi mila. Check your microphone.',
   'not-allowed': 'Allow microphone access in your browser to speak.',
@@ -52,7 +55,9 @@ export function mountVoice(ctx, {
   const { toggle: wakeToggle, status: wakeStatus } = mountWakeControl();
   if (wakeStatus) controls['wake-indicator'].hidden = true;
   const gate = createWakeGate();
-  const ears = createEars(bubbleRoot, exitEars, (text, source) => (ctx.route ?? ctx.send)(text, { source, language }));
+  const bar = bindVoiceBar(pressVoice, releaseVoice);
+  const ears = bar ? null : createEars(bubbleRoot, exitEars,
+    (text, source) => (ctx.route ?? ctx.send)(text, { source, language }));
   let alwaysOn = readPreference('boldukaan.voice.alwaysOn', '0') === '1';
   let handsFree = false;
   let earsActive = false;
@@ -73,14 +78,19 @@ export function mountVoice(ctx, {
   let retryAt = 0;
   let failures = 0;
   let wakeTimer;
+  let barTimer;
+  let heardUntil = 0;
+  let replyUntil = 0;
+  let meterActive = false;
   let error = '';
   let transcript = '';
 
-  const meter = new MicMeter((level) => controls.meter.style.setProperty('--voice-level', level));
+  const meter = new MicMeter((level) => {
+    controls.meter.style.setProperty('--voice-level', level);
+    bar?.level(level);
+  });
   const voice = new VoiceInput({
     onListening(listening) {
-      if (listening && !handsFree) meter.start();
-      else meter.stop();
       onListening(listening);
       render();
     },
@@ -99,6 +109,8 @@ export function mountVoice(ctx, {
         }
         cueWake(text, keyword);
       }
+      replyUntil = 0;
+      if (bar) reply = '';
       transcript = text;
       onTranscript(text, 'interim');
       render();
@@ -138,6 +150,11 @@ export function mountVoice(ctx, {
         speaker.cancel();
         render();
         return;
+      }
+      replyUntil = 0;
+      if (bar) {
+        heardUntil = performance.now() + HEARD_MS;
+        scheduleBar(HEARD_MS);
       }
       transcript = phrase;
       onTranscript(phrase, 'final');
@@ -210,7 +227,27 @@ export function mountVoice(ctx, {
   }
 
   function replyOpen() {
-    return Boolean((earsActive && reply) || document.querySelector('#reply-sheet:not([hidden])'));
+    return Boolean((ears && earsActive && reply) || (bar && performance.now() < replyUntil)
+      || document.querySelector('#reply-sheet:not([hidden])'));
+  }
+
+  function scheduleBar(duration) {
+    clearTimeout(barTimer);
+    barTimer = setTimeout(render, duration);
+  }
+
+  function showBarReply() {
+    if (!bar || !reply) return;
+    heardUntil = 0;
+    replyUntil = performance.now() + REPLY_MS;
+    scheduleBar(REPLY_MS);
+  }
+
+  function setMeter(active) {
+    if (meterActive === active) return;
+    meterActive = active;
+    if (active) void meter.start();
+    else meter.stop();
   }
 
   function resetTurn() {
@@ -308,10 +345,19 @@ export function mountVoice(ctx, {
       ? 'Waiting for Run command or Enter.' : 'Check what we heard.';
     controls.use.hidden = !command;
     controls.use.disabled = sending;
-    if (earsActive) {
+    if (earsActive && ears) {
       const mode = gate.armed && reply ? 'Listening for a follow-up…' : prompt;
       ears.update({ mode: error || (speaker.speaking ? 'Jawab bol raha hai…' : mode), transcript, reply, asking: pendingReply });
     }
+    const now = performance.now();
+    const showReply = now < replyUntil;
+    const focused = voice.active && (!handsFree || wakePreview || (gate.armed && !reply));
+    setMeter(listening && !speaker.speaking && (!handsFree || (Boolean(bar) && focused)));
+    bar?.update({
+      error, speaking: speaker.speaking, heard: now < heardUntil, thinking: sending || ctx.busy?.(),
+      reply: speaker.speaking || showReply ? reply : '', waking: wakePreview,
+      listening: focused, transcript,
+    });
   }
 
   async function send(text, source, field) {
@@ -401,8 +447,11 @@ export function mountVoice(ctx, {
     speechConnected();
     resetTurn();
     earsActive = false;
-    ears.hide();
+    ears?.hide();
     reply = '';
+    heardUntil = 0;
+    replyUntil = 0;
+    clearTimeout(barTimer);
     pause();
     transcript = '';
     onTranscript('', 'interim');
@@ -415,7 +464,7 @@ export function mountVoice(ctx, {
       return;
     }
     earsActive = false;
-    ears.hide();
+    ears?.hide();
     render();
   }
 
@@ -436,20 +485,46 @@ export function mountVoice(ctx, {
   function pause() {
     clearTimeout(restartTimer);
     voice.abort();
-    meter.stop();
+    setMeter(false);
   }
 
   function toggle() {
-    show();
+    if (!bar) show();
+    pressVoice();
+  }
+
+  function pressVoice(field = null) {
+    if (ctx.suspended?.()) return null;
     if (flowEnabled) {
       focusCommand();
-    } else if (handsFree) {
-      stop();
-    } else if (voice.active) {
-      voice.stop();
-    } else {
-      start();
+      return null;
     }
+    if (speaker.speaking) speaker.cancel();
+    prepareChime();
+    replyUntil = 0;
+    heardUntil = 0;
+    if (handsFree) {
+      if (bar) {
+        reply = '';
+        transcript = '';
+        armTurn(FOLLOW_UP_MS);
+        scheduleListening();
+        render();
+      } else stop();
+      return null;
+    }
+    if (voice.active) {
+      voice.stop();
+      return null;
+    }
+    start(field);
+    return { at: performance.now() };
+  }
+
+  function releaseVoice(press, cancelled = false) {
+    if (!press) return;
+    if (cancelled) pause();
+    else if (performance.now() - press.at >= HOLD_MS) voice.stop();
   }
 
   function setLanguage(locale) {
@@ -474,8 +549,14 @@ export function mountVoice(ctx, {
 
   const previousSpeakingChange = speaker.onSpeakingChange;
   speaker.onSpeakingChange = (speaking) => {
-    if (speaking) resetTurn();
-    else armReply();
+    if (speaking) {
+      resetTurn();
+      replyUntil = 0;
+      clearTimeout(barTimer);
+    } else {
+      armReply();
+      showBarReply();
+    }
     // Keep commands and the stop-only listener in separate recognition sessions.
     if (speaking || interruptOnly) pause();
     scheduleListening();
@@ -485,15 +566,25 @@ export function mountVoice(ctx, {
 
   document.addEventListener('keydown', (event) => {
     if (ctx.suspended?.()) return;
-    if (event.key === 'Escape' && earsActive) {
+    if (event.key === 'Escape' && ears && earsActive) {
       event.preventDefault();
       exitEars();
       return;
     }
     if (event.key === 'Escape' && !controls.bubble.hidden && !event.target.closest?.('#reply-sheet')) {
       event.preventDefault();
-      stop();
+      if (!alwaysOn) stop();
       hide();
+      return;
+    }
+    if (event.key === 'Escape' && bar && voice.active && !handsFree
+      && !document.querySelector('#reply-sheet:not([hidden])')) {
+      event.preventDefault();
+      pause();
+      transcript = '';
+      heardUntil = 0;
+      onTranscript('', 'interim');
+      render();
       return;
     }
     if (event.code !== 'Space' || event.altKey || event.metaKey || event.isComposing) return;
@@ -501,24 +592,19 @@ export function mountVoice(ctx, {
     if (!event.ctrlKey && (event.target.closest?.('input, textarea, button, select, [contenteditable], a, [role="button"]') || !canUseSpace())) return;
     event.preventDefault();
     if (event.repeat || held !== null) return;
-    const wasActive = voice.active || handsFree || flowEnabled;
-    if (flowEnabled || handsFree || voice.active) toggle();
-    else {
-      show();
-      start(field);
-    }
-    held = { at: performance.now(), finish: !wasActive };
+    if (!bar && !flowEnabled && !handsFree && !voice.active) show();
+    held = { press: pressVoice(field) };
   }, true);
 
   document.addEventListener('keyup', (event) => {
     if (event.code !== 'Space' || held === null) return;
     event.preventDefault();
-    if (held.finish && performance.now() - held.at >= HOLD_MS) voice.stop();
+    releaseVoice(held.press);
     held = null;
   }, true);
 
   window.addEventListener('blur', () => {
-    if (held?.finish) voice.abort();
+    releaseVoice(held?.press, true);
     held = null;
   });
   document.addEventListener('visibilitychange', () => {
@@ -554,11 +640,14 @@ export function mountVoice(ctx, {
     else show();
   });
   controls.close.addEventListener('click', () => {
-    stop();
+    if (!alwaysOn) stop();
     hide();
     controls.open.focus();
   });
-  controls.mic.addEventListener('click', toggle);
+  controls.mic.addEventListener('click', () => {
+    if (handsFree) stop();
+    else toggle();
+  });
   controls.hands.addEventListener('click', () => {
     if (handsFree) stop();
     else {
@@ -582,7 +671,7 @@ export function mountVoice(ctx, {
     resetTurn();
     if (!wake) wake = 'BolDukaan';
     hide();
-    ears.show();
+    ears?.show();
     if (voice.active) pause();
     scheduleListening();
     render();
@@ -645,22 +734,27 @@ export function mountVoice(ctx, {
         render();
       }
     },
-    onIdle: scheduleListening,
+    onIdle() {
+      scheduleListening();
+      render();
+    },
     presentReply(text, asked) {
       reply = text;
       pendingReply = asked;
       resetTurn();
       armReply();
-      if (earsActive) ears.show();
+      showBarReply();
+      if (earsActive) ears?.show();
       render();
     },
     announce(text) {
-      if (!earsActive) return;
+      if (!earsActive && !bar) return;
       reply = text;
       resetTurn();
       armReply();
+      showBarReply();
       speaker.speak(text);
-      ears.show();
+      if (earsActive) ears?.show();
       render();
     },
     sourceFor: dictation.source,
@@ -673,7 +767,8 @@ export function mountVoice(ctx, {
     get supported() { return voice.supported; },
     get listening() { return voice.listening; },
     get flowEnabled() { return flowEnabled; },
-    get earsActive() { return earsActive; },
+    get earsActive() { return earsActive && !bar; },
+    get barAvailable() { return Boolean(bar); },
     get idleHint() { return flowEnabled ? (autoSend ? 'Wispr Flow mode. Commands run after a pause.' : flowReviewHint)
       : browserMicHint + ' For Wispr Flow, open Voice options.'; },
   };
