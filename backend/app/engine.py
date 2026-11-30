@@ -16,6 +16,7 @@ import math
 import urllib.parse
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, replace
+from datetime import timedelta
 from typing import Literal
 from uuid import uuid4
 
@@ -514,6 +515,9 @@ class Shop:
             return features.get("briefing").handle(self.ctx, p)
         pending = self._pending()
         if p.intent == "counter_batch":
+            previous = (pending or {}).get("action", {})
+            if previous.get("past_close") and p.extra.get("close"):
+                return counter_batch.review(self, dict(p.extra, day=previous["day"], past_close=True))
             return counter_batch.review(self, p.extra)
         if pending and pending.get("action", {}).get("type") == "counter_batch":
             action = pending["action"]
@@ -527,8 +531,13 @@ class Shop:
                         for entry in action["rows"]
                     ]))
             if action.get("close") and (p.intent.startswith("upi.") or
-                                       p.intent in {"galla.close", "galla.cash_addition", "galla.reconcile"}):
+                                       p.intent in {"galla.close", "galla.cash_addition", "galla.reconcile", "galla.close_update"}):
                 return features.get(p.intent.partition(".")[0]).handle(self.ctx, p)
+            if action.get("close") and pending["card"].get("shortfall"):
+                from .features.galla import answer_close_shortfall
+
+                if answer := answer_close_shortfall(self.ctx, pending, p):
+                    return answer
             correction = counter_batch.edit(self, pending, p.transcript or p.heard, p.extra.get("batch_language"))
             if correction is not None:
                 p.intent = "counter_batch_edit"
@@ -977,17 +986,21 @@ class Shop:
         from .features.galla import close_evidence, close_message, day_start, reverse_cash, save_close
 
         at = self.ctx.now()
-        if action["day"] is not None and action["day"] != day_start(at).date().isoformat():
+        expected_day = day_start(at).date() - timedelta(days=1 if action.get("past_close") else 0)
+        if action["day"] is not None and action["day"] != expected_day.isoformat():
             return Reply("Din badal gaya. Aaj ka hisaab phir boliye.", "दिन बदल गया। आज का हिसाब फिर बोलिए।",
                          "warn", status="failed")
         kinds = {row["kind"] for row in action["rows"]}
-        opening = counter_batch.opening_snapshot(self)
+        opening = counter_batch.opening_snapshot(self, action["day"] if action.get("close") else None)
         if kinds & {"opening", "count"} and opening != action.get("opening"):
             return counter_batch.review(self, action)
         if action.get("close"):
-            evidence = close_evidence(self.ctx, action["day"], at, action["rows"], action.get("cash_checked", ()))
+            evidence = close_evidence(self.ctx, action["day"], at, action["rows"], action.get("cash_checked", ()),
+                                      shortfall=action.get("shortfall"))
             if (evidence["receipts"] != action.get("reviewed_receipts")
-                    or evidence["statement_only"] != action.get("reviewed_statement_only")):
+                    or evidence["statement_only"] != action.get("reviewed_statement_only")
+                    or evidence["recorded_rows"] != action.get("reviewed_recorded_rows", {})
+                    or evidence["estimated_paid_sales_paise"] is None):
                 return counter_batch.review(self, action)
             try:
                 with self._batch_transaction():

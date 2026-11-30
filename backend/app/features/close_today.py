@@ -12,6 +12,12 @@ CASH_ADDITIONS = {
 }
 CASH_FACTORS = {"counted": 1, "opening": -1, "payouts": 1, "cash_repayments": -1,
                 "owner_cash": -1, "supplier_refund": -1}
+SHORTFALL_REASONS = {
+    "expense": ("Kharcha", "खर्चा", "Expense"),
+    "withdrawal": ("Ghar le gaye", "घर ले गए", "Took cash home"),
+    "supplier": ("Supplier ko diya", "सप्लायर को दिया", "Paid a supplier"),
+    "unknown": ("Pata nahi", "पता नहीं", "I don't know"),
+}
 
 
 SCHEMA = """
@@ -60,13 +66,13 @@ def reverse_added_cash(db, shop_id, entry_id, at):
     """, (iso(at), shop_id, entry_id, iso(at)))
 
 
-def cash_additions(db, shop_id, start, end):
+def cash_additions(db, shop_id, start, end, *, as_of=None):
     return [dict(row) for row in db.q("""SELECT e.* FROM galla_cash_additions e
         WHERE e.shop_id = ? AND e.created_at BETWEEN ? AND ? AND e.reverses_id IS NULL
         AND NOT EXISTS (SELECT 1 FROM galla_cash_additions r
             WHERE r.shop_id = e.shop_id AND r.reverses_id = e.id AND r.created_at <= ?)
         ORDER BY e.created_at, e.id
-    """, (shop_id, iso(start), iso(end), iso(end)))]
+    """, (shop_id, iso(start), iso(end), iso(as_of or end)))]
 
 
 def _record(row):
@@ -142,19 +148,32 @@ def statement_evidence(ctx, day, now):
             [as_evidence(entry) for entry in result.statement_only if entry.timestamp.astimezone(IST).date().isoformat() == day])
 
 
-def evidence(ctx, day, now, cash_lines, udhaar_given_paise, cash_checked):
+def evidence(ctx, day, now, cash_lines, udhaar_given_paise, cash_checked, shortfall=None):
     from .upi import close_upi_summary
 
     receipts = day_receipts(ctx, day, now)
     amounts = close_upi_summary(receipts)
     cash = None
+    missing = 0
     if cash_lines["counted"]["entries"] and cash_lines["opening"]["entries"]:
         cash = sum(factor * cash_lines[key]["amount_paise"] for key, factor in CASH_FACTORS.items())
+        if cash < 0:
+            missing = -cash
+            recorded = cash_lines.get("cash_shortfall", {}).get("entries")
+            detail = recorded[0] if recorded else shortfall
+            if detail and detail["amount_paise"] == missing and detail["reason"] in SHORTFALL_REASONS:
+                line = {**detail, "note": SHORTFALL_REASONS[detail["reason"]][0]}
+                cash_lines = dict(cash_lines, cash_shortfall={"entries": [line], "amount_paise": missing})
+                cash = 0
+            else:
+                cash = None
     questions = []
     if not cash_lines["opening"]["entries"]:
         questions.append("Galle ki shuru ki rakam boliye.")
     if not cash_lines["counted"]["entries"]:
         questions.append("Galle ki aakhiri ginti boliye.")
+    if missing and cash is None:
+        questions.append("Kam nakad ka kaaran batayein.")
     for key, label in CASH_ADDITIONS.items():
         if key not in cash_checked and not cash_lines[key]["entries"]:
             questions.append(f"{label}? Rakam batayein, ya nahi boliye.")
@@ -170,5 +189,6 @@ def evidence(ctx, day, now, cash_lines, udhaar_given_paise, cash_checked):
                                                      for row in receipts],
             "statement_only": statement_only,
             "cash_paise": cash, "estimated_paid_sales_paise": None if cash is None else cash + amounts["sale_paise"],
+            "shortfall_paise": missing,
             "udhaar_given_paise": udhaar_given_paise, "cash_checked": sorted(cash_checked),
             "questions": questions, **amounts}
