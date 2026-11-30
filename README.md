@@ -124,6 +124,7 @@ Open [http://localhost:8000](http://localhost:8000). On first run, choose a lang
 - Browser speech recognition depends on browser support and its speech service; it may require internet access. Typed commands remain available. Real-audio accuracy must be judged from the separate voice-test results, not parser fixtures.
 - The demo uses synthetic shop activity. Its balances and close estimates do not represent a live business.
 - Estimated paid sales depend on the entered drawer count, cash rows, and receipt classifications. Unclassified UPI stays visible until a person chooses how to classify it.
+- Supplier shortfall wording is phrase-sensitive. A reported mixed-language HTTP case mentioning the promised quantity, bill amount, and actual delivery was misrouted both with and without an open bill; inspect the returned card before confirming. The Hindi supplier-review baseline is covered separately.
 - This is an operational assistant, not accounting, tax, or payment-settlement advice. Owners should check the review card before confirming.
 - Optional integrations may need credentials; core command and ledger flows do not.
 
