@@ -157,3 +157,11 @@ Raamesh ne 150 rupaye diye	record_payment		Ramesh Kumar	150
 Sohan se 150 mile	record_payment		+Sohan	150
 Sohan Lal paid 150	record_payment		+Sohan Lal	150
 Sharma ji ko 100 udhaar likho	credit_amount		Sunil Sharma	100
+# Spoken yes/no and total dues, found in live voice testing (30 Nov)
+हाँ, लिख दो।	confirm
+haan kar do	confirm
+ji haan daal do	confirm
+likh do	confirm
+हाँ भैया जल्दी लिखो	confirm
+टोटल कितना उधार बचा है?	all_dues
+kitna udhaar baaki hai	all_dues

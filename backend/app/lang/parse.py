@@ -23,6 +23,11 @@ from .numbers import AMBIGUOUS, is_numberish, read_number
 # is attached ("ek kilo daal", "daal do kilo").
 VERBISH_PRODUCT_KEYS = {"dal"}
 
+# Words that only finish a yes ("likh do", "kar do", "daal do", "save karo").
+YES_EXTRA_KEYS = {t.key for w in ("do", "daal", "dal", "kar", "karo", "kardo", "de", "dedo", "dijiye",
+                                  "save", "pakka", "दो", "डाल", "करो", "कर", "दीजिए", "पक्का")
+                  for t in tokenize(w) if t.key}
+
 
 @dataclass
 class ItemReq:
@@ -137,7 +142,9 @@ class Matcher:
             return None
         best: tuple[float, int] | None = None
         for seq, pid in self._product_seqs:
-            if len(seq) != 1 or seq[0] in VERBISH_PRODUCT_KEYS:
+            # A mishearing rarely changes the first sound, so "jaldi" (quickly)
+            # must never become "haldi", while "magi" still finds "maggi".
+            if len(seq) != 1 or seq[0] in VERBISH_PRODUCT_KEYS or seq[0][:1] != key[:1]:
                 continue
             r = _ratio(key, seq[0])
             if r >= 0.8 and (best is None or r > best[0]):
@@ -643,11 +650,14 @@ def parse(text: str, m: Matcher, language: str | None = None) -> Parse:
     small = len(words) <= 4
     plain = not items and customer is None
 
-    # 1. Short answers to a question.
-    if "CONFIRM" in tags and plain and all(
-        tags_for(k) & {"CONFIRM", "WRITE"} or k in FILLER_KEYS for k in only
-    ):
-        return done("confirm", 0.95)
+    # 1. Short answers to a question. "haan, likh do", "haan kar do", "ji haan
+    # daal do" and a bare "likh do" are all a yes: "do" here is "do it", not 2.
+    yes_word = lambda k: bool(tags_for(k) & {"CONFIRM", "WRITE"}) or k in FILLER_KEYS or k in YES_EXTRA_KEYS
+    if plain and amount is None and all(yes_word(k) for k in only):
+        if "CONFIRM" in tags:
+            return done("confirm", 0.95)
+        if "WRITE" in tags or only & YES_EXTRA_KEYS:
+            return done("confirm", 0.85)
     if "DENY" in tags and plain and small:
         return done("deny", 0.95)
     if tags & {"ORDINAL1", "ORDINAL2"} and "BILL" not in tags and small and not items:
@@ -712,8 +722,11 @@ def parse(text: str, m: Matcher, language: str | None = None) -> Parse:
     if "REMIND" in tags:
         needs_name()
         return done("send_reminder", 0.9 * (customer.conf if customer else 0.8))
-    if customer is None and tags & {"BAAKI", "UDHAAR", "KHATA", "HISAAB"} and (
+    if customer is None and p.new_name is None and tags & {"BAAKI", "UDHAAR", "KHATA", "HISAAB"} and (
         "WHO" in tags or ("ALL" in tags and tags & {"KITNA", "SHOW"})
+        # "total kitna udhaar bacha hai", "kitna udhaar baaki hai": no name = everyone
+        or ("KITNA" in tags and tags & {"BAAKI", "UDHAAR"} and not items and amount is None
+            and not _find_new_name(tokens, m, amount_prefix=False)[0])
     ):
         return done("all_dues", 0.9)  # "kiska kitna baaki", "sab ka udhaar kitna hai"
     if (customer or new_name) and amount is None and "ALL" in tags and "STRONG_PAY" in tags:

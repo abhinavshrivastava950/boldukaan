@@ -409,3 +409,23 @@ def test_navigation_preserves_pending_confirmation_and_keeps_specific_queries(sh
     locked = Shop(shop.db, khata_unlocked=False)
     assert locked.handle("khata kholo")["reply"]["navigate"] == "khata"
     assert locked.handle("khata kholo")["state"]["khata"]["locked"]
+
+
+@pytest.mark.parametrize("answer", ["हाँ, लिख दो।", "haan kar do", "ji haan daal do", "likh do", "OK",
+                                    "हाँ भैया जल्दी लिखो"])
+def test_natural_spoken_yes_confirms_the_read_back(shop, answer):
+    before = balance(shop, "Ramesh Kumar")
+    say(shop, "Ramesh ko 200 udhaar likho")
+    r = say(shop, answer)
+    assert r["intent"] == "confirm"
+    assert balance(shop, "Ramesh Kumar") == before + 20000  # paise
+    assert r["state"]["bill"]["items"] == []  # "jaldi" is not "haldi"
+
+
+def test_unclear_answer_keeps_the_question_open(shop):
+    before = balance(shop, "Ramesh Kumar")
+    say(shop, "Ramesh ko 200 udhaar likho")
+    r = say(shop, "kuch aur bolo")
+    assert r["reply"]["tone"] == "ask" and r["state"]["pending"]["kind"] == "confirm"
+    say(shop, "haan")
+    assert balance(shop, "Ramesh Kumar") == before + 20000  # paise
