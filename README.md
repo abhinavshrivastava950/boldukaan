@@ -40,9 +40,9 @@ The animation above is one close, from the spoken sentence to the saved record. 
 
 ## The first real close, from an empty shop
 
-In the demo, start with a paper-khata balance: Ramesh owes **₹450**. Record his **₹150** cash repayment and his due becomes **₹300**. For the close, count **₹4,200** in the drawer; the day also has **₹500** opening cash, a **₹260** milk payout, and UPI receipts of **₹350** classified as a sale and **₹150** still unclassified. The review derives **₹4,160 estimated paid sales**: ₹4,200 − ₹500 + ₹260 − ₹150 + ₹350. UPI cards can be marked sale, old udhaar, apna paisa, or split.
+Day one, nothing is in the app yet. The owner says *“Ramesh ne 150 purana udhaar cash diya”* and BolDukaan does not guess: the close asks **“₹150 dene se pehle Ramesh ka kitna baaki tha?”** Say **“450 baaki tha”** and ₹450 comes forward from the paper khata as an opening balance (it adds ₹0 to today’s new udhaar), the ₹150 is applied once, and the read-back says **₹300 abhi baaki**. Say **“abhi pata nahi”** and the close still finishes: the ₹150 counts as old-udhaar cash and Ramesh’s balance waits in the next-morning list. For the close, count **₹4,200** in the drawer; the day also has **₹500** opening cash, a **₹260** milk payout, and UPI receipts of **₹350** classified as a sale and **₹150** still unclassified. The review derives **₹4,160 estimated paid sales**: ₹4,200 − ₹500 + ₹260 − ₹150 + ₹350. UPI cards can be marked sale, old udhaar, apna paisa, or split.
 
-The next morning, **“kal ka baaki kaam”** brings back unresolved UPI and supplier decisions. Classifying a receipt can add a dated close update while preserving the original record. Use one separate demo shop per judge. The verified speech fixtures cover English (`en-IN`), Hindi as Devanagari recognition text, and mixed Hindi-English-regional commands.
+The next morning, **“kal ka baaki kaam”** brings back unresolved UPI, supplier and old-balance decisions. Classifying a receipt can add a dated close update while preserving the original record. A shared demo server can give every judge their own fresh demo shop (`BOLDUKAAN_VISITOR_DEMOS=1`). The verified speech fixtures cover English (`en-IN`), Hindi as Devanagari recognition text, and mixed Hindi-English-regional commands.
 
 ## Screenshot tour
 
