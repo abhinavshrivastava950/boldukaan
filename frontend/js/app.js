@@ -13,6 +13,7 @@ import { prefs, ui } from './state.js';
 import { $, errorText, h, icon, langOf, replay, safeUrl, setLang, spokenAliases } from './ui.js';
 import { mountVoice, Speaker } from './voice/index.js';
 import { createOfflineCommands, newRequestId, registerOfflineShell } from './voice/offline.js';
+import { createOfflineStateCache, offlineStateKey } from './voice/offline-state.js';
 import { mountSharedCommand } from './voice/share.js';
 import { mountReplySheet } from './voice/reply-sheet.js';
 import { mountSetup } from './voice/setup.js';
@@ -102,6 +103,13 @@ let thinkingTimer = 0;
 let noticeTimer = 0;
 let toastTimer = 0;
 let settingsCard;
+const offlineCache = createOfflineStateCache();
+let offlineReads = null;
+let reconnectTimer = 0;
+let reconnecting = false;
+const readState = () => endpoints.state(AbortSignal.timeout(4500));
+const unreachable = error => !navigator.onLine || error instanceof TypeError
+  || error?.name === 'TimeoutError' || error?.status >= 500;
 
 const speaker = new Speaker();
 speaker.muted = prefs.get('muted', '0') === '1';
@@ -116,7 +124,8 @@ export const ctx = {
   speak: (say) => speaker.speak(say),
   navigate: (id) => screen.navigate(id),
   toast,
-  state: () => ui.state,
+  state: () => offlineReads ? null : ui.state,
+  offline: () => offlineReads,
 };
 const screen = createScreen(ctx, renderSettings);
 const judgeTour = mountTour($('#judge-tour'), {
@@ -151,11 +160,11 @@ const voice = mountVoice({ ...ctx, busy: () => ui.busy, route: (...args) => rout
 });
 const voiceRoot = $('#voice-root');
 const offline = createOfflineCommands({
-  root: voiceRoot,
+  root: $('#view-root'),
   prefs,
   busy: () => ui.busy || setupDialog.open,
   async refreshState() {
-    const state = await endpoints.state();
+    const state = await readState();
     if (!ui.busy) {
       const previousPending = ui.state?.pending;
       applyState(state);
@@ -195,6 +204,7 @@ const routeVoice = createVoiceRouter({
   send: ctx.send,
   state: ctx.state,
   busy: () => ui.busy,
+  offline: ctx.offline,
   reviewDraft: () => reviewDraft?.shop === ui.state?.shop?.id
     && reviewDraft?.prompt === ui.state?.pending?.prompt ? reviewDraft : null,
   notice(text) {
@@ -207,6 +217,8 @@ const routeVoice = createVoiceRouter({
 async function sendCommand(text, { source = 'text', language = voice.language, id, pendingId, replay = false, bulkUpi = false, liveResult = false } = {}) {
   const phrase = text.trim();
   if (!phrase || ui.busy || setupDialog.open) return false;
+  const canQueue = !bulkUpi && !replay && !liveResult && offline.canQueue(source);
+  if (offlineReads && !canQueue) return false;
 
   speaker.cancel();
   if (source !== 'voice') voice.pause();
@@ -227,15 +239,17 @@ async function sendCommand(text, { source = 'text', language = voice.language, i
     method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': command.id },
     body: JSON.stringify({ text: phrase }),
   }) : endpoints.command(phrase, command);
-  const canQueue = !bulkUpi && !replay && !liveResult && offline.canQueue(source);
-
   try {
-    if (canQueue && !navigator.onLine) return await saveOffline(command);
+    if (canQueue && (offlineReads || !navigator.onLine)) {
+      showOfflineReads();
+      return await saveOffline(command);
+    }
     let result;
     try {
       result = replay ? await transmit() : await offline.send(transmit);
     } catch (error) {
-      if (canQueue && error instanceof TypeError && !error.status) {
+      if (canQueue && unreachable(error)) {
+        showOfflineReads();
         return await saveOffline(command);
       }
       throw error;
@@ -258,7 +272,7 @@ async function sendCommand(text, { source = 'text', language = voice.language, i
 }
 
 function runDeepLink() {
-  if (deepLinkHandled || !ui.state || setup.required) return;
+  if (deepLinkHandled || !ui.state || offlineReads || setup.required) return;
   deepLinkHandled = true;
   if (deepLink.view) screen.navigate(deepLink.view);
   if (deepLink.say) {
@@ -292,6 +306,7 @@ function showCommandResult(result, source) {
 }
 
 async function readBack(path, body) {
+  if (offlineReads) throw new Error('Reconnect to the shop before changing records.');
   if (ui.busy) throw new Error('Finish the current command, then try again.');
   setBusy(true);
   speaker.cancel();
@@ -340,7 +355,7 @@ function setBusy(busy) {
 }
 
 async function changeBill(path) {
-  if (ui.busy) return;
+  if (ui.busy || offlineReads) return;
   speaker.cancel();
   voice.abort();
   setBusy(true);
@@ -363,7 +378,7 @@ function createBill() {
 }
 
 async function changeShop(path, body, failureMessage, { key, allowReload = true } = {}) {
-  if (ui.busy) return false;
+  if (ui.busy || offlineReads) return false;
   speaker.cancel();
   voice.abort();
   setBusy(true);
@@ -373,7 +388,10 @@ async function changeShop(path, body, failureMessage, { key, allowReload = true 
     try {
       const result = await post(path, body, { key });
       saved = result?.ok !== false;
-      if (path === '/api/shops/current/pin') offline.rememberShop(result, true);
+      if (result?.shop) {
+        offlineCache.save(result);
+        offline.rememberShop(result, true);
+      }
     } catch (error) {
       if (error.status && error.status < 500) {
         toast(failureMessage, 'error');
@@ -383,7 +401,7 @@ async function changeShop(path, body, failureMessage, { key, allowReload = true 
     }
 
     try {
-      const state = await endpoints.state();
+      const state = await readState();
       if (!state?.shop) throw new Error('Missing shop state');
       offline.rememberShop(state, true);
       applyState(state);
@@ -416,9 +434,13 @@ function applyConfig(config) {
 }
 
 async function loadEverything() {
+  if (!navigator.onLine) {
+    showOfflineReads();
+    return;
+  }
   const previousState = ui.state;
   screen.setLoadFailed(false);
-  const [state, config] = await Promise.allSettled([endpoints.state(), endpoints.config()]);
+  const [state, config] = await Promise.allSettled([readState(), endpoints.config(AbortSignal.timeout(4500))]);
   if (config.status === 'fulfilled') {
     applyConfig(config.value);
   }
@@ -434,9 +456,8 @@ async function loadEverything() {
     applyState(state.value);
     paintWelcome();
     shopControls.refresh();
-  } else if (!navigator.onLine) {
-    screen.setLoadFailed(true);
-    paintReply({ tone: 'warn', text: 'Offline. Type or dictate into the command field to save a command for later.' });
+  } else if (unreachable(state.reason)) {
+    showOfflineReads();
   } else {
     screen.setLoadFailed(true);
     paintReply({
@@ -448,8 +469,52 @@ async function loadEverything() {
   renderConfig();
 }
 
+function showOfflineReads() {
+  const previous = offlineReads;
+  const snapshot = offlineCache.read(prefs.get('voice.offlineShop', null));
+  offlineReads = { snapshot };
+  if (!previous) {
+    clearCustomerDrawer();
+    hidePopover();
+    replySheet.close(false);
+    paintReply({ tone: 'idle', text: '' });
+    reviewDraft = null;
+    els.demoShopBanner.inert = true;
+    els.shopPicker.disabled = true;
+    els.resetBtn.disabled = true;
+  }
+  if (!previous || previous.snapshot !== snapshot) {
+    offline.setDisconnected(true, snapshot);
+    screen.render();
+  }
+  scheduleReconnect();
+}
+
+function scheduleReconnect() {
+  if (offlineReads && navigator.onLine && !document.hidden && !reconnectTimer) {
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = 0;
+      void reconnect();
+    }, 3000);
+  }
+}
+
+async function reconnect() {
+  if (reconnecting || setup.required || !navigator.onLine) return;
+  if (ui.busy) { scheduleReconnect(); return; }
+  reconnecting = true;
+  try {
+    await loadEverything();
+    if (!offlineReads) await offline.run();
+    runDeepLink();
+  } finally {
+    reconnecting = false;
+    scheduleReconnect();
+  }
+}
+
 async function resetDemo({ forTour = false } = {}) {
-  if (ui.busy || !canResetDemo(ui.state?.shop)) return false;
+  if (ui.busy || offlineReads || !canResetDemo(ui.state?.shop)) return false;
   if (!forTour && !window.confirm('Reset the demo? Bills, udhaar and activity go back to the starting data.')) return false;
 
   speaker.cancel();
@@ -644,7 +709,7 @@ function updateVoiceStatus() {
   else if (voice.flowEnabled) text = voice.idleHint;
   else if (!voice.supported) [text, tone] = [STATUS.noVoice, 'warn'];
   else if (!window.isSecureContext) [text, tone] = [STATUS.insecure, 'warn'];
-  else if (ui.state?.pending) text = STATUS.pending;
+  else if (ctx.state()?.pending) text = STATUS.pending;
   else text = voice.idleHint;
 
   els.voiceStatus.textContent = text;
@@ -681,6 +746,16 @@ function setMuted(muted) {
 
 function applyState(state, highlight = null) {
   if (!state) return;
+  offlineCache.save(state);
+  if (offlineReads) {
+    offlineReads = null;
+    clearTimeout(reconnectTimer);
+    reconnectTimer = 0;
+    offline.setDisconnected(false);
+    els.demoShopBanner.inert = false;
+    els.shopPicker.disabled = false;
+    els.resetBtn.disabled = false;
+  }
   const previous = ui.state;
   const shopChanged = Boolean(previous) && state.shop?.id !== previous.shop?.id;
   const newlyLocked = state.shop?.locked && !previous?.shop?.locked;
@@ -859,22 +934,31 @@ function wire() {
 
   // Coming back to the tab: pick up anything that changed meanwhile.
   document.addEventListener('visibilitychange', async () => {
-    if (document.visibilityState !== 'visible' || !ui.state || ui.busy) return;
+    if (document.visibilityState !== 'visible' || ui.busy || setup.required) return;
+    if (offlineReads) { void reconnect(); return; }
+    if (!ui.state) return;
     try {
       const previous = ui.state;
-      const state = await endpoints.state();
+      const state = await readState();
       if (!ui.busy && ui.state === previous) {
         offline.rememberShop(state, true);
         applyState(state);
         shopControls.refresh();
       }
-    } catch {
-      /* keep what is on screen */
+    } catch (error) {
+      if (unreachable(error)) showOfflineReads();
     }
   });
 
   window.addEventListener('online', () => {
-    if (!ui.state && !ui.busy && !setup.required) void loadEverything();
+    if (offlineReads || !ui.state) void reconnect();
+  });
+  window.addEventListener('offline', () => { if (!setup.required) showOfflineReads(); });
+  window.addEventListener('storage', event => {
+    if (event.key === offlineStateKey || event.key === null) {
+      offlineCache.invalidate();
+      if (offlineReads) showOfflineReads();
+    }
   });
 }
 

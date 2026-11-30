@@ -1,3 +1,6 @@
+import { formatMoney, h } from '../ui.js';
+import { paintOfflineStatus } from './offline-state.js';
+
 const databaseName = 'boldukaan-offline';
 const storeName = 'commands';
 const lockName = 'boldukaan-commands';
@@ -58,10 +61,36 @@ export function newRequestId() {
     ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
+export function renderOfflineView(view, snapshot) {
+  const title = { counter: 'Today', khata: 'Khata', stock: 'Stock' }[view];
+  const money = (paise) => Number.isFinite(paise) ? formatMoney(paise / 100) : '—';
+  const columns = view === 'khata' ? ['Customer', 'Balance']
+    : view === 'stock' ? ['Item', 'In stock'] : ['Today', 'Amount'];
+  let rows = [];
+  if (snapshot) {
+    if (view === 'khata') rows = snapshot.khata.customers.map(({ name, balance }) => [name, money(balance)]);
+    else if (view === 'stock') rows = snapshot.stock.map(({ name, qty, unit }) => [name, `${qty} ${unit}`]);
+    else rows = [[snapshot.today.salesLabel ?? 'Sales', 'sales'], ['Cash', 'cash'], ['UPI', 'upi'], ['Credit', 'credit']]
+      .map(([label, key]) => [label, money(snapshot.today[key])]);
+  }
+  return h('section', { class: 'card inventory-card', dataset: { offlineView: view } },
+    h('header', { class: 'card-head' }, h('h2', { class: 'card-title' }, title)),
+    snapshot ? h('p', { class: 'card-sub' }, `${snapshot.shop.name} · Read-only`) : null,
+    snapshot && view === 'khata' ? h('p', {}, `Total outstanding ${money(snapshot.khata.total)}`) : null,
+    rows.length ? h('div', { class: 'inventory-table-wrap' }, h('table', { class: 'table inventory-table' },
+      h('thead', {}, h('tr', {}, columns.map(column => h('th', { scope: 'col' }, column)))),
+      h('tbody', {}, rows.map(([label, value]) => h('tr', {}, h('th', { scope: 'row' }, label), h('td', {}, value))))))
+      : h('p', { class: 'empty' }, snapshot ? 'No entries in the last sync.' : 'Connect to the shop to load this view.'));
+}
+
 export function createOfflineCommands({ root, prefs, busy, refreshState, replay }) {
   const banner = document.createElement('div');
   banner.className = 'voice-queue';
   const status = document.createElement('p');
+  const connection = document.createElement('p');
+  connection.id = 'offline-read-status';
+  connection.hidden = true;
+  connection.setAttribute('role', 'status');
   status.setAttribute('role', 'status');
   function button(text, say) {
     const element = document.createElement('button');
@@ -77,8 +106,8 @@ export function createOfflineCommands({ root, prefs, busy, refreshState, replay 
   const actions = document.createElement('div');
   actions.className = 'voice-queue-actions';
   actions.append(retry, clear);
-  banner.append(status, actions);
-  root.append(banner);
+  banner.append(connection, status, actions);
+  root.prepend(banner);
 
   const memory = new Map();
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(databaseName) : null;
@@ -88,6 +117,14 @@ export function createOfflineCommands({ root, prefs, busy, refreshState, replay 
   let clearing = false;
   let issue = '';
   let revision = 0;
+  let disconnected = false;
+
+  function setDisconnected(offline, snapshot) {
+    disconnected = offline;
+    paintOfflineStatus(connection, offline, snapshot);
+    if (offline) banner.hidden = false;
+    void update();
+  }
 
   function privacyKey(scope) {
     return 'voice.offlinePrivacy.' + scope;
@@ -119,16 +156,16 @@ export function createOfflineCommands({ root, prefs, busy, refreshState, replay 
     if (current !== revision) return;
     const count = inMemory + onDevice;
     const messages = [];
-    if (!navigator.onLine) messages.push('Offline. Browser speech recognition needs internet.');
+    if (!navigator.onLine) messages.push('Browser speech may need internet. You can type commands.');
     if (count) messages.push(count === 1 ? '1 queued command.' : count + ' queued commands.');
     if (inMemory) messages.push('Commands held for this session are lost when you close or reload the page.');
     if (issue) messages.push(issue);
     status.textContent = messages.join(' ');
-    retry.hidden = !navigator.onLine || !count;
+    retry.hidden = disconnected || !navigator.onLine || !count;
     retry.disabled = draining || clearing;
     clear.hidden = !count && !issue;
     clear.disabled = clearing;
-    banner.hidden = messages.length === 0;
+    banner.hidden = !disconnected && messages.length === 0;
   }
 
   async function purgePrivate(scope) {
@@ -214,7 +251,7 @@ export function createOfflineCommands({ root, prefs, busy, refreshState, replay 
   }
 
   async function run() {
-    if (!shop || draining || clearing || busy() || !navigator.onLine || document.hidden) {
+    if (!shop || draining || clearing || disconnected || busy() || !navigator.onLine || document.hidden) {
       void update();
       return;
     }
@@ -283,6 +320,7 @@ export function createOfflineCommands({ root, prefs, busy, refreshState, replay 
   void update();
 
   return {
+    setDisconnected,
     rememberShop,
     add,
     run,
