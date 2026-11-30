@@ -1,6 +1,8 @@
 import { api } from './api.js';
 import { $, h, scrollBehavior, spokenAliases } from './ui.js';
 
+const CREATE_OPTION = '__create_shop__';
+
 export function createShopControls(changeShop, toast) {
   const picker = $('#shop-picker');
   const shopName = $('#shop-name');
@@ -44,7 +46,9 @@ export function createShopControls(changeShop, toast) {
       return h('option', { value: shop.id,
         'data-say': spokenAliases(shop.name, `${shop.name} चुनें`, `switch to ${shop.name}`),
       }, `${kind} · ${shop.name}`);
-    }));
+    }), h('option', { value: CREATE_OPTION,
+      'data-say': 'नई दुकान बनाएँ|apni dukaan banayein|nayi dukaan|create a shop',
+    }, '+ Apni dukaan banayein'));
     picker.value = id;
     picker.setAttribute('aria-label', Boolean(current.is_demo)
       ? 'Dukaan badlein · Demo dukaan abhi chuni hai'
@@ -88,6 +92,12 @@ export function createShopControls(changeShop, toast) {
 
   picker.addEventListener('change', async () => {
     const selected = picker.value;
+    if (selected === CREATE_OPTION) {
+      // Not a shop: keep the current shop selected and open the new-shop form.
+      if (current) picker.value = String(current.id);
+      document.getElementById('create-shop-btn')?.click();
+      return;
+    }
     if (selected === String(current?.id)) return;
     const changed = await changeShop(`/api/shops/${encodeURIComponent(selected)}/select`, undefined, 'Shop nahi badli.');
     if (!changed && current) picker.value = String(current.id);
