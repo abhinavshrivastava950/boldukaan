@@ -145,6 +145,7 @@ const CLOSE_LINES = [
   ['cash_repayments', 'Purana udhaar nakad jama', '−'],
   ['owner_cash', 'Maalik ne nakad rakhe', '−'],
   ['supplier_refund', 'Supplier se nakad wapas', '−'],
+  ['cash_shortfall', 'Kam nakad ka kaaran', '+'],
 ];
 
 function closeTotals(value) {
@@ -160,10 +161,13 @@ function closeTotals(value) {
 }
 
 export function closePreview(value, ctx, editable = true, upiEntries = value.receipts) {
-  return h('section', { class: 'close-today', 'aria-label': 'Close today' },
+  return h('section', { class: 'close-today', 'aria-label': 'Day close' },
     closeTotals(value),
+    value.shortfall_paise && value.cash_paise == null
+      ? h('p', { class: 'close-missing' }, `${moneyPaise(value.shortfall_paise)} kam hai. Kam nakad ka kaaran batayein.`) : null,
     value.questions.length ? h('ul', { class: 'close-missing' }, value.questions.map((question) => h('li', {}, question))) : null,
-    ...CLOSE_LINES.slice(-2).filter(([key]) => editable && !value.cash_checked.includes(key) && !value.cash_lines[key].entries.length)
+    ...CLOSE_LINES.filter(([key]) => editable && ['owner_cash', 'supplier_refund'].includes(key)
+      && !value.cash_checked.includes(key) && !value.cash_lines[key].entries.length)
       .map(([key, label]) => {
         const english = key === 'owner_cash' ? 'Owner cash' : 'Supplier cash refund';
         const amount = h('input', { class: 'close-row-amount num', type: 'number', min: '0.01', step: '0.01', required: true,
@@ -219,7 +223,7 @@ registerCard('galla.close_review', (card, ctx) => {
 });
 
 function cashBreakdown(value) {
-  return CLOSE_LINES.map(([key, label, sign]) => {
+  return CLOSE_LINES.filter(([key]) => key in value.cash_lines).map(([key, label, sign]) => {
     const { entries, amount_paise } = value.cash_lines[key];
     return h('details', { class: 'galla-detail' },
       h('summary', { 'data-say': spokenAliases(`${label} dekhein`, `show ${LINE_EN[key]}`) },
@@ -236,9 +240,9 @@ function shareClose(record) {
   return [
     `BolDukaan · ${record.business_date} · Close #${record.id}`,
     `Estimated paid sales ${moneyPaise(value.estimated_paid_sales_paise)}`,
-    ...CLOSE_LINES.map(([key, label, sign]) => {
-      const amount = value.cash_lines[key].amount_paise;
-      return `${label} ${amount ? sign : ''}${moneyPaise(amount)}`;
+    ...CLOSE_LINES.filter(([key]) => key in value.cash_lines).map(([key, label, sign]) => {
+      const { amount_paise: amount, entries } = value.cash_lines[key];
+      return `${label} ${amount ? sign : ''}${moneyPaise(amount)}${key === 'cash_shortfall' ? ` · ${entries[0].note}` : ''}`;
     }),
     `UPI ki bikri +${moneyPaise(value.sale_paise)}`,
     `Naya udhaar ${moneyPaise(value.udhaar_given_paise)}`,

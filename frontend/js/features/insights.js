@@ -135,6 +135,8 @@ registerView({
       close?.draft ? closePreview(close.draft.evidence, ctx, true, close.draft.estimate.lines.upi_received.entries) : null,
       close?.record ? closeRecord(close.record, ctx, receipts) : null,
       close?.draft || close?.record ? null : renderCloseUpi(receipts, ctx),
+      close?.yesterday_draft ? commandButton('Kal ka close jaari rakhein', 'kal ka hisaab band karo', ctx,
+        'Kal ka close jaari rakhein|Resume yesterday’s close') : null,
       close?.yesterday ? h('details', { class: 'galla-detail' },
         h('summary', { 'data-say': 'Kal ka close dekhein|Show yesterday’s close' }, 'Kal ka close'),
         closeRecord(close.yesterday, ctx, null)) : null,
