@@ -1,23 +1,23 @@
 # BolDukaan demo video script
 
-Target cut: **2:50**. Use the synthetic demo shop and keep **Demo data** visible. The story stays on one real counter job: speak a close, review it, confirm once, and see what still needs classifying. Do not present the estimate as a bank total or audited sales figure.
+Target cut: **2:50**. Keep **Demo data** visible. Use one reproducible no-bills sequence: two synthetic UPI receipts, classify one as today's sale, leave the other pending, then close the day. Do not present the estimate as a bank total or audited sales figure.
 
 ## Rehearse
 
-Run `docker compose up` without an `.env` file or API keys. Select **Demo dukaan dekhiye**, tap **Try a no-bill close**, then start the fresh demo tour. Mute spoken replies if recording narration separately. Reset before each take. For the mixed-language clips, use the exact passing lines in [MIXED_CLOSE](../backend/tests/test_regional_day_close.py).
+Run `docker compose up` without an `.env` file or API keys. Select **Demo dukaan dekhiye**, open the no-bills tour, and choose its fresh-demo reset. Enter `You received ₹350.00. UPI Ref: DEMO3501` and `You received ₹150.00. UPI Ref: DEMO1510`; classify the first as today's sale and leave the second unclassified. Use the exact hero close sentence below. Reset and replay before each take.
 
 ## Record in this order
 
 | Time | Say or do | Show |
 |---|---|---|
-| **0:00-0:20** | Say: `Subah 500 the, doodh wale ko 260 diye, Ramesh ne 150 purana udhaar cash diya, aur ab galle mein 4200 hain`. | The four editable rows appear in one close review. No write has happened yet. |
-| **0:20-0:42** | Read the opening Rs 500, payout Rs 260, cash repayment Rs 150 and Rs 4,200 drawer count. Say **haan** once. | The dated close is saved; one undo reverses the group. The seeded tour shows Rs 4,070 estimated paid sales, Rs 350 UPI still to classify and zero itemised bills. |
-| **0:42-1:08** | Open UPI classification. Explain the choices: old udhaar, today's sale, or a split. | Keep the unclassified receipt separate from the estimate. Show the dated record's share action. Say that next-morning statement reconciliation appends a correction and preserves the original. |
-| **1:08-1:40** | Read these two real mixed-language close lines: 1) `Subah 500 cash the, દૂધવાળાને 260 rupees આપ્યા, Ramesh ने 150 purana udhaar cash ચૂકવ્યા, aur હવે ગલ્લામાં 4200 rupees છે.` 2) `સવારે 500 rupees હતા, doodh wale ko 260 cash diye, Ramesh ne જૂના ઉધારના 150 cash चुका दियो, aur ab galle mein 4200 cash hain.` | The parser produces the same opening, payout, repayment and count rows from each. These exact transcripts pass `test_regional_day_close.py`. |
-| **1:40-2:12** | Say "Hey BolDukaan", turn on Ears mode, then speak a visible control label in Hindi or English. | Show the large-text listening view, transcript and spoken reply. Put the screen aside after activation to show hands-free use. |
-| **2:12-2:35** | In a fresh draft, say `260 nahi 250`, `Ramesh nahi Mohan`, then `dusri entry 250 karo`. | Show the row changing in place and the confirmation becoming necessary again. |
-| **2:35-2:50** | Narrate: "One sentence gives the owner a reviewed close. The record shows the estimate and what still needs a decision." | End on the close review and its UPI classification status. Keep **Estimated paid sales** and **UPI still to classify** legible. |
+| **0:00-0:18** | Start the fresh no-bills demo and say: `Subah 500 the, doodh wale ko 260 diye, Ramesh ne 150 purana udhaar cash diya, aur ab galle mein 4200 hain`. | Four editable rows appear together. Keep the app's demo-data label visible. |
+| **0:18-0:42** | Read opening ₹500, payout ₹260, Ramesh cash repayment ₹150, and drawer count ₹4,200. Say **haan** once. | One dated close saves. Show the grouped undo affordance. |
+| **0:42-1:05** | Read the saved estimate: ₹4,420 estimated paid sales and ₹150 UPI still to classify. | The DEMO3501 ₹350 sale is included; DEMO1510 ₹150 remains separate. There are zero itemised bills. |
+| **1:05-1:35** | Reconcile the result aloud: the owner reviews the drawer and receipts; the estimate is not a bank or settlement total. Show the dated record and share action. | Keep the original close visible. Explain that a next-morning statement correction appends a correction and retains the original. |
+| **1:35-2:05** | Read these two passing mixed-language examples exactly: 1) `Subah 500 cash the, દૂધવાળાને 260 rupees આપ્યા, Ramesh ने 150 purana udhaar cash ચૂકવ્યા, aur હવે ગલ્લામાં 4200 rupees છે.` 2) `સવારે 500 rupees હતા, doodh wale ko 260 cash diye, Ramesh ne જૂના ઉધારના 150 cash चुका दियो, aur ab galle mein 4200 cash hain.` | Both produce the same four-row review and leave the ledger unchanged until confirmation. These are parser regression transcripts, not microphone-accuracy results. |
+| **2:05-2:35** | Open Ears mode, demonstrate its large text and spoken reply, then activate a visible control by its label in a supported browser setup. | Show the screen-optional workflow. Do not claim wake-word accuracy; report that only from the separate real-audio test results. |
+| **2:35-2:50** | Say: “Review the rows, confirm once, and see what still needs a decision.” | End on the saved close with **Estimated paid sales** and **UPI still to classify** legible. |
 
 ## Recording notes
 
-The tour reset retains a seeded Rs 200 payout and Rs 60 cash expense. The close sentence adds a Rs 260 payout and Rs 150 cash repayment against Rs 500 opening cash and Rs 4,200 counted cash. The UPI fixture contains two unique receipts totalling Rs 500: one Rs 150 old-khata receipt and one Rs 350 unclassified receipt; a duplicate reference is counted once. This produces the tour's Rs 4,070 estimated paid sales. Reset and rehearse if seed data changes. Phrase transcripts and staged receipts are synthetic; microphone recognition and Wispr Flow are not measured by backend phrase evaluation.
+The spoken amounts and two UPI messages are synthetic. The resulting screenshot/demo values are specific to the no-bills tour state on 2026-11-30: ₹4,420 estimated paid sales, ₹150 unclassified UPI, and no itemised bills. Browser speech recognition depends on browser support and its speech service. Written phrase tests do not measure microphone or wake-word performance. See [real-audio results](voice-tests.md) when available.
