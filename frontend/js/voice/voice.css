@@ -157,22 +157,22 @@
 }
 
 .reply-sheet {
-  --sheet-gutter: clamp(12px, 3vw, 20px);
-  --sheet-bottom: calc(var(--reply-sheet-bottom, var(--view-nav-h, 0px)) + 8px);
+  --sheet-gutter: clamp(14px, 3vw, 22px);
+  --sheet-bottom: calc(var(--reply-sheet-bottom, calc(var(--view-nav-h, 62px) + 68px)) + 8px);
   position: fixed;
-  inset: auto max(8px, env(safe-area-inset-right)) var(--sheet-bottom) auto;
+  inset: auto 0 var(--sheet-bottom) 0;
+  margin-inline: auto;
   z-index: 40;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
-  margin: 0;
   padding: 0;
-  width: min(36rem, calc(100vw - max(8px, env(safe-area-inset-left)) - max(8px, env(safe-area-inset-right))));
-  max-height: min(44rem, 80dvh, calc(100dvh - var(--sheet-bottom) - 12px));
+  width: min(560px, calc(100vw - 24px));
+  max-height: min(40rem, 74dvh, calc(100dvh - var(--sheet-bottom) - 16px));
   overflow: hidden;
-  border: 1.5px solid var(--line-2);
+  border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lift);
-  background: var(--paper);
+  background: var(--card);
   color: var(--ink);
   font-size: 1.0625rem;
 }
@@ -288,8 +288,8 @@
 
 @media (min-width: 1024px) {
   .reply-sheet {
-    --sheet-bottom: var(--reply-sheet-bottom, 16px);
-    right: max(16px, env(safe-area-inset-right));
+    --sheet-bottom: var(--reply-sheet-bottom, 82px);
+    inset: auto 0 var(--sheet-bottom) 0;
   }
 }
 
