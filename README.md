@@ -38,7 +38,7 @@ BolDukaan drafts four editable rows. Check them, correct anything that is wrong,
 
 The animation above is one close, from the spoken sentence to the saved record. Amounts in the screenshots are synthetic demo data, not a claim about a real shop.
 
-## Beats BolMunim on the first real close
+## The first real close, from an empty shop
 
 In the demo, start with a paper-khata balance: Ramesh owes **₹450**. Record his **₹150** cash repayment and his due becomes **₹300**. For the close, count **₹4,200** in the drawer; the day also has **₹500** opening cash, a **₹260** milk payout, and UPI receipts of **₹350** classified as a sale and **₹150** still unclassified. The review derives **₹4,160 estimated paid sales**: ₹4,200 − ₹500 + ₹260 − ₹150 + ₹350. UPI cards can be marked sale, old udhaar, apna paisa, or split.
 
