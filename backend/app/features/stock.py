@@ -393,15 +393,20 @@ def keys(text):
 
 
 SACK_KEYS = keys("bori boriyaan boriyan sack sacks बोरी बोरियाँ")
-ARRIVAL_KEYS = keys("aaya aaye aayi aain received आया आए आई आईं")
+ARRIVAL_KEYS = keys("aaya aaye aayi aain aae ayi arrived received आया आए आये आई आईं")
+ADD_KEYS = keys("add jod jodo jodiye dal dalo daalo ऐड जोड़ जोड़ो जोड़िए डाल डालो")
+STOCK_LOCATION_KEYS = keys("in into to the mein main me mai mei में मे")
+STOCK_OUT_KEYS = keys("khatam khatm samapt finished ख़त्म खत्म ख़तम खतम समाप्त")
+STOCK_OUT_TAIL_KEYS = keys("ho hua gaya gayi gaye hai हो हुआ गया गई गए है")
+RETURN_KEYS = keys("wapas vapas return returned exchange वापस वापिस")
 DAMAGE_KEYS = keys("toot toote tooti damaged expired टूट टूटे टूटी")
 SET_KEYS = keys("kar rakho rakh set karo कर रखो रख करो")
 CURRENCY_KEYS = keys("rupaye rupees rupay rs inr रुपए रुपये")
 BILL_KEYS = keys("bill बिल")
-FILLER_KEYS = keys("aaj abhi kal gaye gaya gayi hua hui आज अभी कल गए गया गयी हुआ हुई")
+FILLER_KEYS = keys("aaj today abhi kal gaye gaya gayi hua hui please आज अभी कल गए गया गयी हुआ हुई")
 LINKER_KEYS = keys("ka ke ki ko का के की को")
 LIMIT_KEYS = keys("limit reorder लिमिट")
-STOCK_KEYS = keys("stock stok स्टॉक")
+STOCK_KEYS = keys("stock stok inventory स्टॉक इन्वेंटरी")
 
 
 def read_measure(tokens, index):
@@ -471,6 +476,13 @@ def parse_receipt(tokens, marker):
                 amount_paise=amount, ask_amount=bool(tail and amount is None))
 
 
+def parse_stock_add(tokens):
+    verbs = ADD_KEYS | SET_KEYS
+    if len(tokens) >= 2 and tokens[-2].key in verbs and tokens[-1].key == pkey("do"):
+        tokens = tokens[:-1]
+    return split_item(tokens, FILLER_KEYS | verbs | STOCK_KEYS | STOCK_LOCATION_KEYS)
+
+
 def report_periods(at):
     today = at.replace(hour=0, minute=0, second=0, microsecond=0)
     week = today - timedelta(days=today.weekday())
@@ -490,6 +502,7 @@ class StockFeature(Feature):
         words = {t.key for t in u.words}
         op = None
         data = {}
+        explicit_receive = bool(words & STOCK_KEYS and words & ADD_KEYS and not words & RETURN_KEYS)
         if words & keys("mangwana mangana order मँगवाना मंगवाना") and words & keys("kya what क्या"):
             if words & keys("customer customers grahak ग्राहक"):
                 return None
@@ -502,6 +515,13 @@ class StockFeature(Feature):
         elif (words & keys("zyada jyaada ज़्यादा ज्यादा") and words & keys("bik bika बिक बिका")
               or words >= keys("best sellers")):
             op = "best"
+        elif explicit_receive:
+            if "DENY" in u.tags:
+                op = "unchanged"
+            elif u.tags & {"BILL", "MONEY", "PAYMODE", "UDHAAR", "KHATA", "KITNA"}:
+                op = "clarify_receipt"
+            else:
+                op, data = "receive", parse_stock_add(u.tokens)
         elif words & SET_KEYS and words & (STOCK_KEYS | LIMIT_KEYS):
             op = "limit" if words & LIMIT_KEYS else "count"
             tokens = u.tokens
@@ -515,16 +535,31 @@ class StockFeature(Feature):
             marker = next(i for i, t in enumerate(u.tokens) if t.key in DAMAGE_KEYS)
             op = "damage"
             data = split_item(u.tokens[:marker], FILLER_KEYS)
+        elif (words & STOCK_OUT_KEYS and not words & RETURN_KEYS
+              and not u.tags & {"ALL", "BILL", "DENY", "KITNA", "MONEY", "UDHAAR", "KHATA"}):
+            marker = next(i for i, t in enumerate(u.tokens) if t.key in STOCK_OUT_KEYS)
+            if not marker or any(t.key not in STOCK_OUT_TAIL_KEYS for t in u.tokens[marker + 1:]):
+                return None
+            item = " ".join(t.raw for t in u.tokens[:marker] if t.key not in FILLER_KEYS | STOCK_KEYS)
+            if not matching_products(u.m.products.values(), item):
+                return None
+            op, data = "count", {"item": item, "qty": 0, "unit": None}
         elif words & ARRIVAL_KEYS:
-            if keys("aane the") <= words or words & keys("free bonus lekin magar फ्री लेकिन मगर"):
+            if (keys("aane the") <= words or words & (RETURN_KEYS | keys("free bonus lekin magar फ्री लेकिन मगर"))
+                    or u.tags & {"KITNA", "DIGITAL", "PAYMODE", "UDHAAR", "KHATA"}):
                 return None
             marker = next(i for i, t in enumerate(u.tokens) if t.key in ARRIVAL_KEYS)
             if not marker:
                 return None
-            op = "receive"
-            data = parse_receipt(u.tokens, marker)
+            if "DENY" in u.tags:
+                denied = split_item(u.tokens[:marker], FILLER_KEYS | keys("nahi nahin nai na नहीं नही ना"))
+                if not matching_products(u.m.products.values(), denied["item"]):
+                    return None
+                op = "unchanged"
+            else:
+                op, data = "receive", parse_receipt(u.tokens, marker)
         if op:
-            strong = (op != "receive" or bool(matching_products(u.m.products.values(), data["item"]))
+            strong = (op != "receive" or explicit_receive or bool(matching_products(u.m.products.values(), data["item"]))
                       or (u.core.intent == "add_items" and data["qty"] is not None and bool(data["item"])))
             return Parse(f"stock.{op}", 1, u.text, extra=dict(data, strong=strong))
         if (not u.m.products and u.core.intent in ("unknown", "add_items") and "STOCK" in u.tags
@@ -534,6 +569,13 @@ class StockFeature(Feature):
 
     def handle(self, ctx, p):
         op = p.intent.partition(".")[2]
+        if op in ("unchanged", "clarify_receipt"):
+            from ..engine import Reply
+
+            if op == "unchanged":
+                return Reply("Stock mein koi badlav nahi kiya.", "स्टॉक में कोई बदलाव नहीं किया।")
+            return Reply("Kitna saamaan stock mein aaya? Misal: 10 kilo chawal aaya.",
+                         "कितना सामान स्टॉक में आया? मिसाल: दस किलो चावल आया।", "warn", status="failed")
         if op == "empty":
             return self.empty_catalog()
         if op == "reorder":

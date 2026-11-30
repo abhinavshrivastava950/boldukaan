@@ -6,11 +6,13 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from app.db import Database, IST, iso
+from app.engine import Shop
 from app.features import Utterance
 from app.features import requests, stock
 from app.lang.lexicon import tags_for
 from app.lang.normalize import tokenize
 from app.lang.parse import Matcher, parse
+from app.services import inventory
 
 
 AT = datetime(2026, 11, 29, 16, tzinfo=IST)
@@ -216,3 +218,99 @@ def test_voice_detection(line, intent, extra):
     result = feature.detect(utterance)
     assert result.intent == intent
     assert all(result.extra[key] == value for key, value in extra.items())
+
+
+@pytest.fixture
+def counter():
+    db = Database(":memory:")
+    try:
+        yield Shop(db)
+    finally:
+        db.conn.close()
+
+
+def shelf(shop, name):
+    return next(row for row in shop.products() if row["name"] == name)
+
+
+@pytest.mark.parametrize(("phrase", "language", "item", "qty", "unit", "op"), [
+    ("add 10 kg rice in the stock", None, "Chawal", 10, "kg", "receive"),
+    ("stock mein 10 kilo chawal add karo", None, "Chawal", 10, "kg", "receive"),
+    ("10 kilo chawal aaya", None, "Chawal", 10, "kg", "receive"),
+    ("Maggi khatam", None, "Maggi", 0, "packet", "count"),
+    ("aaj 20 bread aaye", None, "Bread", 20, "packet", "receive"),
+    ("स्टॉक में दस किलो चावल जोड़ो", None, "Chawal", 10, "kg", "receive"),
+    ("stock mein एक किलो rice डाल दो", None, "Chawal", 1, "kg", "receive"),
+    ("मैगी ख़त्म हो गई", None, "Maggi", 0, "packet", "count"),
+    ("आज बीस ब्रेड आये", None, "Bread", 20, "packet", "receive"),
+    ("add દસ કિલો ચોખા in the stock", None, "Chawal", 10, "kg", "receive"),
+    ("stock mein ಹತ್ತು ಕಿಲೋ ಅಕ್ಕಿ add karo", None, "Chawal", 10, "kg", "receive"),
+    ("stock mein das kilo chokha add karo", "gu-IN", "Chawal", 10, "kg", "receive"),
+    ("add hattu kilo akki in the stock", "kn-IN", "Chawal", 10, "kg", "receive"),
+    ("20 bread aaj received", None, "Bread", 20, "packet", "receive"),
+])
+def test_stock_voice_reads_back_then_writes_and_undoes(counter, phrase, language, item, qty, unit, op):
+    before = shelf(counter, item)
+    proposed = counter.handle(phrase, source="voice", language=language)
+    assert proposed["intent"] == f"stock.{op}"
+    assert proposed["status"] == "asked"
+    assert proposed["card"] == {
+        "type": "stock.confirm", "op": op, "item": item, "qty": qty, "unit": unit,
+        "amount_paise": None, "supplier": None,
+    }
+    assert f"{qty} {unit}" in proposed["reply"]["text"]
+    assert before["name_hi"] in proposed["reply"]["say"]
+    assert shelf(counter, item)["stock"] == before["stock"]
+    assert not proposed["events"]
+
+    response = counter.handle("haan", source="voice")
+    assert response["status"] == "done"
+    expected = before["stock"] + qty if op == "receive" else qty
+    assert shelf(counter, item)["stock"] == expected
+    movements = [event for event in response["events"] if event["type"] == "stock_changed"]
+    assert [event["qty"] for event in movements] == [expected - before["stock"]]
+    assert counter.handle("galat ho gaya", source="voice")["status"] == "done"
+    assert shelf(counter, item)["stock"] == before["stock"]
+
+
+@pytest.mark.parametrize("phrase", [
+    "chawal kitna bacha hai", "चावल कितना बचा है", "how much rice is left",
+    "ચોખા કેટલા બાકી", "ಅಕ್ಕಿ ಎಷ್ಟು ಉಳಿದಿದೆ",
+])
+def test_stock_voice_query_reads_shelf_without_writing(counter, phrase):
+    result = counter.handle(phrase, source="voice")
+    assert result["intent"] == "stock_query"
+    assert result["reply"]["text"] == "Chawal: 30 kg bacha hai."
+    assert result["reply"]["say"] == "चावल 30 किलो बचा है।"
+    assert not result["events"]
+
+
+@pytest.mark.parametrize("phrase", ["aaj 20 bread nahi aaye", "stock mein 20 bread add mat karo"])
+def test_denied_stock_receipt_does_not_start_a_bill(counter, phrase):
+    result = counter.handle(phrase, source="voice")
+    assert result["intent"] == "stock.unchanged"
+    assert not result["events"]
+    assert not result["state"]["bill"]["items"]
+    assert shelf(counter, "Bread")["stock"] == 6
+
+
+def test_stock_confirmation_can_be_declined(counter):
+    counter.handle("Maggi khatam", source="voice")
+    assert counter.handle("nahi", source="voice")["status"] == "done"
+    assert shelf(counter, "Maggi")["stock"] == 40
+
+
+def test_customer_return_movements_do_not_mark_uncounted_inventory(counter):
+    before = shelf(counter, "Maggi")
+    pid = before["id"]
+    with counter.db.transaction():
+        incoming = inventory.move(counter.ctx, pid, "reversal", 2, ref_type="customer_return", ref_id=1)
+        outgoing = inventory.move(counter.ctx, pid, "sale", -1, ref_type="customer_return", ref_id=1)
+    item = shelf(counter, "Maggi")
+    assert item["stock"] == before["stock"] + 1
+    assert stock.stock_check(counter.ctx, item, item["stock"] + 1) is None
+    with counter.db.transaction():
+        for entry in (outgoing, incoming):
+            inventory.move(counter.ctx, pid, "reversal", -entry["qty"],
+                           ref_type="customer_return_undo", ref_id=1)
+    assert shelf(counter, "Maggi")["stock"] == before["stock"]
