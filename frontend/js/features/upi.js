@@ -151,8 +151,8 @@ function statementUpload(ctx) {
     }
   } },
   h('label', {}, 'UPI statement CSV', file),
-  h('div', { class: 'upi-actions' }, submit, command(ctx, 'Pichhla statement', 'UPI milao',
-    { aliases: 'पिछला स्टेटमेंट|pichhla statement|previous statement' })));
+  h('div', { class: 'upi-actions' }, submit, command(ctx, 'Sabhi statement dekhein', 'UPI milao',
+    { aliases: 'सभी स्टेटमेंट देखें|sabhi statement dekhein|review all statements' })));
 }
 
 function receiptSplit(entry, ctx) {
@@ -184,7 +184,8 @@ function receiptSplit(entry, ctx) {
 }
 
 export function renderCloseUpi(entries, ctx) {
-  const rows = (entries || []).filter((entry) => entry.source === 'upi_inbox' && entry.matched === 'unassigned');
+  const rows = (entries || []).filter((entry) => entry.source === 'upi_inbox'
+    && (entry.matched === 'unassigned' || entry.classification_id));
   const unresolved = rows.reduce((total, row) => total + (row.unclassified_paise || 0), 0);
   return h('section', { class: 'card upi-stack close-classify', 'aria-label': 'UPI ka hisaab' },
     h('header', { class: 'card-head' }, h('h2', { class: 'card-title' }, 'UPI ka hisaab'),
@@ -196,7 +197,8 @@ export function renderCloseUpi(entries, ctx) {
       class: 'upi-classify-row', 'data-receipt-id': row.receipt_id,
     },
       h('span', {}, h('strong', {}, row.reference || `UPI #${row.id}`), h('small', {}, `UPI #${row.id}`),
-        row.classification_id ? h('small', {}, `${rupees(row.sale_paise)} bikri · ${rupees(row.old_udhaar_paise)} purana udhaar`) : null),
+        row.classification_id ? h('small', {}, row.owner_paise ? 'Apna paisa · bikri nahi'
+          : `${rupees(row.sale_paise)} bikri · ${rupees(row.old_udhaar_paise)} purana udhaar`) : null),
       h('strong', { class: 'num' }, rupees(row.amount_paise)),
       h('div', { class: 'upi-actions' },
         command(ctx, 'Bikri', `UPI classify ${row.id} sale`, {
@@ -204,14 +206,19 @@ export function renderCloseUpi(entries, ctx) {
         }),
         command(ctx, 'Purana udhaar', `UPI classify ${row.id} old_udhaar`,
           { choice: 'old_udhaar', aliases: `पुराना उधार यूपीआई ${row.id}|purana udhaar UPI ${row.id}|old credit receipt ${row.id}|purana udhaar` }),
+        command(ctx, 'Apna paisa / bikri nahi', `UPI classify ${row.id} owner`, {
+          choice: 'owner', aliases: `अपना पैसा ${row.id}|apna paisa ${row.id}|owner transfer ${row.id}|apna paisa`,
+        }),
         receiptSplit(row, ctx)),
     ))) : h('p', { class: 'empty' }, 'Naye UPI payment ko yahan bikri ya purane udhaar mein rakhein.'),
   );
 }
 
 registerCard('upi.classification', (card) => h('dl', { class: 'upi-entries' },
-  h('dt', {}, 'Bikri'), h('dd', { class: 'num' }, rupees(card.sale_paise)),
-  h('dt', {}, 'Purana udhaar'), h('dd', { class: 'num' }, rupees(card.old_udhaar_paise)),
+  card.sale_paise ? [h('dt', {}, 'Bikri'), h('dd', { class: 'num' }, rupees(card.sale_paise))] : null,
+  card.old_udhaar_paise ? [h('dt', {}, card.customer_name ? `${card.customer_name} ka purana udhaar` : 'Purana udhaar'),
+    h('dd', { class: 'num' }, rupees(card.old_udhaar_paise))] : null,
+  card.owner_paise ? [h('dt', {}, 'Apna paisa / bikri nahi'), h('dd', { class: 'num' }, rupees(card.owner_paise))] : null,
 ));
 
 function inboxView(state, ctx) {
