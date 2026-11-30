@@ -11,7 +11,8 @@ const panel = $('#today');
 
 function todayFigures({ today, features }, day) {
   const galla = features?.galla;
-  const saved = galla?.close_today?.record?.estimate;
+  const record = galla?.close_today?.record;
+  const saved = record?.update?.evidence ?? record?.estimate;
   const count = galla?.today?.basis === 'count' ? galla.today : null;
   return {
     sales: saved?.estimated_paid_sales_paise ?? count?.sales_paise ?? today?.sales_total_paise,

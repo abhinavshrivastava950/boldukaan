@@ -51,4 +51,15 @@ test('Home and chart refresh use the saved close without counting unclassified U
   assert.equal(elements.get('#today-cash').textContent, '₹4,070');
   assert.equal(elements.get('#today-upi').textContent, '₹500');
   assert.equal(elements.get('#today-sales-unclassified').textContent, '₹350 UPI baaki');
+
+  state.features.galla.close_today.record.update = { evidence: {
+    estimated_paid_sales_paise: 442000, cash_paise: 407000, unclassified_paise: 0,
+  } };
+  renderToday(state, false, true);
+  renderTodayPayments(state, { cash_paise: 10, upi_paise: 10 });
+  assert.equal(elements.get('#today-sales-label').textContent, 'Bikri (close se)');
+  assert.equal(elements.get('#today-sales').textContent, '₹4,420');
+  assert.equal(elements.get('#today-cash').textContent, '₹4,070');
+  assert.equal(elements.get('#today-upi').textContent, '₹500');
+  assert.equal(elements.get('#today-sales-unclassified').hidden, true);
 });
