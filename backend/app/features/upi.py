@@ -1192,7 +1192,8 @@ class UpiFeature(Feature):
         if classification := _parse_classification(spoken):
             op = "classify"
             extra.update(classification)
-        elif question := _parse_receipt_question(spoken):
+        elif question := (_parse_receipt_question(spoken)
+                          or _parse_receipt_question(u.normalized.casefold().strip(" .!।?"))):
             op = "claim"
             extra.update(question)
         elif spoken in _LATEST_RECEIPT:
@@ -1204,7 +1205,9 @@ class UpiFeature(Feature):
             op, extra["batch_id"] = "bulk", int(match[1])
         elif (re.fullmatch(r"(?:aaj|आज) (?:upi|यूपीआई)(?: (?:se|से))? (?:kitna aaya|kitne aaye|कितना आया|कितने आए)", spoken)
               or spoken in {"how much upi came in today", "how much did we receive via upi today", "today's upi total",
-                            "how much upi today", "हाउ मच डिड वे रिसीव वा यूपीआई टुडे"}):
+                            "how much upi today", "हाउ मच डिड वे रिसीव वा यूपीआई टुडे",
+                            "upi aaj", "upi kitna aaya", "aaj ka upi",
+                            "यूपीआई आज", "यूपीआई कितना आया", "आज का यूपीआई"}):
             op = "today"
         elif match := re.fullmatch(r"(?:(?:mera|मेरी|मेरा|my)\s+)?(?:upi|यूपीआई)\s+(?:id|आईडी|आई डी)\s+(.+?)(?:\s+(?:hai|है|rakho|रखो))?", spoken):
             op = "id"

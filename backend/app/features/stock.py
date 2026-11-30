@@ -404,6 +404,7 @@ def keys(text):
 SACK_KEYS = keys("bori boriyaan boriyan sack sacks बोरी बोरियाँ")
 ARRIVAL_KEYS = keys("aaya aaye aayi aain aae ayi arrived received आया आए आये आई आईं")
 RECEIVE_PREFIX_KEYS = keys("receive received got risiv रिसीव")
+GOODS_OR_PAYMENT_KEYS = keys("mila mile mili मिला मिले मिली")
 ADD_KEYS = keys("add jod jodo jodiye dalo daalo ऐड जोड़ जोड़ो जोड़िए डालो")
 DAL_KEY = pkey("dal")
 ASR_ADD_KEYS = keys("at ad एट ऐट एड")
@@ -640,11 +641,11 @@ class StockFeature(Feature):
                 receipt = split_item(u.words[receive_prefix + 1:], RECEIVE_FILLER_KEYS)
                 if receipt["qty"] is not None and matching_products(u.m.products.values(), receipt["item"]):
                     op, data = ("unchanged", {}) if "DENY" in u.tags else ("receive", receipt)
-        elif words & ARRIVAL_KEYS:
+        elif words & (ARRIVAL_KEYS | GOODS_OR_PAYMENT_KEYS):
             if (keys("aane the") <= words or words & (RETURN_KEYS | keys("free bonus lekin magar फ्री लेकिन मगर"))
                     or u.tags & {"KITNA", "DIGITAL", "PAYMODE", "UDHAAR", "KHATA"}):
                 return None
-            marker = next(i for i, t in enumerate(u.tokens) if t.key in ARRIVAL_KEYS)
+            marker = next(i for i, t in enumerate(u.tokens) if t.key in ARRIVAL_KEYS | GOODS_OR_PAYMENT_KEYS)
             if not marker:
                 return None
             if "DENY" in u.tags:
@@ -654,6 +655,10 @@ class StockFeature(Feature):
                 op = "unchanged"
             else:
                 op, data = "receive", parse_receipt(u.tokens, marker)
+                if u.tokens[marker].key in GOODS_OR_PAYMENT_KEYS and (
+                    data["qty"] is None or not matching_products(u.m.products.values(), data["item"])
+                ):
+                    return None
         if op:
             strong = (op != "receive" or explicit_receive or bool(matching_products(u.m.products.values(), data["item"]))
                       or (u.core.intent == "add_items" and data["qty"] is not None and bool(data["item"])))

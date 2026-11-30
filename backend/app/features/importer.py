@@ -264,7 +264,7 @@ class Importer(Feature):
             cid = row["customer_id"]
             if cid is None:
                 cid = credit.add_customer(ctx, row["name"], row["name_hi"])
-            ledger_ids.append(credit.record(ctx, cid, "credit", row["amount_paise"], NOTE))
+            ledger_ids.append(credit.record_opening(ctx, cid, row["amount_paise"], NOTE))
         shop.push_undo({"feature": self.name, "ledger_ids": ledger_ids, "label": NOTE})
         total = sum(row["amount_paise"] for row in action["rows"])
         return Reply(

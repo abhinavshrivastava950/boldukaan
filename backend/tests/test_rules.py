@@ -42,12 +42,31 @@ def test_messy_credit_or_payment_keeps_the_name_and_amount_until_confirmed(shop)
     assert shop.balance(customer["id"]) == before - 20000
 
 
+@pytest.mark.parametrize(("spoken", "locale", "answer", "change"), [
+    ("Ramesh khe ba sau please", None, "हा हाँ please", 20000),
+    ("ಅರೆ ರಮೇಶ್ ಇನ್ನೂರು please", "kn-IN", "ಇಲ್ಲ नहीं please", 0),
+    ("अरे रमेश पन्नास please", None, "होय हाँ please", 5000),
+])
+def test_mixed_language_money_fallback_and_confirmation(shop, spoken, locale, answer, change):
+    customer = next(c for c in shop.customers() if c["name"] == "Ramesh Kumar")
+    before = shop.balance(customer["id"])
+    choice = shop.handle(spoken, language=locale)
+    assert [action["label"] for action in choice["actions"]] == ["Udhaar", "Jama"]
+    review = shop.handle(choice["actions"][0]["send"], language=locale)
+    assert review["state"]["pending"]["kind"] == "confirm" and review["events"] == []
+    assert shop.balance(customer["id"]) == before
+    shop.handle(answer, language=locale)
+    assert shop.balance(customer["id"]) == before + change
+
+
 @pytest.mark.parametrize(("spoken", "language"), [
     ("we received 20 bread today", "en-IN"),
     ("we received 20 bread today", "hi-IN"),
     ("we receive 20 bread today", "en-IN"),
+    ("got 20 bread today", "en-IN"),
     ("वे रिसीव 20 ब्रेड टुडे", "hi-IN"),
     ("आज 20 ब्रेड आए", "hi-IN"),
+    ("आज 20 ब्रेड मिले", "hi-IN"),
 ])
 def test_received_goods_wait_for_confirmation_without_adding_sale_lines(shop, spoken, language):
     bread = next(product for product in shop.products() if product["name"] == "Bread")
@@ -60,12 +79,19 @@ def test_received_goods_wait_for_confirmation_without_adding_sale_lines(shop, sp
     assert shop.product(bread["id"])["stock"] == bread["stock"] + 20
 
 
+def test_mile_with_a_customer_and_an_amount_remains_a_payment(shop):
+    result = shop.handle("सीता से 150 मिले")
+    assert result["intent"] == "record_payment"
+    assert "Sita Devi" in result["reply"]["text"] and "₹150" in result["reply"]["text"]
+    assert result["events"] == [] and result["state"]["pending"]["kind"] == "confirm"
+
+
 @pytest.mark.parametrize(("spoken", "intent"), [
-    ("show UPI inbox", ("upi.inbox", "nav.upi")),  # opening the UPI screen shows the inbox too
+    ("show UPI inbox", "nav.upi"),
     ("how much UPI today", "upi.today"),
     ("latest UPI", "upi.latest"),
     ("did Ramesh’s 500 come", "upi.claim"),
-    ("शो द यूपीआई इनबॉक्स", ("upi.inbox", "nav.upi")),
+    ("शो द यूपीआई इनबॉक्स", "nav.upi"),
     ("हाउ मच डिड वे रिसीव वा यूपीआई टुडे", "upi.today"),
     ("व्हाट वास द लास्ट यूपीआई पेमेंट", "upi.latest"),
     ("डिड वे रिसीव आईएस 500 वा यूपीआई", "upi.claim"),
@@ -73,6 +99,8 @@ def test_received_goods_wait_for_confirmation_without_adding_sale_lines(shop, sp
 def test_upi_queries_leave_an_open_bill_unchanged(shop, spoken, intent):
     before = shop.handle("ek Maggi")["state"]["bill"]
     result = shop.handle(spoken, language="hi-IN")
-    assert result["intent"] in (intent if isinstance(intent, tuple) else (intent,))
+    assert result["intent"] == intent
+    if intent == "nav.upi":
+        assert result["reply"]["navigate"] == "upi"
     assert result["state"]["bill"] == before
     assert result["state"]["pending"] is None and result["events"] == []

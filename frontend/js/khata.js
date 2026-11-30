@@ -13,6 +13,7 @@ let drawerRequest = 0;
 let drawerCustomerId = null;
 const ENTRY_TYPES = {
   credit: { label: 'Udhaar', sign: '+' },
+  opening: { label: 'Purana baaki', sign: '+' },
   payment: { label: 'Jama', sign: '−' },
   reversal: { label: 'Reversal', sign: '' },
 };

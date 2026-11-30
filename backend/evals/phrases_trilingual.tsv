@@ -1,0 +1,109 @@
+# Mixed Kannada, Sindhi, Marathi, Hindi and English at the counter.
+# Columns: phrase, intent, items, customer, rupees, payments, locale, voice flow, required reply, forbidden reply.
+# Cases without an explicit -IN locale exercise automatic recognition.
+Ramesh khe ba sau udhaar likho please	credit_amount		Ramesh Kumar	200		sd
+रमेश खे 200 उधार लिखो	credit_amount		Ramesh Kumar	200		sd
+Sita khe panjaah rupees udhaar likho	credit_amount		Sita Devi	50		sd
+सीता खे पंजाह rupees उधार लिखो please	credit_amount		Sita Devi	50		sd
+Ramesh ge 200 udhaar likho please	credit_amount		Ramesh Kumar	200		kn
+ರಮೇಶ್ ಗೆ 200 udhaar likho	credit_amount		Ramesh Kumar	200		kn-IN
+Mohan ge innooru rupees udhaar likho	credit_amount		Mohan Lal	200		kn
+ಮೋಹನ್ ಗೆ ಇನ್ನೂರು rupees उधार लिखो	credit_amount		Mohan Lal	200		kn-IN
+Rameshla 200 udhaar lihaa please	credit_amount		Ramesh Kumar	200		mr
+रमेशला 200 उधार लिहा	credit_amount		Ramesh Kumar	200		mr
+Sitala pannas rupees khata mein likho	credit_amount		Sita Devi	50		mr
+सिताला पन्नास rupees खाते में लिखो	credit_amount		Sita Devi	50		mr
+Sita khaan 150 aaya, add karo	record_payment		Sita Devi	150		sd
+सीता खां 150 आया, add करो	record_payment		Sita Devi	150		sd
+Ramesh khaan पंजाह cash aaya	record_payment		Ramesh Kumar	50		sd
+रमेश खां veeh cash आया	record_payment		Ramesh Kumar	20		sd
+Sita 150 kottidaale, jama karo	record_payment		Sita Devi	150		kn
+ಸೀತಾ 150 ಕೊಟ್ಟಿದಾಳೆ, jama karo please	record_payment		Sita Devi	150		kn-IN
+Ramesh ne nooru cash jama kiya	record_payment		Ramesh Kumar	100		kn
+ರಮೇಶ್ ने ನೂರು cash जमा किया	record_payment		Ramesh Kumar	100		kn-IN
+Sitane 150 dile, jama kar	record_payment		Sita Devi	150		mr
+सीताने 150 cash दिले, जमा कर	record_payment		Sita Devi	150		mr
+Rameshne pannas cash diye, jama karo	record_payment		Ramesh Kumar	50		mr
+रमेशने पन्नास cash दिए, जमा करो	record_payment		Ramesh Kumar	50		mr
+eradu kilo akki add karo	add_items	2 kg Chawal				kn
+ಎರಡು किलो ಅಕ್ಕಿ add करो	add_items	2 kg Chawal				kn-IN
+ardha kilo sakkare bill mein add karo	add_items	0.5 kg Cheeni				kn
+ಅರ್ಧ किलो ಸಕ್ಕರೆ bill में add करो	add_items	0.5 kg Cheeni				kn-IN
+ondu kilo haalu please bill mein jodo	add_items	2 packet Doodh				kn
+ಒಂದು किलो ಹಾಲು please बिल में जोड़ो	add_items	2 packet Doodh				kn-IN
+don kilo tandul add kar	add_items	2 kg Chawal				mr
+दोन किलो तांदूळ add कर	add_items	2 kg Chawal				mr
+ardhi kilo saakhar bill mein add karo	add_items	0.5 kg Cheeni				mr
+अर्धी किलो साखर bill में add करो	add_items	0.5 kg Cheeni				mr
+ek paakit sabun add karo please	add_items	1 piece Sabun				mr
+एक पाकीट साबण add करो please	add_items	1 piece Sabun				mr
+hik kilo chanwar bill mein add karo	add_items	1 kg Chawal				sd
+हिक किलो चांवर bill में add करो	add_items	1 kg Chawal				sd
+adhu kilo chanwar add karo please	add_items	0.5 kg Chawal				sd
+अधु किलो चांवर add करो please	add_items	0.5 kg Chawal				sd
+panj packet loonu bill mein add karo	add_items	5 packet Namak				sd
+पंज packet लूणु bill में जोड़ो	add_items	5 packet Namak				sd
+stock mein eradu kilo akki add karo	stock.receive					kn	voice	2 kg Chawal stock mein jodun
+stock में ಎರಡು किलो ಅಕ್ಕಿ add करो	stock.receive					kn-IN	voice	2 kg Chawal stock mein jodun
+stock mein don kilo taandul add karo	stock.receive					mr	voice	2 kg Chawal stock mein jodun
+stock में दोन किलो तांदूळ add करो	stock.receive					mr	voice	2 kg Chawal stock mein jodun
+stock mein hik kilo chanwar add karo	stock.receive					sd	voice	1 kg Chawal stock mein jodun
+stock में हिक किलो चांवर add करो	stock.receive					sd	voice	1 kg Chawal stock mein jodun
+akki ka stock eshtu hai	stock_query					kn	voice	Chawal
+ಅಕ್ಕಿ का stock ಎಷ್ಟು है	stock_query					kn-IN	voice	Chawal
+taandul ka stock kiti hai	stock_query					mr	voice	Chawal
+तांदूळ का stock किती है	stock_query					mr	voice	Chawal
+chanwar ka stock ketiro hai	stock_query					sd	voice	Chawal
+चांवर का stock केतिरो है	stock_query					sd	voice	Chawal
+Ramesh jo kitro baaki aahe?	balance_query		Ramesh Kumar			sd
+रमेश जो केतिरो बाकी आहे please	balance_query		Ramesh Kumar			sd
+Mohan ka ketiro baaki hai please	balance_query		Mohan Lal			sd
+Lakshmi ka eshtu baaki hai please	balance_query		Lakshmi Rao			kn
+ಲಕ್ಷ್ಮಿ का ಎಷ್ಟು बाकी है please	balance_query		Lakshmi Rao			kn-IN
+Sita ka balance kiti baaki hai	balance_query		Sita Devi			mr
+सीता का balance किती बाकी है	balance_query		Sita Devi			mr
+gallaadalli naanooru cash hain	galla.count					kn	voice	₹400
+ಗಲ್ಲಾದಲ್ಲಿ ನಾನೂರು cash हैं	galla.count					kn-IN	voice	₹400
+gallyaat chaar hazaar cash hain	galla.count					mr	voice	₹4,000
+गल्ल्यात चार हजार cash हैं	galla.count					mr	voice	₹4,000
+galle mein hik hazaaru cash hain	galla.count					sd	voice	₹1,000
+गल्ले में हिक हज़ारु cash हैं	galla.count					sd	voice	₹1,000
+galle se doodh wale ko innooru cash diye	galla.payout					kn	voice	₹200
+गल्ले से दूध वाले को ಇನ್ನೂರು cash दिए	galla.payout					kn-IN	voice	₹200
+galle se doodh wale ko pannas cash diye	galla.payout					mr	voice	₹50
+गल्ले से दूध वाले को पन्नास cash दिए	galla.payout					mr	voice	₹50
+galle se doodh wale ko veeh cash diye	galla.payout					sd	voice	₹20
+गल्ले से दूध वाले को वीह cash दिए	galla.payout					sd	voice	₹20
+innooru ka UPI aaya kya	upi.claim					kn	voice	₹200
+ಇನ್ನೂರು का UPI आया क्या	upi.claim					kn-IN	voice	₹200
+pannas ka UPI aaya kya	upi.claim					mr	voice	₹50
+पन्नास का UPI आया क्या	upi.claim					mr	voice	₹50
+panjaah ka UPI aaya kya	upi.claim					sd	voice	₹50
+पंजाह का UPI आया क्या	upi.claim					sd	voice	₹50
+eradu packet Maggi return wapas aayi	returns.return					kn
+ಎರಡು packet Maggi वापस आई	returns.return					kn-IN
+don packet Maggi return wapas aayi	returns.return					mr
+दोन packet Maggi वापस आई	returns.return					mr
+hik packet Maggi return wapas aayi	returns.return					sd
+हिक packet Maggi वापस आई	returns.return					sd
+staak dikhao please	nav.stock					kn
+ದಾಸ್ತಾನು दिखाओ please	nav.stock					kn-IN
+saatha kholo please	nav.stock					mr
+साठा खोलो please	nav.stock					mr
+khaato kholo please	nav.khata					sd
+खातो खोलो please	nav.khata					sd
+haudu haan please	confirm					kn
+ಹೌದು हाँ please	confirm					kn-IN
+illa nahi please	deny					kn
+ಇಲ್ಲ नहीं please	deny					kn-IN
+hoy haan please	confirm					mr
+होय हाँ please	confirm					mr
+nako nahi please	deny					mr
+नको नहीं please	deny					mr
+haa haan please	confirm					sd
+हा हाँ please	confirm					sd
+na nahi please	deny					sd
+न नहीं please	deny					sd
+Ramesh khe ba sau please	unknown					sd	voice	Ramesh Kumar ke ₹200: udhaar likhun ya jama?	samajh nahi
+ಅರೆ ರಮೇಶ್ ಇನ್ನೂರು please	unknown					kn-IN	voice	Ramesh Kumar ke ₹200: udhaar likhun ya jama?	samajh nahi
+अरे रमेश पन्नास please	unknown					mr	voice	Ramesh Kumar ke ₹50: udhaar likhun ya jama?	samajh nahi

@@ -37,6 +37,7 @@ from .lang.navigation import SCREENS
 from .lang.numbers import read_number
 from .lang.translit import has_devanagari, transliterate
 from .lang.parse import CustomerRef, ItemReq, Matcher, Parse, parse, parse_normalized, parse_price_answer, pretty_name
+from .lang.parse import rewrite_customer_case
 from .services import InvalidRecord, MissingRecord, analytics, credit, inventory, sales, write_review
 from .services.inventory import MAX_PAISE, MAX_QTY
 
@@ -537,7 +538,7 @@ class Shop:
     # =====================================================================
     def parse_command(self, text: str, matcher: Matcher, language: str | None = None) -> Parse:
         parsed = self._parse_command_once(text, matcher, language)
-        if parsed.intent == "unknown" and has_devanagari(text):
+        if parsed.intent == "unknown" and not parsed.extra.get("clarify_money") and has_devanagari(text):
             roman = transliterate(rewrite(text, language))
             if roman != text:
                 retry = self._parse_command_once(roman, matcher, language)
@@ -547,7 +548,7 @@ class Shop:
         return parsed
 
     def _parse_command_once(self, text: str, matcher: Matcher, language: str | None) -> Parse:
-        normalized = rewrite(text, language)
+        normalized = rewrite_customer_case(rewrite(text, language), matcher)
         corrected = correct_inline(normalized, matcher)
         core = parse_normalized(corrected, matcher)
         core.transcript = text
@@ -563,7 +564,7 @@ class Shop:
         tags = set().union(*(tags_for(token.key) for token in words))
         feature_text = text if corrected == normalized and normalize_recognizer_text(text) == text else corrected
         utterance = features.Utterance(feature_text,
-                                       tokens, words, tags, core, matcher, language)
+                                       tokens, words, tags, core, matcher, language, normalized=corrected)
         for feature in features.FEATURES:
             claim = feature.detect(utterance)
             if claim is None:
@@ -580,7 +581,7 @@ class Shop:
             core.intent == "checkout_udhaar" and core.tags == {"KHATA"}
             and not (core.customer or core.new_name or core.items or core.amount is not None)
         ):
-            return rules.infer(core, words)
+            return rules.infer(core, words, matcher)
         return core
 
     def _parse_chain(self, text: str, matcher: Matcher, language: str | None) -> Parse | None:
@@ -640,6 +641,7 @@ class Shop:
                 else:
                     p = chain or (Parse("counter_batch", 1, clean, extra=batch) if batch is not None
                                   else self.parse_command(clean, matcher, language))
+                p = self._route_empty_checkout(p, matcher)
                 if batch_pending:
                     p.extra["batch_language"] = language
                 used_ai = False
@@ -650,7 +652,7 @@ class Shop:
                     if rewritten:
                         p2 = parse(rewritten, matcher)
                         if p2.intent != "unknown":
-                            p, used_ai = p2, True
+                            p, used_ai = self._route_empty_checkout(p2, matcher), True
                             p.confidence = round(min(p.confidence, 0.8), 2)
                 p.transcript = clean
                 protected = self._requires_khata(p)
@@ -776,6 +778,27 @@ class Shop:
             return self._do_unknown(p)
         return handler(p)
 
+    def _route_empty_checkout(self, p: Parse, matcher: Matcher | None = None) -> Parse:
+        if p.intent not in {"checkout_paid", "checkout_udhaar", "all_dues"} or self._bill()["lines"]:
+            return p
+        if p.intent == "checkout_udhaar" and p.items:
+            return p  # The same utterance supplies the items before check-out.
+        pending = self._pending()
+        if pending and not self._is_new_command(p, pending):
+            return p
+        words = [word for word in tokenize(p.heard) if not word.sep]
+        if "KHATA" in p.tags or "UDHAAR" in p.tags:
+            if p.customer and p.amount is None and not p.tags & {"WRITE", "PAY_VERB", "GOT", "STRONG_PAY"}:
+                return replace(p, intent="balance_query", extra=dict(p.extra, open_statement=True))
+            if not p.customer and canonical(p.heard) in {
+                canonical("udhaar kitna"), canonical("khata total"), canonical("उधार कितना"), canonical("खाता टोटल"),
+            }:
+                return replace(p, intent="nav.khata")
+        if p.intent == "all_dues":
+            return p
+        return rules.infer(replace(p, intent="unknown", items=[], product_ids=[]), words,
+                           matcher or Matcher(self.products(), self.customers()))
+
     def _respond_chain(self, steps: list[Parse]) -> Reply:
         replies = [self._respond(steps[0])]
         if pending := self._pending():
@@ -788,6 +811,7 @@ class Shop:
         else:
             customer = None
             for step in steps[1:]:
+                step = self._route_empty_checkout(step)
                 if step.intent in {"confirm", "deny", "cancel", "undo", "choose"}:
                     break
                 if not self.khata_unlocked and self._requires_khata(step):
