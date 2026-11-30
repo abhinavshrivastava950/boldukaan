@@ -1,0 +1,21 @@
+body {
+  max-width: 62rem;
+  margin: 2rem auto;
+  padding: 0 1rem;
+  font: 1rem/1.5 system-ui, sans-serif;
+}
+
+h1, h2, summary, caption { break-after: avoid; }
+dt { font-weight: 600; }
+dd { margin: 0 0 .4em; }
+summary { font-weight: 600; margin: .75em 0 .35em; }
+summary .num { margin-inline-start: .5em; }
+table { width: 100%; border-collapse: collapse; margin: .5em 0 1em; }
+th, td { padding: .3em .4em; text-align: start; border-bottom: 1px solid currentColor; overflow-wrap: anywhere; }
+
+@media print {
+  @page { margin: 15mm; }
+  body { max-width: none; padding: 0; margin: 0; font-size: 11pt; }
+  tr { break-inside: avoid; }
+  thead { display: table-header-group; }
+}

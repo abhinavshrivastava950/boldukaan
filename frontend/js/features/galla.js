@@ -256,6 +256,28 @@ function shareClose(record) {
   ].filter(Boolean).join('\n');
 }
 
+function printClose(record, status) {
+  const page = window.open('', '_blank', 'popup');
+  if (!page) {
+    status.textContent = 'Print kholne ke liye pop-up ki permission dijiye.';
+    return;
+  }
+  page.opener = null;
+  const { document: doc } = page;
+  const title = `BolDukaan · Close · ${record.business_date}`;
+  const value = record.evidence;
+  doc.title = title;
+  doc.documentElement.lang = 'en-IN';
+  const report = h('main', {}, h('h1', {}, title), h('p', {}, `Saved close #${record.id}`),
+    closeTotals(value), cashBreakdown(value), receiptEvidence(value),
+    value.questions.length ? h('ul', {}, value.questions.map((question) => h('li', {}, question))) : null);
+  for (const detail of report.querySelectorAll('details')) detail.open = true;
+  doc.body.replaceChildren(report);
+  const print = () => { page.focus(); page.print(); };
+  doc.head.append(h('link', { rel: 'stylesheet', href: new URL('../../css/close-print.css', import.meta.url).href,
+    onload: print, onerror: print }));
+}
+
 export function closeRecord(record, ctx, upiEntries = record.estimate?.lines.upi_received.entries) {
   const { evidence: value, original, update } = record;
   const live = update?.evidence;
@@ -279,6 +301,8 @@ export function closeRecord(record, ctx, upiEntries = record.estimate?.lines.upi
     ctx && !record.preview && upiEntries ? renderCloseUpi(live?.receipts || upiEntries, ctx) : null,
     value.questions.length ? h('ul', {}, value.questions.map((question) => h('li', {}, question))) : null,
     record.preview ? null : h('div', { class: 'galla-actions' },
+      h('button', { type: 'button', class: 'btn', 'data-say': 'प्रिंट करें|Hisaab print karein|Print close|Save PDF',
+        onclick: () => printClose(record, status) }, 'Print / PDF'),
       h('button', { type: 'button', class: 'btn', 'data-say': 'Share close|Hisaab share karein', onclick: async () => {
         const text = shareClose(record);
         try {
