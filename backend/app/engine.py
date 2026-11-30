@@ -781,8 +781,14 @@ class Shop:
             if whole is None or joined is None:
                 return None
             amounts = [whole, joined]
-            text = f"Kaunsi rakam thi, {money(whole)} ya {money(joined)}?"
-            say = f"कौन सी रकम थी, {money_say(whole)} या {money_say(joined)}?"
+            following = next((token for token in tokenize(transcript[match.end():]) if not token.sep), None)
+            if following and (tags_for(following.key) & {"PAYMODE", "STRONG_PAY"}
+                              or following.roman in {"paid", "pay", "payment"}):
+                head = _positive_paise(int(match[1]))
+                if head is not None:
+                    amounts.insert(0, head)
+            text = f"Kaunsi rakam thi, {' ya '.join(money(amount) for amount in amounts)}?"
+            say = f"कौन सी रकम थी, {' या '.join(money_say(amount) for amount in amounts)}?"
             options = [{"label": money(amount), "send": money(amount)} for amount in amounts]
             action = ({"type": "payment", "pay_mode": p.pay_mode or "cash"}
                       if p.intent == "record_payment" else {"type": "credit"})
