@@ -82,13 +82,20 @@ class MorningFollowupFeature(Feature):
                 "supplier_id": issue["supplier_id"], "issue_id": issue["id"],
                 "qty": issue["pending_qty"], "unit": issue["unit"],
             }))
-        count = len(card["receipts"]) + len(card["supplier_issues"])
+        balances = [row for row in galla.FEATURE.state(ctx).get("pending_balances", ())
+                    if row["close_date"] == card["business_date"]]
+        card["pending_balances"] = balances
+        count = len(card["receipts"]) + len(card["supplier_issues"]) + len(balances)
         text = f"Kal ke faisle baaki · {count}." if count else "Kal ke saare faisle ho gaye."
         say = f"कल के {count} फैसले बाकी हैं।" if count else "कल के सारे फैसले हो गए।"
         upi_paise = sum(row["unclassified_paise"] for row in card["receipts"])
         if upi_paise:
             text += f" {fmt.money(upi_paise)} UPI ka hisaab baaki."
             say += f" {fmt.money_say(upi_paise)} यूपीआई का हिसाब बाकी है।"
+        for row in balances:
+            name = row["customer_name"]
+            text += f" {name} ne {fmt.money(row['collected_paise'])} jama kiye. Purana baaki batayein."
+            say += f" {name} ने {fmt.money_say(row['collected_paise'])} जमा किए। पुराना बाकी बताइए।"
         for issue in card["supplier_issues"]:
             qty = f"{issue['pending_qty']:g}"
             text += f" {issue['supplier_name']} se {qty} {issue['unit']} {issue['item']} baaki."
