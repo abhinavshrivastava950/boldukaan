@@ -12,6 +12,7 @@ export function createVoicePanel(settingsRoot, bubbleRoot) {
     <div class="voice-settings">
       <label>Speech language <select data-voice="language" data-say="बोलने की भाषा|bolne ki bhasha|speech language"></select></label>
       <button class="btn" type="button" data-voice="open" aria-expanded="false" data-say="आवाज़ के विकल्प|awaaz ke vikalp|voice options">Voice options</button>
+      <button class="btn" type="button" data-voice="ears" aria-pressed="false" data-say="ears mode|start ears mode|sunne ka mode|सुनने का मोड">Ears mode</button>
     </div>
     <div class="voice-intro card" data-voice="intro" hidden>
       <strong>Speak with BolDukaan</strong>
@@ -45,9 +46,9 @@ export function createVoicePanel(settingsRoot, bubbleRoot) {
       </div>
       <label class="voice-wake">Wake word
         <select data-voice="wake" data-say="जगाने का शब्द|jagane ka shabd|wake word">
-          <option value="" data-say="कोई नहीं|koi nahi|none">None</option>
           <option data-say="बोल दुकान|BolDukaan">BolDukaan</option>
           <option data-say="भैया|bhaiya|brother">bhaiya</option>
+          <option value="" data-say="कोई नहीं|koi nahi|none">None</option>
         </select>
       </label>
       <label class="voice-flow-toggle"><input type="checkbox" data-voice="flow" data-say="विस्पर फ्लो बदलें|wispr flow badlein|toggle Wispr Flow"> Wispr Flow</label>
