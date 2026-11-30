@@ -561,3 +561,55 @@ Ramesh ने पचास रुपिया जमा कर दियो	reco
 Ramesh ne pachas rupiya chuka diyo	record_payment		Ramesh Kumar	50		mwr
 खातो दिखावो	nav.khata					mwr
 paacho jaavo	nav.counter					mwr
+
+# Hindi and English mixed with Sindhi, Marwari and Gujarati
+hik kilo ચોખા aur doy kilo Cheeni please	add_items	1 kg Chawal;2 kg Cheeni				mixed
+doy kilo ચોખા और adh kilo sugar please	add_items	2 kg Chawal;0.5 kg Cheeni				mixed
+tre kg ખાંડ aur aadho kilo rice please	add_items	3 kg Cheeni;0.5 kg Chawal				mixed
+पंज kilo Chawal और aadho kilo ખાંડ please	add_items	5 kg Chawal;0.5 kg Cheeni				mixed
+veeh packet Maggi aur doy packet Namak please	add_items	20 packet Maggi;2 packet Namak				mixed
+दस packet Maggi aur hik packet લૂણુ please	add_items	10 packet Maggi;1 packet Namak				mixed
+doy packet Maggi aur हिकु packet salt please	add_items	2 packet Maggi;1 packet Namak				mixed
+ॿ kilo ચોખા aur चार kilo sugar please	add_items	2 kg Chawal;4 kg Cheeni				mixed
+be kilo rice aur hik kilo cheeni please	add_items	2 kg Chawal;1 kg Cheeni				mixed
+adh kilo rice aur be kilo ખાંડ please	add_items	0.5 kg Chawal;2 kg Cheeni				mixed
+એક kg ચોખા और तीण packet bread please	add_items	1 kg Chawal;3 packet Bread				mixed
+એક kg ચોખા और दो packet bread please	add_items	1 kg Chawal;2 packet Bread				mixed
+દોઢ kg ચોખા aur hik kilo sugar please	add_items	1.5 kg Chawal;1 kg Cheeni				mixed
+ઘણા नहीं, adh kilo rice dedo please	add_items	0.5 kg Chawal				mixed
+अधु kg चांवर और ek packet Bread	add_items	0.5 kg Chawal;1 packet Bread				mixed
+हिकु litre milk और doy packet Maggi please	add_items	2 packet Doodh;2 packet Maggi				mixed
+doy litre kheeru aur ek packet Bread please	add_items	4 packet Doodh;1 packet Bread				mixed
+tre kilo ચોખા और एक packet Maggi please	add_items	3 kg Chawal;1 packet Maggi				mixed
+दोय kg चावळ aur એક kilo sugar please	add_items	2 kg Chawal;1 kg Cheeni				mixed
+paav kg sugar aur hik kilogram chawal please	add_items	0.25 kg Cheeni;1 kg Chawal				mixed
+adho kg चांवर और दोय kilo खांड please	add_items	0.5 kg Chawal;2 kg Cheeni				mixed
+हिकु packet Parle-G aur doy packet Maggi please	add_items	1 packet Parle-G;2 packet Maggi				mixed
+दोय packet Bread aur तीन packet Maggi ॾियो please	add_items	2 packet Bread;3 packet Maggi				mixed
+ॿ kilo ચોખા aur एक litre milk द्यो	add_items	2 kg Chawal;2 packet Doodh				mixed
+Ramesh ne panjah rupees चुका दियो please	record_payment		Ramesh Kumar	50		mixed
+Ramesh ने veeh रुपये ચૂકવ્યા cash	record_payment		Ramesh Kumar	20		mixed
+Sita ne veeh rupees जमा कर दियो	record_payment		Sita Devi	20		mixed
+Mohan ne panj sau rupees ચૂકવ્યા cash	record_payment		Mohan Lal	500		mixed
+Lakshmi ने panjah rupees ભર્યા please	record_payment		Lakshmi Rao	50		mixed
+Sita ne ॿ sau rupees चुका दियो please	record_payment		Sita Devi	200		mixed
+Ramesh ने नब्बै rupees जमा कया cash	record_payment		Ramesh Kumar	90		mixed
+Mohan ne सउ रुपये जमा कर दियो cash	record_payment		Mohan Lal	100		mixed
+Ramesh ne સાઠ rupees चुकाए cash	record_payment		Ramesh Kumar	60		mixed
+Sita ने ॾह rupees चुकाए cash	record_payment		Sita Devi	10		mixed
+Ramesh ko 200 rupees खातै में लिखो please	credit_amount		Ramesh Kumar	200		mixed
+Ramesh ko veeh rupees ખાતામાં લખો please	credit_amount		Ramesh Kumar	20		mixed
+Sita ko पंजाह rupees खाते में लिखो please	credit_amount		Sita Devi	50		mixed
+Sita ko नब्बै rupees ખાતામાં લખો please	credit_amount		Sita Devi	90		mixed
+Mohan ko veeh rupees khatai mein likho please	credit_amount		Mohan Lal	20		mixed
+Ramesh ko panjah rupees udhaar likho please	credit_amount		Ramesh Kumar	50		mixed
+Lakshmi ko एक सौ rupees ખાતામાં લખો please	credit_amount		Lakshmi Rao	100		mixed
+Mohan ko ॿ sau rupees खातै में लिखो please	credit_amount		Mohan Lal	200		mixed
+Ramesh ka balance ketro hai	balance_query		Ramesh Kumar			mixed
+ચોખા ka price કેટલું hai	price_query	1 kg Chawal				mixed
+चांवर ka ketro rate hai please	price_query	1 kg Chawal				mixed
+ચોખા काढ द्यो please	remove_item	1 kg Chawal				mixed
+chaanwar hatao please	remove_item	1 kg Chawal				mixed
+Ramesh ko याद दिलावो please	send_reminder		Ramesh Kumar			mixed
+Sita ko याद करायो please	send_reminder		Sita Devi			mixed
+Sita ka balance કેટલું hai please	balance_query		Sita Devi			mixed
