@@ -7,6 +7,8 @@
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./css/shell.css">
   <link rel="stylesheet" href="./css/supplier.css">
+  <link rel="stylesheet" href="./css/galla.css">
+  <link rel="stylesheet" href="./css/upi.css">
   <style>
     .sg-wrap {
       max-width: 1260px;
@@ -39,9 +41,18 @@
 
     .sg-grid-2 {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
       gap: 24px;
       align-items: start;
+    }
+
+    .sg-grid-2 > * {
+      min-width: 0;
+    }
+
+    .sg-wrap .chips {
+      flex-wrap: wrap;
+      overflow: visible;
     }
 
     .sg-section-head {
@@ -121,6 +132,13 @@
     .sg-more-preview .more-sheet {
       position: static;
       width: min(280px, 100%);
+    }
+
+    .sg-ears-preview .ears {
+      position: static;
+      border: 1.5px solid var(--brand);
+      border-radius: var(--radius-lg);
+      min-height: 360px;
     }
 
     .sg-row {
@@ -499,6 +517,118 @@
             <span>Settings</span>
           </button>
         </nav>
+      </div>
+    </section>
+
+    <!-- 7. Wave 5 · Close Today (No-Bill Day Close, Classify, Saved Record) -->
+    <section>
+      <div class="sg-section-head">
+        <h2 class="sg-section-title">Wave 5 · Close Today &amp; UPI Classify</h2>
+        <span class="sg-section-sub">.close-today, .close-review, .close-row[data-kind], .close-estimate, .close-unclassified, .close-classify, .close-record</span>
+      </div>
+
+      <div class="sg-grid-2">
+        <div class="close-today">
+          <div class="close-estimate">
+            <span class="close-estimate-label">Estimated paid sales</span>
+            <strong class="close-estimate-amount num">₹4,160</strong>
+          </div>
+
+          <div class="close-unclassified">
+            <span>UPI still to classify</span>
+            <strong class="close-unclassified-amount num">₹150</strong>
+          </div>
+
+          <p class="close-missing">Subah ka galla abhi likha nahi hai — draft save hai.</p>
+
+          <section class="close-review">
+            <header class="card-head">
+              <h3 class="card-title">Close review · 4 entries</h3>
+              <button type="button" class="btn-no-bill-close">Try a no-bill close</button>
+            </header>
+
+            <div class="close-row" data-kind="opening">
+              <span class="close-row-label">Opening cash · सुबह का गल्ला</span>
+              <input type="text" class="close-row-amount num" value="₹500" aria-label="Opening cash">
+            </div>
+
+            <div class="close-row is-corrected" data-kind="payout">
+              <span class="close-row-label">Milk supplier payout · दूध वाले को</span>
+              <span class="close-row-amount num">−₹260</span>
+              <span class="close-row-note">Corrected by voice from ₹280</span>
+            </div>
+
+            <div class="close-row" data-kind="cash_repayment">
+              <span class="close-row-label">Ramesh · purana udhaar cash</span>
+              <span class="close-row-amount num">+₹150</span>
+            </div>
+
+            <div class="close-row" data-kind="owner_cash">
+              <span class="close-row-label">Owner cash added · अलग रखा</span>
+              <span class="close-row-amount num">₹1,000</span>
+              <span class="close-row-note">Bikri mein nahi gina</span>
+            </div>
+          </section>
+        </div>
+
+        <div class="close-today">
+          <section class="card close-classify">
+            <header class="card-head">
+              <h3 class="card-title">Classify UPI receipt</h3>
+              <span class="pill">₹150 pending</span>
+            </header>
+
+            <div class="upi-classify-row">
+              <div>
+                <strong>Mohan Lal · UPI #9182</strong>
+                <div class="num">₹150</div>
+              </div>
+              <div class="upi-actions">
+                <button type="button" class="upi-classify-btn" data-choice="sale" aria-pressed="true">Today&rsquo;s sale</button>
+                <button type="button" class="upi-classify-btn" data-choice="old_udhaar">Old udhaar</button>
+                <button type="button" class="upi-classify-btn" data-choice="split">Split</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="close-record">
+            <header class="close-record-date">Closing record · 30 Nov 2026</header>
+            <div class="close-record-lines">
+              <div>Estimated paid sales: <strong class="num">₹4,160</strong></div>
+              <div>Drawer count: <strong class="num">₹4,200</strong> · Cash jama: <strong class="num">₹150</strong></div>
+            </div>
+            <div class="close-record-evidence">Reviewed 6 UPI notifications · Zero unmatched entries</div>
+            <div class="close-record-correction">Next-morning statement note: +₹120 settled to Suresh old udhaar</div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <!-- 8. Wave 5 · Wake Indicator & Calm Ears Mode -->
+    <section>
+      <div class="sg-section-head">
+        <h2 class="sg-section-title">Wave 5 · Wake Indicator &amp; Calm Ears Mode</h2>
+        <span class="sg-section-sub">Zero glow; large readable stage for bright-shop hands-free operation</span>
+      </div>
+
+      <div class="sg-row" style="margin-bottom: 16px;">
+        <button type="button" class="wake-indicator" data-state="off">Wake: Off</button>
+        <button type="button" class="wake-indicator" data-state="sleeping">Hey BolDukaan: Ready</button>
+        <button type="button" class="wake-indicator" data-state="listening">Listening…</button>
+      </div>
+
+      <div class="sg-ears-preview">
+        <section class="ears" aria-label="Ears mode preview">
+          <span class="ears-state" data-state="listening">Sun raha hoon · BolDukaan</span>
+          <button type="button" class="ears-exit">Band karo</button>
+          <p class="ears-heard">“Ramesh ne 150 diye, ab galle mein 4,200 hain”</p>
+          <p class="ears-reply">Ramesh ka ₹150 jama aur estimate <span class="num">₹4,160</span> likhun?</p>
+          <div class="ears-actions">
+            <button type="button" class="action--primary" data-say="haan">Haan, likh do</button>
+            <button type="button" data-say="badal do">Badal do</button>
+            <button type="button" data-say="nahi">Nahi</button>
+          </div>
+        </section>
       </div>
     </section>
   </main>
