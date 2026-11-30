@@ -18,6 +18,18 @@ for decade, (stem, roman) in enumerate(zip(_STEMS, _ROMAN_STEMS), 2):
         NUMBERS[stem + ending] = str(decade * 10 + one)
         NUMBERS[roman + spoken] = str(decade * 10 + one)
 
+CLOSE_WORDS = {
+    "subah": "காலையில்|kaalaiyil",
+    "doodh wale ko": "பால்காரருக்கு|paalkaararukku|paalkararukku",
+    "purana udhaar": "பழைய பாக்கிக்கு|pazhaiya baakkikku",
+    "cash": "ரொக்கமாகக்|ரொக்கமாக|rokkamaaga|பணமாக|panamaaga",
+    "diye": "கொடுத்தேன்|kodutthen|koduthen",
+    "ab": "இப்போது|ippodhu|ippo",
+    "galle mein": "கல்லாவில்|kallaavil|kallavil|பணப்பெட்டியில்|panappettiyil",
+    "hai": "இருந்தது|irundhadhu|இருக்கு|irukku",
+}
+CLOSE_JOINERS = "அப்புறம்|appuram|பிறகு|piragu"
+
 WORDS = {
     "please": "தயவுசெய்து|தயவு செய்து|dayavuseidhu|தாருங்கள்|thaarungal|தாருங்க|thaarunga|வேண்டும்|vendum|வேணும்|venum|எடுத்துக்கொள்ளுங்கள்|eduthukkollungal|தரவும்|tharavum",
     "daam": "விலை|vilai",

@@ -17,6 +17,18 @@ NUMBERS.update({
     for word in variants.split("|")
 })
 
+CLOSE_WORDS = {
+    "subah": "सवेरै|सवेर|saverai|saver",
+    "doodh wale ko": "दूधवाळै नै|doodhwalai nai|doodhwaalai nai",
+    "purana udhaar": "पुराणो उधार|puraano udhaar|purano udhaar",
+    "cash": "नकद|nakad",
+    "diye": "दिया|diya",
+    "ab": "अब|ab",
+    "galle mein": "गल्लै मांय|gallai maay|gallai maan",
+    "hai": "था|tha|है|hai",
+}
+CLOSE_JOINERS = "अर|ar|पाछै|paachai"
+
 WORDS = {
     "kg": "किलो|किलोग्राम", "gram": "ग्राम|गराम|garaam", "litre": "लीटर|लिटर|litar",
     "packet": "पैकिट|paikit", "dozen": "दरजन|darjan",

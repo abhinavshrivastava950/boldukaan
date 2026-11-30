@@ -20,6 +20,18 @@ for word, number in tuple(NUMBERS.items()):
             if tens:
                 NUMBERS[tens + " " + word[len(tens):]] = number
 
+CLOSE_WORDS = {
+    "subah": "పొద్దున|podduna|ఉదయం|udayam",
+    "doodh wale ko": "పాలవాడికి|paalavaadiki|palavadiki",
+    "purana udhaar": "పాత బాకీకి|paata baakeeki",
+    "cash": "నగదుగా|nagadugaa|నగదు|nagadu",
+    "diye": "ఇచ్చాను|ichchaanu|ichanu",
+    "ab": "ఇప్పుడు|ippudu",
+    "galle mein": "గల్లాలో|gallaalo|gallalo",
+    "hai": "ఉన్నాయి|unnaayi|unnayi",
+}
+CLOSE_JOINERS = "తర్వాత|tarvaata|tarvata|మరియు|mariyu"
+
 WORDS = {
     "please": "దయచేసి|dayachesi|కావాలి|kaavaali|kavali|తీసుకోండి|teesukondi|ఇయ్యండి|iyyandi",
     "daam": "ధర|dhara",
