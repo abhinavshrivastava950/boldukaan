@@ -68,3 +68,9 @@ dukaan score	score.show
 Ramesh ko reminder bhej diya	score.reminder		Ramesh Kumar
 आज का स्कोर।	score.show
 आज का दुकान स्कोर	score.show
+
+# Next morning follow-up
+kal ka baaki kaam	morning_followup.yesterday
+pending kya hai	morning_followup.yesterday
+what is pending from yesterday	morning_followup.yesterday
+कल का बाकी काम	morning_followup.yesterday
