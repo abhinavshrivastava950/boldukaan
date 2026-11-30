@@ -1,0 +1,62 @@
+step	up-bihar	surat	bengaluru
+open	galle mein 500 se shuru	savare galla mein 500 se shuru karo	beligge galle mein 500 se shuru
+open_ok	haan kar do	haan karo	yes, save it
+price_aloo	aaloo 30 rupaye kilo	બટાકા 30 rupees kilo	ಆಲೂಗಡ್ಡೆ 30 rupees kilo
+price_aloo_ok	haan	હા	ಹೌದು
+price_pyaaz	pyaaz 40 rupaye kilo	ડુંગળી 40 rupees kilo	ಈರುಳ್ಳಿ 40 rupees kilo
+price_pyaaz_ok	theek hai	બરાબર	yes
+price_lux	Lux 35 rupaye piece	Lux 35 rupiya piece	Lux 35 rupees piece
+price_lux_ok	haan	haan	yes
+price_parle	Parle-G 10 rupaye packet	Parle-G 10 rupiya packet	Parle-G 10 rupees packet
+price_parle_ok	haan	ha	yes
+stock_aloo	aaj 20 kilo aloo aaye	aaj 20 kilo બટાકા આવ્યા	20 kilo ಆಲೂಗಡ್ಡೆ stock ge bantu
+stock_aloo_ok	haan	હા	yes
+stock_pyaaz	aaj 12 kilo pyaaz aaya	aaj 12 kilo ડુંગળી આવ્યા	12 kilo ಈರುಳ್ಳಿ stock ge bantu
+stock_pyaaz_ok	haan	haan	yes
+stock_lux	aaj 10 piece Lux aaye	aaj 10 piece Lux aaye	aaj 10 piece Lux aaye
+stock_lux_ok	theek hai	હા	yes
+stock_parle	aaj 24 packet Parle-G aaye	aaj 24 packet Parle-G aaye	aaj 24 packet Parle-G aaye
+stock_parle_ok	haan	હા	yes
+nav_stock	stock dikhao	stock બતાવો	ಸ್ಟಾಕ್ ತೋರಿಸಿ
+nav_home	wapas	પાછા જાઓ	ಹಿಂದೆ ಹೋಗಿ
+sale_aloo	do kilo aaloo de dijiye	બે કિલો બટાકા આપો	ಎರಡು kilo ಆಲೂಗಡ್ಡೆ ಕೊಡಿ
+sale_parle	ek packet Parle-G	એક packet Parle-G આપો	ಒಂದು packet Parle-G ಕೊಡಿ
+cash_first	paise mil gaye	cash mali gaya	cash received
+cash_first_ok	haan	હા	yes
+credit_items	do kilo pyaaz aur do piece Lux	બે kilo ડુંગળી અને બે piece Lux આપો	ಎರಡು kilo ಈರುಳ್ಳಿ ಮತ್ತು ಎರಡು piece Lux ಕೊಡಿ
+credit_start	Ramesh ke khaate mein daal do	Ramesh ke khate mein daal diyo	Ramesh ke khate mein daal do
+credit_ok	haan	હા	yes
+balance_before	Ramesh ka kitna baaki hai	Ramesh nu ketlu baki chhe	Ramesh ಎಷ್ಟು ಬಾಕಿ
+balance_mid	Ramesh ka udhaar dikhao	Ramesh nu udhaar batavo	Ramesh ka balance kya hai
+repay	Ramesh ne 50 rupaye nakad diye	Ramesh ne 50 rupiya રોકડ ચૂકવ્યા	Ramesh 50 rupees ನಗದಾಗಿ ಕೊಟ್ಟರು
+repay_ok	haan	હા	yes
+balance_after	Ramesh ka kitna baaki hai	Ramesh nu ketlu baki chhe	Ramesh ಎಷ್ಟು ಬಾಕಿ
+sms	You received ₹125.00. UPI Ref: SIM-DAY-125	You received ₹125.00. UPI Ref: SIM-DAY-125	You received ₹125.00. UPI Ref: SIM-DAY-125
+sms_duplicate	You received ₹125.00. UPI Ref: SIM-DAY-125	You received ₹125.00. UPI Ref: SIM-DAY-125	You received ₹125.00. UPI Ref: SIM-DAY-125
+upi_question	aaj UPI kitna aaya	aaj UPI kitna aaya	aaj UPI kitna aaya
+nav_upi	UPI dikhao	UPI બતાવો	ಯುಪಿಐ ತೋರಿಸಿ
+nav_counter	counter kholo	counter kholo sa	counter open maadi
+sale_three_lux	teen piece Lux do	ત્રણ piece Lux આપો	ಮೂರು piece Lux ಕೊಡಿ
+cash_second	cash mil gaya	cash mali gaya	cash received
+cash_second_ok	haan	હા	yes
+supplier	Sharma Traders ne Lux ke das ke saath do free bole the. ₹300 ka bill hai, lekin das hi aaye.	Sharma Traders said 12 piece Lux, bill ₹300, lekin das hi aaye.	Sharma Traders ne 12 piece Lux bole the, ₹300 ka bill, but only 10 came.
+supplier_new_ok	haan	હા	yes
+supplier_review_ok	haan	હા	yes
+nav_supplier	supplier dikhao	supplier બતાવો	ಸಪ್ಲಯರ್ ತೋರಿಸಿ
+sale_last_aloo	ek kilo aaloo dena	એક kilo બટાકા આપો	ಒಂದು kilo ಆಲೂಗಡ್ಡೆ ಕೊಡಿ
+sale_last_parle	do packet Parle-G	બે packet Parle-G આપો	ಎರಡು packet Parle-G ಕೊಡಿ
+cash_last	paise mil gaye	cash mali gaya	cash received
+cash_last_ok	haan	હા	yes
+return	ek kilo aaloo customer ne wapas kiya, 30 rupaye cash wapas do	customer e એક kilo બટાકા return karya, 30 rupiya cash refund	customer ಒಂದು kilo ಆಲೂಗಡ್ಡೆ return maadidru, cash refund 30 rupees
+return_ok	haan	હા	yes
+exchange	ek packet Parle-G wapas leke ek packet naya do, paise wahi	એક packet Parle-G exchange karo, paise same	ಒಂದು packet Parle-G exchange maadi, same price
+exchange_ok	haan	હા	yes
+payout	galle se 30 supplier ko diye	galle se 30 supplier ko diyo	galle se supplier ko 30 cash diye
+payout_ok	haan	હા	yes
+nav_galla	galla kholo	ગલ્લો બતાવો	ಗಲ್ಲಾ ತೋರಿಸಿ
+day_before	aaj din ka hisaab kitna	aaj no hisaab ketlo	ivattu day total eshtu
+nav_khata	khata dikhao	ખાતું બતાવો	ಖಾತಾ ತೋರಿಸಿ
+day_end	aaj galle mein 715 hai	આજે ગલ્લામાં 715 છે	ಈಗ ಗಲ್ಲಾದಲ್ಲಿ 715 ರೂಪಾಯಿ ಇದೆ
+day_end_ok	haan	હા	yes
+day_after	aaj ka poora hisaab	aaj ka poora hisaab batao	aaj din ka hisaab kitna
+final_balance	Ramesh ka kitna baaki hai	Ramesh nu ketlu baki chhe	Ramesh ಎಷ್ಟು ಬಾಕಿ
