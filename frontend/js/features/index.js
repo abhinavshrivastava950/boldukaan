@@ -10,3 +10,4 @@ import './online.js';
 import './score.js';
 import './importer.js';
 import './returns.js';
+import './export.js';

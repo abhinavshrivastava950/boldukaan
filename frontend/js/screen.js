@@ -105,6 +105,7 @@ export function createScreen(ctx, renderSettings) {
   ];
   const homePanels = $('#home-panels');
   const counterPanels = $('#counter-panels');
+  const settingsPanels = h('div');
   let active = 'counter';
   let loadFailed = false;
   moreButton.prepend(icon('more'));
@@ -157,6 +158,10 @@ export function createScreen(ctx, renderSettings) {
     placeView(node);
     if (node === bills) drawPanels(counterPanels, 'counter', state, ctx);
     if (node === activity) drawPanels(homePanels, 'home', state, ctx);
+    if (active === 'settings') {
+      node.append(settingsPanels);
+      drawPanels(settingsPanels, 'settings', state, ctx);
+    }
   }
 
   function renderScreenHelp(id, state) {
