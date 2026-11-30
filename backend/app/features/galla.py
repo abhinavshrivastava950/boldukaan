@@ -15,7 +15,7 @@ from ..services.inventory import MAX_PAISE
 from . import Feature
 from . import close_today
 from .expenses import PAYMENT_MODES, expense_entries, has_phrase, spoken_amount
-from .upi import received_entries
+from .upi import close_upi_summary, received_entries
 
 
 SCHEMA = close_today.SCHEMA + """
@@ -162,6 +162,7 @@ def sales_estimate(db, shop_id, at, *, drawer=None, count=None, classified_at=No
     count = count if count is not None else drawer["latest_count"]
     cash_lines = count["lines"] if count else drawer["lines"]
     receipts, upi_collected = _upi_inputs(db, shop_id, day_start(at), at, classified_at or at)
+    upi = close_upi_summary(receipts)
     count_entries = [{key: count[key] for key in ("id", "created_at", "amount_paise")}] if count else []
     lines = {
         "counted": {"entries": count_entries, "amount_paise": count["amount_paise"] if count else None},
@@ -171,6 +172,8 @@ def sales_estimate(db, shop_id, at, *, drawer=None, count=None, classified_at=No
         "upi_received": {"entries": receipts, "amount_paise": sum(row["amount_paise"] for row in receipts)},
         "upi_repayments": {"entries": upi_collected,
                            "amount_paise": sum(row["amount_paise"] for row in upi_collected)},
+        "upi_sales": {"entries": [dict(row, amount_paise=row["sale_paise"]) for row in receipts if row["sale_paise"]],
+                      "amount_paise": upi["sale_paise"]},
     }
     opening = lines["opening"]
     for kind in ("owner_cash", "supplier_refund"):
@@ -181,12 +184,12 @@ def sales_estimate(db, shop_id, at, *, drawer=None, count=None, classified_at=No
         - lines["cash_repayments"]["amount_paise"]
         - sum(lines[kind]["amount_paise"] for kind in ("owner_cash", "supplier_refund") if kind in lines)
     )
-    upi = lines["upi_received"]["amount_paise"] - lines["upi_repayments"]["amount_paise"]
     shortfall = -min(cash or 0, 0)
     cash = None if cash is None else max(cash, 0)
     return {"estimated": True, "start": drawer["start"], "end": drawer["end"], "lines": lines,
-            "cash_paise": cash, "upi_paise": upi, "shortfall_paise": shortfall,
-            "total_paise": None if cash is None else cash + max(upi, 0)}
+            "cash_paise": cash, "upi_paise": upi["sale_paise"], "shortfall_paise": shortfall,
+            "unclassified_upi_paise": upi["unclassified_paise"],
+            "total_paise": None if cash is None else cash + upi["sale_paise"]}
 
 
 def estimate_message(estimate):
@@ -285,19 +288,24 @@ def count_message(difference_paise):
     return f"{fmt.money(difference)} {label} hai.", f"{fmt.money_say(difference)} {label_hi} हैं।"
 
 
-def today_summary(ctx, at, drawer, estimate):
+def today_summary(ctx, at, drawer, estimate, *, close=None):
     start = day_start(at)
     billed = sales.summary(ctx, iso(start), iso(at + timedelta(seconds=1)))
     modes = sales.payments_by_mode(ctx.db, ctx.shop_id, start, at)
     collected = repayments(ctx.db, ctx.shop_id, start, at)
     expenses = expense_entries(ctx.db, ctx.shop_id, start, at)
     counted = drawer["latest_count"]
+    if close and close["estimated_paid_sales_paise"] is not None:
+        estimate = {"total_paise": close["estimated_paid_sales_paise"],
+                    "cash_paise": close["cash_paise"], "upi_paise": close["sale_paise"],
+                    "unclassified_upi_paise": close["unclassified_paise"]}
     has_estimate = estimate["total_paise"] is not None
     return {
         "basis": "count" if has_estimate else "bills",
         "sales_paise": estimate["total_paise"] if has_estimate else billed["sales_total_paise"],
         "cash_sales_paise": estimate["cash_paise"] if has_estimate else modes["cash_paise"],
         "upi_sales_paise": estimate["upi_paise"] if has_estimate else modes["upi_paise"],
+        "unclassified_upi_paise": estimate["unclassified_upi_paise"],
         "udhaar_given_paise": credit_given(ctx.db, ctx.shop_id, start, at),
         "collected_paise": sum(row["amount_paise"] for row in collected if row["pay_mode"] in ("cash", "upi")),
         "expenses_paise": sum(row["amount_paise"] for row in expenses),
@@ -827,6 +835,7 @@ class GallaFeature(Feature):
                    "yesterday": close_card(ctx, yesterday) if yesterday and yesterday["kind"] != "draft" else None}
         if closing["yesterday"]:
             closing["yesterday"]["update"] = close_update(ctx, closing["yesterday"], at)
+        live_close = None
         if record and record["kind"] == "draft":
             action = record["evidence"]["action"]
             value = close_evidence(ctx, day.isoformat(), at, action["rows"], action.get("cash_checked", ()),
@@ -835,10 +844,12 @@ class GallaFeature(Feature):
         elif record:
             closing["record"] = close_card(ctx, record)
             update = close_update(ctx, closing["record"], at)
+            live_close = closing["record"]["evidence"]
             if update:
                 closing["record"]["update"] = update
                 closing["updated_evidence"] = update["evidence"]
-        return {**report, "sales_estimate": estimate, "today": today_summary(ctx, at, report, estimate),
+                live_close = update["evidence"]
+        return {**report, "sales_estimate": estimate, "today": today_summary(ctx, at, report, estimate, close=live_close),
                 "close_today": closing}
 
 
